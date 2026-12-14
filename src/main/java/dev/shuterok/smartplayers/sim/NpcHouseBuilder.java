@@ -296,18 +296,6 @@ public final class NpcHouseBuilder {
         }
     }
 
-    private static void placeDoor(ServerLevel level, BlockPos pos, Block door) {
-        BlockState lower = door.defaultBlockState()
-                .setValue(DoorBlock.FACING, Direction.SOUTH)
-                .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
-                .setValue(DoorBlock.HINGE, DoorHingeSide.LEFT)
-                .setValue(DoorBlock.OPEN, false)
-                .setValue(DoorBlock.POWERED, false);
-        BlockState upper = lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER);
-        level.setBlock(pos, lower, 3);
-        level.setBlock(pos.above(), upper, 3);
-    }
-
     private static void placeRoof(ServerLevel level, BlockPos base, int radius, int wallHeight,
                                   Block stairs, Block planks, int tier) {
         for (int inset = 0; inset <= radius; inset++) {
@@ -330,15 +318,15 @@ public final class NpcHouseBuilder {
     }
 
     private static void placeDoor(ServerLevel level, BlockPos pos, Block door) {
-        // This signature is intentionally isolated so the exact two-block door state is the same in all tiers.
         BlockState lower = door.defaultBlockState()
                 .setValue(DoorBlock.FACING, Direction.SOUTH)
                 .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
                 .setValue(DoorBlock.HINGE, DoorHingeSide.LEFT)
                 .setValue(DoorBlock.OPEN, false)
                 .setValue(DoorBlock.POWERED, false);
+        BlockState upper = lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER);
         level.setBlock(pos, lower, 3);
-        level.setBlock(pos.above(), lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 3);
+        level.setBlock(pos.above(), upper, 3);
     }
 
     private static boolean isDoorOpening(int dx, int dz, int dy, int radius) {
@@ -386,7 +374,6 @@ public final class NpcHouseBuilder {
 
     private static boolean consumeMaterials(NpcProfile profile, int tier) {
         if (!hasMaterials(profile, tier)) return false;
-        int previousTier = effectiveTier(profile);
         int logs = switch (tier) {
             case 1 -> 12;
             case 2 -> 32;
