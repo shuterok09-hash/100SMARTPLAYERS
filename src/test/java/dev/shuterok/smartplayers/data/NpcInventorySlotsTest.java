@@ -32,6 +32,19 @@ class NpcInventorySlotsTest {
     }
 
     @Test
+    void soupBottlesAndContainerItemsUseTheirVanillaStackLimits() {
+        assertEquals(1, NpcProfile.stackLimitForItemId("minecraft:mushroom_stew"));
+        assertEquals(1, NpcProfile.stackLimitForItemId("minecraft:beetroot_soup"));
+        assertEquals(16, NpcProfile.stackLimitForItemId("minecraft:honey_bottle"));
+        assertEquals(64, NpcProfile.stackLimitForItemId("minecraft:bowl"));
+
+        NpcProfile profile = new NpcProfile("slots-soup", "Soup", -1, 0, 64, 0);
+        profile.addItem("minecraft:mushroom_stew", 40);
+        assertEquals(36, profile.countItem("minecraft:mushroom_stew"));
+        assertEquals(36, profile.usedInventorySlots());
+    }
+
+    @Test
     void richStacksOccupySlotsAndTakingItemsFreesSlots() {
         NpcProfile profile = new NpcProfile("slots-rich", "Rich", -1, 0, 64, 0);
         profile.addItem("minecraft:diamond_pickaxe", 35);
