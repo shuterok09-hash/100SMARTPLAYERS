@@ -94,8 +94,15 @@ public final class NpcToolCrafting {
     private static boolean ensurePlanks(NpcProfile profile, int needed) {
         int missingPlanks = Math.max(0, needed - totalPlanks(profile));
         int logsRequired = (missingPlanks + 3) / 4;
-        int protectedLogs = profile.homeBuilt ? 0 : 9;
-        // A new NPC keeps the nine logs reserved for its first shelter.
+        int protectedLogs;
+        if (!profile.homeBuilt) {
+            protectedLogs = 14; // Full starter hut budget, not the old nine-log partial reserve.
+        } else {
+            int houseReserve = NpcHouseBuilder.requiredLogsForNextTier(profile);
+            protectedLogs = houseReserve > 0
+                    ? houseReserve : NpcSettlementBuilder.requiredLogsForNext(profile);
+        }
+        // Tool recipes may use only true surplus above the next committed building budget.
         if (profile.totalLogs() - protectedLogs < logsRequired) return false;
 
         while (totalPlanks(profile) < needed) {
