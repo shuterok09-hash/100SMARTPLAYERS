@@ -6,6 +6,7 @@ import dev.shuterok.smartplayers.data.AuctionListing;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -417,6 +418,10 @@ public final class NpcMarketplace {
                                                ItemStack stack, String itemId, int count,
                                                long price, SmartPlayersSavedData data) {
         if (count <= 0 || count > stack.getCount() || price <= 0L || buyer.coins < price) return false;
+        if ((long) buyer.totalItems() + count > NpcItemPickupPolicy.INVENTORY_CAPACITY) {
+            // Refuse the transaction rather than charging the NPC for an item its profile cannot hold.
+            return false;
+        }
 
         ItemStack remainder = stack.copyWithCount(stack.getCount() - count);
         String remainderData = "";
