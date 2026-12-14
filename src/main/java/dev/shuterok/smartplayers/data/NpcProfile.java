@@ -83,7 +83,13 @@ public final class NpcProfile {
                 .sum();
     }
 
+    public static boolean isProfession(String value) {
+        return "lumberjack".equals(value) || "miner".equals(value) || "farmer".equals(value)
+                || "hunter".equals(value) || "builder".equals(value) || "trader".equals(value);
+    }
+
     public static boolean isFood(String itemId) {
+        if (itemId == null) return false;
         return itemId.endsWith(":sweet_berries")
                 || itemId.endsWith(":glow_berries")
                 || itemId.endsWith(":bread")
