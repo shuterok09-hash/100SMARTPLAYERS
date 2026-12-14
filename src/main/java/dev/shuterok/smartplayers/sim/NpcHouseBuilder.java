@@ -45,6 +45,27 @@ public final class NpcHouseBuilder {
         return hasMaterials(profile, next) ? next : 0;
     }
 
+    public static int requiredLogsForNextTier(NpcProfile profile) {
+        if (profile == null || profile.virtualHomePending) return 0;
+        return switch (effectiveTier(profile) + 1) {
+            case 1 -> 14;
+            case 2 -> 32;
+            case 3 -> 44;
+            case 4 -> 64;
+            default -> 0;
+        };
+    }
+
+    public static int requiredStoneForNextTier(NpcProfile profile) {
+        if (profile == null || profile.virtualHomePending) return 0;
+        return switch (effectiveTier(profile) + 1) {
+            case 2 -> 24;
+            case 3 -> 72;
+            case 4 -> 128;
+            default -> 0;
+        };
+    }
+
     public static boolean hasMaterials(NpcProfile profile, int tier) {
         if (profile == null) return false;
         return switch (tier) {
