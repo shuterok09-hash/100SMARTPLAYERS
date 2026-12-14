@@ -37,6 +37,8 @@ public final class NpcProfile {
     public long lastFoodTick;
     public long lastPlantTick;
     public long lastFarmTick;
+    public long lastFarmWorkTick;
+    public long lastSeedGatherTick;
     public long lastStarvationTick = -1L;
     public long lastSocialTick;
     public int decisions;
