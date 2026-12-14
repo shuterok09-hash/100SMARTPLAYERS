@@ -170,7 +170,6 @@ public final class ModGameTests {
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         BlockPos floor = helper.absolutePos(BlockPos.ZERO);
         level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
-        level.setBlock(floor.south(), Blocks.STONE.defaultBlockState(), 3);
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(npc != null, "could not create NPC for ground-item pickup test");
@@ -204,7 +203,7 @@ public final class ModGameTests {
                 npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D,
                 new ItemStack(Items.DIAMOND_BLOCK));
         ItemEntity gravel = new ItemEntity(level,
-                npc.getX(), npc.getY(), npc.getZ() + 1.0D,
+                npc.getX() + 0.35D, npc.getY(), npc.getZ() + 0.35D,
                 new ItemStack(Items.GRAVEL));
         require(level.addFreshEntity(diamondBlock), "server rejected diamond-block drop");
         require(level.addFreshEntity(gravel), "server rejected gravel drop");
