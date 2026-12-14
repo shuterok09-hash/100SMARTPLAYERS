@@ -121,6 +121,7 @@ class NpcMarketplacePolicyTest {
         NpcProfile npc = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         npc.homeBuilt = true;
         npc.homeTier = 1;
+        npc.virtualHomePending = true; // Keep resources for the next tier while a paid virtual build waits.
         npc.addItem("minecraft:oak_log", 32);
         npc.addItem("minecraft:cobblestone", 16);
         npc.addItem("minecraft:stone", 8);
