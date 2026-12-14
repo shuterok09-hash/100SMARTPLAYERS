@@ -16,6 +16,12 @@ public final class NpcMarketDemand {
     public static int wantedQuantity(NpcProfile buyer, String itemId) {
         if (buyer == null || itemId == null || itemId.isBlank()) return 0;
 
+        String neededWool = NpcHomeFurnishing.neededWoolItemId(buyer);
+        if (itemId.endsWith("_wool")) {
+            return itemId.equals(neededWool)
+                    ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
+        }
+
         if ("minecraft:diamond".equals(itemId)) {
             int toolTier = NpcToolCrafting.tierOf(buyer.equippedTool);
             int toolNeed = toolTier < 4 ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
