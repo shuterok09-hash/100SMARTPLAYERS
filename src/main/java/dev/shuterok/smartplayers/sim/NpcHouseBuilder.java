@@ -46,7 +46,7 @@ public final class NpcHouseBuilder {
     }
 
     public static int requiredLogsForNextTier(NpcProfile profile) {
-        if (profile == null || profile.virtualHomePending) return 0;
+        if (profile == null) return 0;
         return switch (effectiveTier(profile) + 1) {
             case 1 -> 14;
             case 2 -> 32;
@@ -57,7 +57,7 @@ public final class NpcHouseBuilder {
     }
 
     public static int requiredStoneForNextTier(NpcProfile profile) {
-        if (profile == null || profile.virtualHomePending) return 0;
+        if (profile == null) return 0;
         return switch (effectiveTier(profile) + 1) {
             case 2 -> 24;
             case 3 -> 72;
