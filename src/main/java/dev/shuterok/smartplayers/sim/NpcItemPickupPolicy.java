@@ -29,6 +29,7 @@ public final class NpcItemPickupPolicy {
                 || id.endsWith("_leggings") || id.endsWith("_boots")) {
             return alreadyOwned == 0 ? 88 : 24;
         }
+        if (id.endsWith("_wool")) return alreadyOwned < 12 ? 76 : 30;
         if (id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_hyphae")
                 || id.endsWith("_planks")) return alreadyOwned < 32 ? 72 : 32;
         if (id.endsWith(":coal") || id.endsWith(":charcoal")) return alreadyOwned < 32 ? 68 : 28;
