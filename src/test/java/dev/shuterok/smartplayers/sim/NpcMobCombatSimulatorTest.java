@@ -60,6 +60,7 @@ class NpcMobCombatSimulatorTest {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
         NpcProfile profile = new NpcProfile("fighter", "Fighter", -1, 0, 64, 0);
         profile.health = 2;
+        profile.addItem("minecraft:diamond", 1);
         data.profiles.put(profile.uuid, profile);
 
         assertFalse(NpcMobCombatSimulator.resolveEncounter(data, profile, 500,
@@ -69,5 +70,6 @@ class NpcMobCombatSimulatorTest {
         assertTrue(profile.deathCause.contains("skeleton"));
         assertTrue(profile.respawnAtTick > 500);
         assertTrue(profile.pendingDeathDrops);
+        assertEquals(1, profile.pendingDeathInventory.get("minecraft:diamond"));
     }
 }
