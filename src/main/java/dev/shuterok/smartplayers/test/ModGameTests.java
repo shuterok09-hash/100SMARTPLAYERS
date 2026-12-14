@@ -492,7 +492,10 @@ public final class ModGameTests {
 
     private static void verifyHomeFurnishing(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos base = helper.absolutePos(BlockPos.ZERO);
+        // Keep the entire footprint away from chunk edges so the furnishing test measures
+        // placement behavior, not an intentionally unloaded neighboring chunk.
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        require(level.hasChunkAt(base), "furnishing test base chunk is not loaded: " + base);
 
         // A 5x5 starter-home shell with a clear 3x3 interior and a real floor.
         for (int dx = -2; dx <= 2; dx++) {
@@ -521,9 +524,30 @@ public final class ModGameTests {
         profile.addItem("minecraft:furnace", 1);
         profile.addItem("minecraft:torch", 1);
 
+        BlockPos bedFoot = base.offset(-1, 1, -1);
+        BlockPos bedHead = base.offset(0, 1, -1);
+        require(profile.homeBuilt && !profile.virtualHomePending
+                        && !NpcConstructionManager.active(profile),
+                "profile cannot be furnished: homeBuilt=" + profile.homeBuilt
+                        + ", virtualPending=" + profile.virtualHomePending
+                        + ", constructionType=" + profile.constructionType);
+        require(profile.countItem("minecraft:white_bed") == 1,
+                "white bed item missing before placement: " + profile.inventory);
+        require(level.hasChunkAt(bedFoot) && level.hasChunkAt(bedHead)
+                        && level.getBlockState(bedFoot).isAir()
+                        && level.getBlockState(bedHead).isAir(),
+                "bed cells unavailable: footLoaded=" + level.hasChunkAt(bedFoot)
+                        + ", headLoaded=" + level.hasChunkAt(bedHead)
+                        + ", footState=" + level.getBlockState(bedFoot)
+                        + ", headState=" + level.getBlockState(bedHead));
+
         for (int i = 0; i < 5; i++) {
             require(NpcHomeFurnishing.placeNext(level, profile),
-                    "home furnishing did not place item " + (i + 1) + "; lastAction=" + profile.lastAction);
+                    "home furnishing did not place item " + (i + 1)
+                            + "; lastAction=" + profile.lastAction
+                            + "; whiteBed=" + profile.countItem("minecraft:white_bed")
+                            + "; structureSites=" + profile.structureSites
+                            + "; base=" + base);
         }
 
         var whiteBed = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:white_bed"));
