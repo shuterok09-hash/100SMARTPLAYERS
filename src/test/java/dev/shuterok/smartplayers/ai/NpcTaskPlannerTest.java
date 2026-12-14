@@ -27,6 +27,15 @@ class NpcTaskPlannerTest {
     }
 
     @Test
+    void urgentConstructionCanInterruptLowPriorityFurnishing() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        assertEquals("home_furnishing", NpcTaskPlanner.select(profile, 10,
+                task("home_furnishing", 74), task("resource_gather", 34)));
+        assertEquals("construction", NpcTaskPlanner.select(profile, 11,
+                task("home_furnishing", 74), task("construction", 100), task("resource_gather", 34)));
+    }
+
+    @Test
     void invalidObjectivesAreReplacedAndFailedOnesReceiveBackoff() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
         assertEquals("build", NpcTaskPlanner.select(profile, 100, task("build", 70)));

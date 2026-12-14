@@ -97,7 +97,7 @@ public final class LiveNpcBrain {
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
                 new NpcTaskPlanner.Candidate("construction",
-                        NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile) ? 86 : -1),
+                        NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile) ? 100 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
@@ -133,6 +133,7 @@ public final class LiveNpcBrain {
                             npc.getNavigation().stop();
                             npc.resetNavigationProgress();
                             profile.lastAction = "could not return to home furnishing site; gathering continues";
+                            NpcTaskPlanner.fail(profile, level.getGameTime());
                         } else {
                             profile.lastAction = "returning home with prepared furniture";
                             return;
@@ -279,7 +280,10 @@ public final class LiveNpcBrain {
         BlockPos work = NpcHouseBuilder.isConstructing(profile)
                 ? NpcHouseBuilder.workPosition(profile)
                 : NpcSettlementBuilder.workPosition(profile);
-        if (work == null) return;
+        if (work == null) {
+            NpcTaskPlanner.fail(profile, level.getGameTime());
+            return;
+        }
 
         double distance = npc.distanceToSqr(work.getX() + 0.5D, work.getY(), work.getZ() + 0.5D);
         if (distance > 4.0D) {
@@ -288,6 +292,7 @@ public final class LiveNpcBrain {
                 npc.getNavigation().stop();
                 npc.resetNavigationProgress();
                 profile.lastAction = "finding another approach to the construction site";
+                NpcTaskPlanner.fail(profile, level.getGameTime());
                 data.changed();
             }
             return;
