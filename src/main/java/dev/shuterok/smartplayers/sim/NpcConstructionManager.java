@@ -20,7 +20,7 @@ public final class NpcConstructionManager {
     public static final String HOUSE = "house";
     public static final String FACILITY = "facility";
     private static final int CLEAR_PER_TICK = 5;
-    private static final int BUILD_PER_TICK = 3;
+    private static final int BUILD_PER_TICK = 1;
 
     private NpcConstructionManager() {}
 
