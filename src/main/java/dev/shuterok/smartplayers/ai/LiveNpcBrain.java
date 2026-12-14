@@ -4,10 +4,12 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
+import dev.shuterok.smartplayers.sim.NpcLootTable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Animal;
@@ -102,12 +104,13 @@ public final class LiveNpcBrain {
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
         BlockState state = level.getBlockState(target);
-        String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
+        String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         if (level.destroyBlock(target, false)) {
-            profile.addItem(itemId, 1);
-            long reward = "miner".equals(profile.profession) ? oreReward(itemId) : 1L;
-            data.addNpcCoins(profile.uuid, reward);
-            profile.lastAction = "gathered " + itemId;
+            RandomSource dropRandom = RandomSource.create(
+                    level.getSeed() ^ level.getGameTime() ^ target.asLong());
+            NpcLootTable.dropsForBlock(blockId, dropRandom).forEach(profile::addItem);
+            data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
+            profile.lastAction = "gathered " + blockId;
             craftTools(profile);
             equipTool(npc, profile);
             data.changed();
@@ -312,15 +315,6 @@ public final class LiveNpcBrain {
             }
         }
         return best;
-    }
-
-    private static int oreReward(String itemId) {
-        if (itemId.contains("diamond")) return 20;
-        if (itemId.contains("emerald")) return 18;
-        if (itemId.contains("gold")) return 8;
-        if (itemId.contains("iron")) return 5;
-        if (itemId.contains("coal") || itemId.contains("copper")) return 2;
-        return 1;
     }
 
     private static void craftFood(NpcProfile profile) {
