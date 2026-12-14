@@ -115,7 +115,9 @@ public final class NpcSimulation {
     private static String biomeIdAt(ServerLevel level, int x, int y, int z) {
         var biome = level.getUncachedNoiseBiome(
                 QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
-        return BuiltInRegistries.BIOME.getKey(biome.value()).toString();
+        return biome.unwrapKey()
+                .map(key -> key.identifier().toString())
+                .orElse("minecraft:plains");
     }
 
     private static void migrateProfessions(SmartPlayersSavedData data) {
