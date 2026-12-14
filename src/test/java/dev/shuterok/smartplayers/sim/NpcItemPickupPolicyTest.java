@@ -22,6 +22,15 @@ class NpcItemPickupPolicyTest {
     }
 
     @Test
+    void woolIsPrioritizedAsARealHomeBuildingMaterial() {
+        assertTrue(NpcItemPickupPolicy.shouldPickUp(
+                "minecraft:white_wool", "wanderer", 100, 0));
+        assertTrue(NpcItemPickupPolicy.score(
+                "minecraft:white_wool", "wanderer", 100, 0)
+                > NpcItemPickupPolicy.score("minecraft:gravel", "wanderer", 100, 0));
+    }
+
+    @Test
     void inventoryCapacityIsBounded() {
         assertEquals(2304, NpcItemPickupPolicy.remainingCapacity(0));
         assertEquals(4, NpcItemPickupPolicy.remainingCapacity(2300));
