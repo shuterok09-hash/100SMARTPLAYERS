@@ -4,6 +4,7 @@ import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
@@ -80,6 +81,12 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SETTLEMENT_BUILDER =
             TEST_FUNCTIONS.register("npc_settlement_builder", () -> ModGameTests::verifySettlementBuilder);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SITE_CLEARING =
+            TEST_FUNCTIONS.register("npc_site_clearing_protection", () -> ModGameTests::verifySiteClearingProtection);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FARM_CYCLE =
+            TEST_FUNCTIONS.register("npc_farmstead_cycle", () -> ModGameTests::verifyFarmsteadCycle);
+
     private ModGameTests() {
     }
 
@@ -109,6 +116,8 @@ public final class ModGameTests {
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_settlement_builder", SETTLEMENT_BUILDER, data);
+        registerTest(event, "npc_site_clearing_protection", SITE_CLEARING, data);
+        registerTest(event, "npc_farmstead_cycle", FARM_CYCLE, data);
     }
 
     private static void registerTest(
@@ -263,8 +272,6 @@ public final class ModGameTests {
     private static void verifyHouseBuilder(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
-        // GameTest's invisible barrier roof is part of the harness, not terrain.
-        // Put a real stone platform on the first free layer above it.
         int plotY = Integer.MIN_VALUE;
         for (int dx = -5; dx <= 5; dx++) {
             for (int dz = -5; dz <= 5; dz++) {
@@ -274,8 +281,6 @@ public final class ModGameTests {
             }
         }
         BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
-
-        // A naturally loaded, flat building plot. The builder must not load other chunks.
         for (int dx = -5; dx <= 5; dx++) {
             for (int dz = -5; dz <= 5; dz++) {
                 level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
@@ -287,74 +292,44 @@ public final class ModGameTests {
                 center.getX(), center.getY() + 1, center.getZ());
         profile.profession = "builder";
         profile.addItem("minecraft:oak_log", 14);
+        require(NpcHouseBuilder.nextAffordableTier(profile) == 1,
+                "14 real logs should afford a starter hut");
 
-        int affordableTier = NpcHouseBuilder.nextAffordableTier(profile);
-        require(affordableTier == 1,
-                "NPC with 14 logs should be able to afford a starter hut; tier=" + affordableTier
-                        + ", logs=" + profile.totalLogs());
-        BlockPos current = new BlockPos(center.getX(), center.getY() + 1, center.getZ());
-        int terrainHeight = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                center.getX(), center.getZ());
-        boolean centerChunkLoaded = level.hasChunkAt(current);
-        BlockState centerGround = level.getBlockState(new BlockPos(center.getX(), terrainHeight - 1, center.getZ()));
-        int unloadedGround = 0;
-        int invalidGround = 0;
-        int unevenGround = 0;
-        int blockedBuildSpace = 0;
-        int barrierGround = 0;
-        int barrierBuildSpace = 0;
-        int minGroundY = Integer.MAX_VALUE;
-        int maxGroundY = Integer.MIN_VALUE;
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                int x = center.getX() + dx;
-                int z = center.getZ() + dz;
-                if (!level.hasChunkAt(new BlockPos(x, current.getY(), z))) unloadedGround++;
-                int groundY = level.getHeight(
-                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
-                minGroundY = Math.min(minGroundY, groundY);
-                maxGroundY = Math.max(maxGroundY, groundY);
-                BlockState ground = level.getBlockState(new BlockPos(x, groundY, z));
-                if (ground.isAir() || !ground.getFluidState().isEmpty()) invalidGround++;
-                if (ground.is(Blocks.BARRIER)) barrierGround++;
-                for (int dy = 1; dy <= 6; dy++) {
-                    BlockPos check = new BlockPos(x, groundY + dy, z);
-                    BlockState state = level.getBlockState(check);
-                    if (!level.hasChunkAt(check) || !state.isAir()) blockedBuildSpace++;
-                    if (state.is(Blocks.BARRIER)) barrierBuildSpace++;
-                }
-            }
-        }
-        int terrainVariation = maxGroundY - minGroundY;
         WorldBorder border = level.getWorldBorder();
-        double oldBorderCenterX = border.getCenterX();
-        double oldBorderCenterZ = border.getCenterZ();
-        double oldBorderSize = border.getSize();
-        boolean built;
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        boolean started;
         try {
-            // GameTest templates are placed at synthetic coordinates, often millions of blocks
-            // from zero. Keep the real builder's border check, but center the temporary test border
-            // around this platform and restore the world settings immediately afterwards.
             border.setCenter(center.getX(), center.getZ());
             border.setSize(1000.0D);
-            built = NpcHouseBuilder.buildNextLive(level, current, profile);
+            started = NpcHouseBuilder.buildNextLive(level, center.above(), profile);
+            require(started && NpcHouseBuilder.isConstructing(profile),
+                    "NPC did not start a persistent house construction");
+            BlockPos site = NpcConstructionManager.site(profile);
+            require(level.getBlockState(site).isAir(),
+                    "house floor appeared instantly before construction ticks");
+            int maximumProgress = 0;
+            for (int tick = 0; tick < 120 && NpcHouseBuilder.isConstructing(profile); tick++) {
+                int before = profile.constructionProgress;
+                NpcHouseBuilder.buildNextLive(level, center.above(), profile);
+                maximumProgress = Math.max(maximumProgress, profile.constructionProgress);
+                require(profile.constructionProgress - before <= 3,
+                        "house placed more than three blueprint blocks in one work tick");
+            }
+            require(maximumProgress > 3, "house construction cursor did not advance");
         } finally {
-            border.setCenter(oldBorderCenterX, oldBorderCenterZ);
-            border.setSize(oldBorderSize);
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
         }
-        require(built,
-                "NPC did not build a starter hut on a safe flat plot; chunkLoaded=" + centerChunkLoaded
-                        + ", height=" + terrainHeight + ", ground=" + centerGround
-                        + ", current=" + current + ", logs=" + profile.totalLogs()
-                        + ", retryAt=" + profile.nextHomeBuildAttempt
-                        + ", unloadedGround=" + unloadedGround + ", invalidGround=" + invalidGround
-                        + ", unevenGround=" + terrainVariation + ", blockedBuildSpace=" + blockedBuildSpace
-                        + ", barrierGround=" + barrierGround + ", barrierBuildSpace=" + barrierBuildSpace);
+
+        require(!NpcHouseBuilder.isConstructing(profile),
+                "starter hut did not finish within the bounded work loop");
         require(profile.homeTier == 1 && profile.homeBuilt && !profile.virtualHomePending,
                 "starter-hut progression was not committed to the profile");
-        require(profile.totalLogs() == 0,
-                "starter hut did not consume its material budget");
-        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY, profile.homeZ)).is(Blocks.OAK_PLANKS),
+        require(profile.totalLogs() == 0, "starter hut did not consume its material budget");
+        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY,
+                        profile.homeZ)).is(Blocks.OAK_PLANKS),
                 "house interior floor was not placed");
         require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 1,
                         profile.homeZ + 2)).is(Blocks.OAK_DOOR),
@@ -402,26 +377,41 @@ public final class ModGameTests {
         profile.addItem("minecraft:oak_log", 20);
         profile.addItem("minecraft:cobblestone", 32);
 
-        var border = level.getWorldBorder();
+        WorldBorder border = level.getWorldBorder();
         double oldCenterX = border.getCenterX();
         double oldCenterZ = border.getCenterZ();
         double oldSize = border.getSize();
-        boolean built;
         try {
             border.setCenter(center.getX(), center.getZ());
             border.setSize(256.0D);
-            built = NpcSettlementBuilder.buildNextLive(level, center.above(), profile);
+            require(NpcSettlementBuilder.buildNextLive(level, center.above(), profile),
+                    "builder did not start a workshop construction");
+            require(NpcSettlementBuilder.isConstructing(profile),
+                    "workshop did not store an active construction cursor");
+            BlockPos startedSite = NpcConstructionManager.site(profile);
+            require(level.getBlockState(startedSite.offset(-1, 1, -1)).isAir(),
+                    "workshop workstation appeared instantly on construction start");
+            int maximumProgress = 0;
+            for (int tick = 0; tick < 160 && NpcSettlementBuilder.isConstructing(profile); tick++) {
+                int before = profile.constructionProgress;
+                NpcSettlementBuilder.buildNextLive(level, center.above(), profile);
+                maximumProgress = Math.max(maximumProgress, profile.constructionProgress);
+                require(profile.constructionProgress - before <= 3,
+                        "workplace placed more than three blueprint blocks in one work tick");
+            }
+            require(maximumProgress > 3, "workshop construction cursor did not advance");
         } finally {
             border.setCenter(oldCenterX, oldCenterZ);
             border.setSize(oldSize);
         }
 
-        require(built, "builder NPC failed to place a workshop on a loaded flat plot");
+        require(!NpcSettlementBuilder.isConstructing(profile),
+                "workshop did not finish within the bounded work loop");
         require(NpcSettlementBuilder.hasBuiltFacility(profile, "workshop"),
                 "workshop build state was not committed");
         require(profile.totalLogs() == 0 && NpcHouseBuilder.totalStone(profile) == 0,
                 "workshop did not consume its material budget");
-        String[] parts = profile.structureSites.get("workshop").split("\\|");
+        String[] parts = profile.structureSites.get("workshop").split("\\\\|");
         require(parts.length == 4, "workshop site coordinates were not persisted");
         BlockPos site = new BlockPos(Integer.parseInt(parts[1]),
                 Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
@@ -431,6 +421,145 @@ public final class ModGameTests {
                 "workshop is missing its stonecutter");
         require(level.getBlockState(site.offset(0, 1, 3)).is(Blocks.OAK_DOOR),
                 "workshop is missing its entrance");
+        helper.succeed();
+    }
+
+    private static void verifySiteClearingProtection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -32; dx <= 32; dx++) {
+            for (int dz = -32; dz <= 32; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -32; dx <= 32; dx++) {
+            for (int dz = -32; dz <= 32; dz++) {
+                level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(256.0D);
+            BlockPos site = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 24, "clearing-test");
+            require(site != null, "could not find a clear initial workshop site");
+
+            BlockPos trunk = site.above();
+            BlockPos leaves = site.offset(1, 4, 0);
+            level.setBlock(trunk, Blocks.OAK_LOG.defaultBlockState(), 3);
+            level.setBlock(leaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            require(NpcSettlementBuilder.previewSite(
+                            level, center.getX(), center.getY() + 1, center.getZ(),
+                            "workshop", 8, 24, "clearing-test").equals(site),
+                    "natural tree should be a clearable site obstruction");
+
+            NpcProfile builder = new NpcProfile(
+                    "00000000-0000-0000-0000-000000000779", "Clearing Builder", -1,
+                    center.getX(), center.getY() + 1, center.getZ());
+            builder.profession = "builder";
+            builder.homeBuilt = true;
+            builder.homeTier = NpcHouseBuilder.MAX_TIER;
+            builder.homeX = center.getX();
+            builder.homeY = center.getY();
+            builder.homeZ = center.getZ();
+            builder.homeStyle = "oak";
+            builder.homeStoneStyle = "cobblestone";
+            builder.addItem("minecraft:oak_log", 20);
+            builder.addItem("minecraft:cobblestone", 32);
+            require(NpcSettlementBuilder.buildNextLive(level, center.above(), builder),
+                    "builder refused a site containing only a natural tree");
+            for (int tick = 0; tick < 20 && "clearing".equals(builder.constructionPhase); tick++) {
+                NpcSettlementBuilder.buildNextLive(level, center.above(), builder);
+            }
+            require(level.getBlockState(trunk).isAir() && level.getBlockState(leaves).isAir(),
+                    "builder did not clear natural tree blocks before building");
+            require("building".equals(builder.constructionPhase),
+                    "builder never transitioned from clearing to block placement");
+
+            // A player-placed chest is protected and forces site selection to move elsewhere.
+            BlockPos secondSite = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 24, "protection-test");
+            require(secondSite != null, "no second site for player-build protection test");
+            BlockPos chestPos = secondSite.offset(0, 2, 0);
+            level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
+            data.trackPlacedRewardBlock(level.dimension().identifier().toString(), chestPos);
+            require(!NpcConstructionManager.canClearNaturalBlock(
+                            level, chestPos, level.getBlockState(chestPos)),
+                    "NPC clearing policy classified a player chest as natural vegetation");
+            BlockPos afterProtection = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 24, "protection-test");
+            require(afterProtection != null && !afterProtection.equals(secondSite),
+                    "site finder chose to overwrite a player-placed chest");
+            require(level.getBlockState(chestPos).is(Blocks.CHEST),
+                    "player chest was removed during site selection");
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
+        helper.succeed();
+    }
+
+    private static void verifyFarmsteadCycle(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(BlockPos.ZERO);
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+        NpcProfile farmer = new NpcProfile(
+                "00000000-0000-0000-0000-000000000780", "Farmstead Farmer", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        farmer.profession = "farmer";
+        farmer.homeBuilt = true;
+        farmer.homeTier = NpcHouseBuilder.MAX_TIER;
+        farmer.homeX = base.getX();
+        farmer.homeY = base.getY();
+        farmer.homeZ = base.getZ();
+        farmer.structureSites.put("farmstead",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        farmer.equippedTool = "minecraft:wooden_hoe";
+        farmer.addItem("minecraft:wheat_seeds", 8);
+
+        BlockPos soil = base.offset(1, 1, 0);
+        BlockPos crop = soil.above();
+        level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(crop, Blocks.WHEAT.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.CropBlock.AGE, 7), 3);
+        farmer.lastFarmWorkTick = level.getGameTime() - 100L;
+        require(NpcFarming.workFarm(level, farmer),
+                "farmer did not harvest a mature crop at its farmstead");
+        require(farmer.countItem("minecraft:wheat") > 0,
+                "harvested wheat was not transferred to the NPC inventory");
+        require(level.getBlockState(crop).is(Blocks.WHEAT)
+                        && level.getBlockState(crop).getValue(
+                                net.minecraft.world.level.block.CropBlock.AGE) == 0,
+                "farmer did not replant the harvested farmland");
+
+        // A real source-water block and natural dirt are required to expand another crop tile.
+        BlockPos newSoil = base.offset(6, 1, 0);
+        BlockPos water = base.offset(8, 1, 0);
+        level.setBlock(newSoil, Blocks.DIRT.defaultBlockState(), 3);
+        level.setBlock(water, Blocks.WATER.defaultBlockState(), 3);
+        farmer.lastFarmTick = level.getGameTime() - 200L;
+        require(NpcFarming.createFarmPlot(level, farmer),
+                "farmer failed to prepare a new irrigated farm tile");
+        require(level.getBlockState(newSoil).is(Blocks.FARMLAND)
+                        && level.getBlockState(newSoil.above()).is(Blocks.WHEAT),
+                "new farm tile was not tilled and seeded from its inventory");
         helper.succeed();
     }
 
