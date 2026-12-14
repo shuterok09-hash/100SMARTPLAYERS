@@ -578,7 +578,7 @@ public final class ModGameTests {
         require(dev.shuterok.smartplayers.sim.NpcEnchantingProgression.canEnchant(profile),
                 "NPC with XP, lapis, a real hall and an unenchanted tool was not eligible");
         require(dev.shuterok.smartplayers.sim.NpcEnchantingProgression.enchantAtFacility(level, profile),
-                "NPC did not apply a real vanilla table enchantment");
+                "NPC did not apply a real vanilla table enchantment; reason=" + profile.lastAction);
         ItemStack enchanted = new dev.shuterok.smartplayers.data.NpcStoredStack(
                 profile.equippedTool, 1, profile.equippedToolData,
                 profile.equippedToolDamage).toItemStack();

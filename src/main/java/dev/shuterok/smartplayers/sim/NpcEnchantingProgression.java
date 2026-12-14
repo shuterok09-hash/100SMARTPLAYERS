@@ -84,13 +84,23 @@ public final class NpcEnchantingProgression {
      * Three lapis and three XP levels are consumed; equipment components and wear persist.
      */
     public static boolean enchantAtFacility(ServerLevel level, NpcProfile profile) {
-        if (level == null || !canEnchant(profile)) return false;
+        if (level == null || profile == null) return false;
+        if (!canEnchant(profile)) {
+            profile.lastAction = "enchanting unavailable: missing XP, lapis, hall or eligible equipment";
+            return false;
+        }
         BlockPos base = NpcSettlementBuilder.facilityPosition(profile, "enchanting_hall");
-        if (base == null) return false;
+        if (base == null) {
+            profile.lastAction = "enchanting failed: completed hall has no saved position";
+            return false;
+        }
 
         BlockPos table = base.offset(0, 1, 0);
         if (!level.hasChunkAt(table)
-                || !level.getBlockState(table).is(Blocks.ENCHANTING_TABLE)) return false;
+                || !level.getBlockState(table).is(Blocks.ENCHANTING_TABLE)) {
+            profile.lastAction = "enchanting failed: the real enchanting table is missing or unloaded";
+            return false;
+        }
 
         int bookshelves = 0;
         for (BlockPos offset : BOOKSHELF_OFFSETS) {
@@ -98,26 +108,51 @@ public final class NpcEnchantingProgression {
             if (level.hasChunkAt(shelf)
                     && level.getBlockState(shelf).is(Blocks.BOOKSHELF)) bookshelves++;
         }
-        if (bookshelves < MIN_BOOKSHELVES) return false;
+        if (bookshelves < MIN_BOOKSHELVES) {
+            profile.lastAction = "enchanting failed: only " + bookshelves + " bookshelves are in range";
+            return false;
+        }
 
         Target target = findTarget(profile);
-        if (target == null) return false;
+        if (target == null) {
+            profile.lastAction = "enchanting failed: no unenchanted eligible tool or armor";
+            return false;
+        }
         RandomSource random = RandomSource.create(level.getSeed()
                 ^ profile.uuid.hashCode() ^ level.getGameTime() ^ profile.experiencePoints);
         int enchantmentCost = EnchantmentHelper.getEnchantmentCost(
                 random, 2, bookshelves, target.stack());
-        if (enchantmentCost <= 0
-                || NpcExperienceProgression.level(profile) < enchantmentCost) return false;
+        if (enchantmentCost <= 0) {
+            profile.lastAction = "enchanting failed: vanilla table returned no enchantment power";
+            return false;
+        }
+        if (NpcExperienceProgression.level(profile) < enchantmentCost) {
+            profile.lastAction = "enchanting failed: table power requires level " + enchantmentCost
+                    + ", NPC has " + NpcExperienceProgression.level(profile);
+            return false;
+        }
 
         ItemStack enchanted = EnchantmentHelper.enchantItem(
                 random, target.stack().copy(), enchantmentCost, level.registryAccess(), Optional.empty());
-        if (enchanted.isEmpty() || !EnchantmentHelper.hasAnyEnchantments(enchanted)) return false;
+        if (enchanted.isEmpty() || !EnchantmentHelper.hasAnyEnchantments(enchanted)) {
+            profile.lastAction = "enchanting failed: vanilla table found no valid enchantment for "
+                    + target.itemId();
+            return false;
+        }
         enchanted.setCount(1);
 
         String payload = NpcStoredStack.encodeSingle(enchanted);
-        if (payload.isBlank() || !profile.takeItem(LAPIS, LAPIS_COST)) return false;
+        if (payload.isBlank()) {
+            profile.lastAction = "enchanting failed: could not serialize the enchanted ItemStack";
+            return false;
+        }
+        if (!profile.takeItem(LAPIS, LAPIS_COST)) {
+            profile.lastAction = "enchanting failed: could not consume required lapis";
+            return false;
+        }
         if (!NpcExperienceProgression.spendLevels(profile, LEVEL_COST)) {
             profile.addItem(LAPIS, LAPIS_COST);
+            profile.lastAction = "enchanting failed: could not consume the three XP levels";
             return false;
         }
 
