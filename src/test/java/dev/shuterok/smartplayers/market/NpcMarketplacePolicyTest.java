@@ -21,6 +21,9 @@ class NpcMarketplacePolicyTest {
         NpcProfile npc = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         npc.homeBuilt = true;
         npc.homeTier = 4; // No more house upgrades are pending.
+        npc.profession = "farmer";
+        npc.structureSites.put("farmstead", "built|20|64|20");
+        npc.structureSites.put("warehouse", "built|30|64|20");
         assertEquals(2, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 8));
 
         npc.equippedTool = "minecraft:wooden_axe";
@@ -113,6 +116,9 @@ class NpcMarketplacePolicyTest {
         NpcProfile npc = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         npc.homeBuilt = true;
         npc.homeTier = 4; // Fully upgraded NPCs can list wood beyond tool/survival reserves.
+        npc.profession = "farmer";
+        npc.structureSites.put("farmstead", "built|20|64|20");
+        npc.structureSites.put("warehouse", "built|30|64|20");
         assertTrue(NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 20) >= 16);
         assertEquals(1, NpcMarketplace.listingCountFor(npc, "minecraft:diamond", 5));
         assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:unknown_item", 64));
@@ -141,7 +147,7 @@ class NpcMarketplacePolicyTest {
         npc.homeBuilt = true;
         npc.homeTier = 1;
         npc.addItem("minecraft:oak_log", 64);
-        npc.addItem("minecraft:cobblestone", 48);
+        npc.addItem("minecraft:cobblestone", 56);
         npc.addItem("minecraft:stone", 8);
 
         assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 64));
@@ -157,6 +163,8 @@ class NpcMarketplacePolicyTest {
         miner.homeBuilt = true;
         miner.homeTier = 4;
         miner.equippedTool = "minecraft:wooden_pickaxe";
+        miner.structureSites.put("smithy", "built|20|64|20");
+        miner.structureSites.put("warehouse", "built|30|64|20");
 
         assertEquals(3, NpcMarketplace.reserveFor(miner, "minecraft:cobblestone", 20));
     }
