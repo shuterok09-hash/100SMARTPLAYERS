@@ -429,11 +429,13 @@ public final class NpcHouseBuilder {
     private static String chooseWoodStyle(NpcProfile profile) {
         return profile.inventory.entrySet().stream()
                 .filter(entry -> entry.getValue() != null && entry.getValue() > 0)
-                .filter(entry -> entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem"))
+                .filter(entry -> entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem")
+                        || entry.getKey().endsWith("_hyphae"))
                 .max(Map.Entry.comparingByValue())
                 .map(entry -> {
                     String path = entry.getKey().substring(entry.getKey().indexOf(':') + 1);
-                    String suffix = path.endsWith("_log") ? "_log" : "_stem";
+                    String suffix = path.endsWith("_log") ? "_log"
+                            : path.endsWith("_stem") ? "_stem" : "_hyphae";
                     return path.substring(0, path.length() - suffix.length());
                 })
                 .filter(style -> !style.isBlank())
