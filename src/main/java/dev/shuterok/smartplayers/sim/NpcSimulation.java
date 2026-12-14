@@ -463,17 +463,42 @@ public final class NpcSimulation {
                 && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
         boolean constructionInProgress = NpcHouseBuilder.isConstructing(profile)
                 || NpcSettlementBuilder.isConstructing(profile);
+        BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
+        boolean needsEnchanting = chunkLoaded && NpcEnchantingProgression.canEnchant(profile)
+                && enchantingWork != null && level.hasChunkAt(enchantingWork);
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? 125 : -1),
                 new NpcTaskPlanner.Candidate("construction", constructionInProgress ? 105 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
+                new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 48 : -1),
                 new NpcTaskPlanner.Candidate("resource_gather", profile.hasInventorySpace() ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
 
         boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
                 && simulateVirtualFoodWork(profile, random, now, data, true);
+
+        boolean enchantingAction = false;
+        boolean enchantingTravel = false;
+        boolean enchantingFailed = false;
+        if ("enchanting".equals(selectedTask) && needsEnchanting) {
+            double dx = profile.x - (enchantingWork.getX() + 0.5D);
+            double dz = profile.z - (enchantingWork.getZ() + 0.5D);
+            if (dx * dx + dz * dz <= 4.0D) {
+                enchantingAction = NpcEnchantingProgression.enchantAtFacility(level, profile);
+                enchantingFailed = !enchantingAction;
+            } else {
+                int nextX = moveTowards(profile.x, enchantingWork.getX(), 2);
+                int nextZ = moveTowards(profile.z, enchantingWork.getZ(), 2);
+                enchantingTravel = nextX != profile.x || nextZ != profile.z;
+                profile.x = nextX;
+                profile.z = nextZ;
+                if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
+                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
+                }
+            }
+        }
 
         boolean constructionAction = false;
         if ("construction".equals(selectedTask) && constructionInProgress && chunkLoaded) {
@@ -527,6 +552,12 @@ public final class NpcSimulation {
         }
         if (foodAction) {
             NpcTaskPlanner.complete(profile);
+            data.changed();
+        } else if (enchantingAction) {
+            NpcTaskPlanner.complete(profile);
+            data.changed();
+        } else if (enchantingTravel) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
             data.changed();
         } else if (constructionAction) {
             NpcTaskPlanner.renew(profile, now, 1_200L);
@@ -607,6 +638,9 @@ public final class NpcSimulation {
         }
 
         if ("food".equals(selectedTask) && needsFood && !foodAction) {
+            NpcTaskPlanner.fail(profile, now);
+        }
+        if ("enchanting".equals(selectedTask) && enchantingFailed) {
             NpcTaskPlanner.fail(profile, now);
         }
         profile.decisions++;

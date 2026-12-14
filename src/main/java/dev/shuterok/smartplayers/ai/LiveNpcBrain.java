@@ -12,6 +12,7 @@ import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
+import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
 import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
@@ -124,6 +125,9 @@ public final class LiveNpcBrain {
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = profile.homeFurnished && !profile.virtualHomePending
                 && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
+        BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
+        boolean needsEnchanting = NpcEnchantingProgression.canEnchant(profile)
+                && enchantingWork != null && level.hasChunkAt(enchantingWork);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
@@ -131,6 +135,7 @@ public final class LiveNpcBrain {
                         NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile) ? 100 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
+                new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
                 new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
@@ -202,6 +207,32 @@ public final class LiveNpcBrain {
                 handleConstructionWork(level, npc, profile, data);
                 return;
             }
+        }
+
+        if ("enchanting".equals(selectedTask) && needsEnchanting) {
+            double distance = npc.distanceToSqr(
+                    enchantingWork.getX() + 0.5D, enchantingWork.getY(), enchantingWork.getZ() + 0.5D);
+            if (distance > 4.0D) {
+                moveToPositionIfNeeded(npc, enchantingWork, 1.0D);
+                if (npc.isNavigationStuck(enchantingWork, now)) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    NpcTaskPlanner.fail(profile, now);
+                    profile.lastAction = "could not reach the enchanting hall";
+                } else {
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                }
+                return;
+            }
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            if (NpcEnchantingProgression.enchantAtFacility(level, profile)) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
         }
 
         if ("food".equals(selectedTask) && needsFood) {
