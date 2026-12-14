@@ -2,7 +2,7 @@ package dev.shuterok.smartplayers.event;
 
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -32,19 +32,19 @@ public final class AuctionCommands {
                 .then(Commands.literal("list")
                         .executes(context -> list(context.getSource())))
                 .then(Commands.literal("sell")
-                        .then(Commands.argument("price", StringArgumentType.word())
+                        .then(Commands.argument("price", StringArgument.word())
                                 .executes(context -> sell(context.getSource(), parsePositiveLong(context, "price")))))
                 .then(Commands.literal("buy")
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgument.word())
                                 .executes(context -> buy(context.getSource(), parsePositiveLong(context, "id")))))
                 .then(Commands.literal("cancel")
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgument.word())
                                 .executes(context -> cancel(context.getSource(), parsePositiveLong(context, "id"))))));
     }
 
     private static long parsePositiveLong(CommandContext<CommandSourceStack> context, String name)
             throws CommandSyntaxException {
-        String raw = StringArgumentType.getString(context, name);
+        String raw = StringArgument.getString(context, name);
         try {
             long value = Long.parseLong(raw);
             if (value > 0L) return value;
