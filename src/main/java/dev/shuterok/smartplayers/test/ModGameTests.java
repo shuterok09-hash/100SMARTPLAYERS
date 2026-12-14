@@ -421,7 +421,7 @@ public final class ModGameTests {
                 "workshop build state was not committed");
         require(profile.totalLogs() == 0 && NpcHouseBuilder.totalStone(profile) == 0,
                 "workshop did not consume its material budget");
-        String[] parts = profile.structureSites.get("workshop").split("\\\\|");
+        String[] parts = profile.structureSites.get("workshop").split("\\|");
         require(parts.length == 4, "workshop site coordinates were not persisted");
         BlockPos site = new BlockPos(Integer.parseInt(parts[1]),
                 Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
