@@ -145,7 +145,110 @@ public final class NpcProfile {
         this.hunger = 100;
     }
 
-    public static final int MAX_INVENTORY_ITEMS = 64 * 36;
+    public static final int INVENTORY_SLOTS = 36;
+    public static final int MAX_INVENTORY_ITEMS = 64 * INVENTORY_SLOTS;
+
+    /** Vanilla max-stack rules for the ID-only records used by old saves and recipes. */
+    public static int stackLimitForItemId(String itemId) {
+        if (itemId == null) return 64;
+        String path = itemId.substring(itemId.indexOf(':') + 1).toLowerCase(java.util.Locale.ROOT);
+        if (path.endsWith("_pickaxe") || path.endsWith("_axe") || path.endsWith("_sword")
+                || path.endsWith("_shovel") || path.endsWith("_hoe")
+                || path.endsWith("_helmet") || path.endsWith("_chestplate")
+                || path.endsWith("_leggings") || path.endsWith("_boots")
+                || path.equals("bow") || path.equals("crossbow") || path.equals("trident")
+                || path.equals("shield") || path.equals("shears") || path.equals("fishing_rod")
+                || path.equals("flint_and_steel") || path.equals("carrot_on_a_stick")
+                || path.equals("warped_fungus_on_a_stick") || path.equals("elytra")
+                || path.equals("mace") || path.equals("brush") || path.endsWith("_boat")
+                || path.endsWith("_chest_boat") || path.endsWith("_minecart")
+                || path.equals("bucket") || path.equals("water_bucket")
+                || path.equals("lava_bucket") || path.equals("powder_snow_bucket")
+                || path.endsWith("_music_disc") || path.equals("totem_of_undying")) return 1;
+        if (path.equals("ender_pearl") || path.equals("egg") || path.equals("snowball")
+                || path.equals("honey_bottle") || path.endsWith("_potion")
+                || path.endsWith("_banner") || path.endsWith("_sign")
+                || path.endsWith("_hanging_sign") || path.equals("armor_stand")) return 16;
+        return 64;
+    }
+
+    public int usedInventorySlots() {
+        long slots = 0L;
+        if (inventory != null) {
+            for (Map.Entry<String, Integer> entry : inventory.entrySet()) {
+                int count = entry.getValue() == null ? 0 : Math.max(0, entry.getValue());
+                if (count <= 0) continue;
+                int limit = stackLimitForItemId(entry.getKey());
+                slots += (count + (long) limit - 1L) / limit;
+            }
+        }
+        if (richInventory != null) {
+            for (NpcStoredStack stack : richInventory) {
+                if (stack == null || stack.count <= 0) continue;
+                int limit = Math.max(1, Math.min(64, stack.maxStackSize));
+                slots += (stack.count + (long) limit - 1L) / limit;
+            }
+        }
+        return (int) Math.min(Integer.MAX_VALUE, slots);
+    }
+
+    public boolean hasFreeInventorySlot() {
+        return usedInventorySlots() < INVENTORY_SLOTS;
+    }
+
+    public boolean hasInventorySpace() {
+        if (hasFreeInventorySlot()) return true;
+        if (inventory != null) {
+            for (Map.Entry<String, Integer> entry : inventory.entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null || entry.getValue() <= 0) continue;
+                int limit = stackLimitForItemId(entry.getKey());
+                if (entry.getValue() % limit != 0) return true;
+            }
+        }
+        if (richInventory != null) {
+            for (NpcStoredStack stack : richInventory) {
+                if (stack != null && stack.count > 0 && stack.count % Math.max(1, stack.maxStackSize) != 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public int inventoryRoomForItem(String itemId) {
+        if (itemId == null || itemId.isBlank()) return 0;
+        int limit = stackLimitForItemId(itemId);
+        Integer countValue = inventory == null ? null : inventory.get(itemId);
+        int current = countValue == null ? 0 : Math.max(0, countValue);
+        int existingRoom = current % limit == 0 ? 0 : limit - current % limit;
+        long free = Math.max(0, INVENTORY_SLOTS - usedInventorySlots()) * (long) limit;
+        long itemLimit = Math.max(0, MAX_INVENTORY_ITEMS - totalItems());
+        return (int) Math.min(Integer.MAX_VALUE, Math.min(itemLimit, existingRoom + free));
+    }
+
+    public boolean canAddItem(String itemId, int count) {
+        return count > 0 && inventoryRoomForItem(itemId) >= count;
+    }
+
+    public boolean canAddStack(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        if (stack.isComponentsPatchEmpty() && !stack.isDamageableItem()) {
+            return inventoryRoomForItem(itemId) > 0;
+        }
+        String encoded = NpcStoredStack.encodeSingle(stack);
+        if (encoded.isBlank()) return false;
+        int limit = Math.max(1, stack.getMaxStackSize());
+        long room = Math.max(0, INVENTORY_SLOTS - usedInventorySlots()) * (long) limit;
+        if (richInventory != null) {
+            for (NpcStoredStack stored : richInventory) {
+                if (stored != null && itemId.equals(stored.itemId) && encoded.equals(stored.stackData)) {
+                    room += Math.max(0, Math.min(limit, stored.maxStackSize) - stored.count);
+                }
+            }
+        }
+        return room > 0L && totalItems() < MAX_INVENTORY_ITEMS;
+    }
 
     /** All item identifiers in both the legacy count map and component-preserving stacks. */
     public Set<String> itemIds() {
@@ -186,36 +289,47 @@ public final class NpcProfile {
     }
 
     /** Adds plain resources as counts, but stores full serialized ItemStacks when components matter. */
+    /** Adds a real ItemStack, preserving its full component/damage state and vanilla stack limit. */
     public int addStack(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return 0;
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        int free = Math.max(0, MAX_INVENTORY_ITEMS - totalItems());
-        int accepted = Math.min(free, stack.getCount());
-        if (accepted <= 0) return 0;
+        int maxStack = Math.max(1, Math.min(64, stack.getMaxStackSize()));
 
         if (stack.isComponentsPatchEmpty() && !stack.isDamageableItem()) {
             int before = countItem(itemId);
-            addItem(itemId, accepted);
+            addItem(itemId, stack.getCount());
             return Math.max(0, countItem(itemId) - before);
         }
 
         final String encoded = NpcStoredStack.encodeSingle(stack);
         if (encoded.isBlank()) return 0;
-
         if (richInventory == null) richInventory = new ArrayList<>();
-        int maxStack = Math.max(1, stack.getMaxStackSize());
+
+        long room = Math.max(0, INVENTORY_SLOTS - usedInventorySlots()) * (long) maxStack;
+        for (NpcStoredStack stored : richInventory) {
+            if (stored != null && itemId.equals(stored.itemId) && encoded.equals(stored.stackData)) {
+                room += Math.max(0, Math.min(maxStack, stored.maxStackSize) - stored.count);
+            }
+        }
+        int accepted = (int) Math.min(stack.getCount(),
+                Math.min(room, Math.max(0, MAX_INVENTORY_ITEMS - totalItems())));
+        if (accepted <= 0) return 0;
+
         int remaining = accepted;
         for (NpcStoredStack stored : richInventory) {
             if (stored == null || !itemId.equals(stored.itemId) || !encoded.equals(stored.stackData)
                     || stored.count >= maxStack) continue;
             int moved = Math.min(remaining, maxStack - stored.count);
             stored.count += moved;
+            stored.maxStackSize = maxStack;
             remaining -= moved;
             if (remaining == 0) break;
         }
         while (remaining > 0) {
             int moved = Math.min(remaining, maxStack);
-            richInventory.add(new NpcStoredStack(itemId, moved, encoded));
+            NpcStoredStack stored = new NpcStoredStack(itemId, moved, encoded);
+            stored.maxStackSize = maxStack;
+            richInventory.add(stored);
             remaining -= moved;
         }
         return accepted;
@@ -235,19 +349,11 @@ public final class NpcProfile {
 
     public void addItem(String id, int count) {
         if (id == null || id.isBlank() || count <= 0) return;
-        int free = Math.max(0, MAX_INVENTORY_ITEMS - totalItems());
-        int richCount = 0;
-        if (richInventory != null) {
-            for (NpcStoredStack stored : richInventory) {
-                if (stored != null && id.equals(stored.itemId)) richCount += Math.max(0, stored.count);
-            }
-        }
-        Integer storedCount = inventory == null ? null : inventory.get(id);
-        int simpleCurrent = Math.max(0, storedCount == null ? 0 : storedCount);
-        int itemRoom = Math.max(0, MAX_INVENTORY_ITEMS - simpleCurrent - richCount);
-        int accepted = Math.min(count, Math.min(free, itemRoom));
+        int accepted = Math.min(count, inventoryRoomForItem(id));
         if (accepted <= 0) return;
         if (inventory == null) inventory = new HashMap<>();
+        Integer storedCount = inventory.get(id);
+        int simpleCurrent = storedCount == null ? 0 : Math.max(0, storedCount);
         inventory.put(id, simpleCurrent + accepted);
     }
 

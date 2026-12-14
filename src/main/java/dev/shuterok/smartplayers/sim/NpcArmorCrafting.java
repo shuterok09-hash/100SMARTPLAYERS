@@ -30,6 +30,7 @@ public final class NpcArmorCrafting {
         for (String material : MATERIALS) {
             String candidate = "minecraft:" + material + "_" + slot;
             if (tier(candidate) <= currentTier) continue;
+            if (!current.isBlank() && !profile.canAddItem(current, 1)) return false;
             int cost = materialCost(slot);
             String ingredient = switch (material) {
                 case "diamond" -> "minecraft:diamond";

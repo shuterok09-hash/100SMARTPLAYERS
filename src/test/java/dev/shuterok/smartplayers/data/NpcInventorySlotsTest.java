@@ -1,0 +1,47 @@
+package dev.shuterok.smartplayers.data;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class NpcInventorySlotsTest {
+    @Test
+    void stackableResourcesFillThirtySixSlotsAndNoMore() {
+        NpcProfile profile = new NpcProfile("slots-logs", "Logs", -1, 0, 64, 0);
+
+        profile.addItem("minecraft:oak_log", 64 * 36);
+        assertEquals(64 * 36, profile.countItem("minecraft:oak_log"));
+        assertEquals(36, profile.usedInventorySlots());
+        assertFalse(profile.hasFreeInventorySlot());
+
+        profile.addItem("minecraft:oak_log", 1);
+        assertEquals(64 * 36, profile.countItem("minecraft:oak_log"));
+    }
+
+    @Test
+    void nonStackableToolsAndSixteenStackItemsUseTheirVanillaSlotLimits() {
+        NpcProfile tools = new NpcProfile("slots-tools", "Tools", -1, 0, 64, 0);
+        tools.addItem("minecraft:diamond_pickaxe", 40);
+        assertEquals(36, tools.countItem("minecraft:diamond_pickaxe"));
+        assertEquals(36, tools.usedInventorySlots());
+
+        NpcProfile pearls = new NpcProfile("slots-pearls", "Pearls", -1, 0, 64, 0);
+        pearls.addItem("minecraft:ender_pearl", 600);
+        assertEquals(16 * 36, pearls.countItem("minecraft:ender_pearl"));
+        assertEquals(36, pearls.usedInventorySlots());
+    }
+
+    @Test
+    void richStacksOccupySlotsAndTakingItemsFreesSlots() {
+        NpcProfile profile = new NpcProfile("slots-rich", "Rich", -1, 0, 64, 0);
+        profile.addItem("minecraft:diamond_pickaxe", 36);
+        profile.richInventory.add(new NpcStoredStack("minecraft:bow", 1, "", 9));
+
+        assertEquals(37, profile.usedInventorySlots());
+        assertFalse(profile.hasFreeInventorySlot());
+        assertTrue(profile.takeItem("minecraft:diamond_pickaxe", 1));
+        assertEquals(36, profile.usedInventorySlots());
+        assertTrue(profile.hasFreeInventorySlot());
+        assertEquals(1, profile.countItem("minecraft:bow"));
+    }
+}

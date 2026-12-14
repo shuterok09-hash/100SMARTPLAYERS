@@ -10,6 +10,8 @@ import net.minecraft.world.item.ItemStack;
 public final class NpcStoredStack {
     public String itemId = "";
     public int count;
+    /** Max stack size captured from the active item registry. */
+    public int maxStackSize = 1;
     /** Damage for legacy/recipe-created tools which have no extra component payload. */
     public int damage;
     /** Encoded single-item ItemStack (count is stored separately so stacks can be merged safely). */
@@ -27,6 +29,7 @@ public final class NpcStoredStack {
         this.count = Math.max(0, count);
         this.stackData = stackData == null ? "" : stackData;
         this.damage = Math.max(0, damage);
+        this.maxStackSize = NpcProfile.stackLimitForItemId(itemId);
     }
 
     public static String encodeSingle(ItemStack source) {
@@ -45,7 +48,9 @@ public final class NpcStoredStack {
     }
 
     public NpcStoredStack copy() {
-        return new NpcStoredStack(itemId, count, stackData, damage);
+        NpcStoredStack copy = new NpcStoredStack(itemId, count, stackData, damage);
+        copy.maxStackSize = Math.max(1, Math.min(64, maxStackSize));
+        return copy;
     }
 
     public ItemStack toItemStack() {
@@ -65,7 +70,7 @@ public final class NpcStoredStack {
             }
             if (stack.isEmpty() || !itemId.equals(BuiltInRegistries.ITEM
                     .getKey(stack.getItem()).toString())) return ItemStack.EMPTY;
-            stack.setCount(Math.min(Math.max(1, stack.getMaxStackSize()), count));
+            stack.setCount(Math.min(Math.max(1, Math.min(64, maxStackSize)), count));
             return stack;
         } catch (RuntimeException exception) {
             return ItemStack.EMPTY;

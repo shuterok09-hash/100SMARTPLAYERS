@@ -519,7 +519,7 @@ public final class NpcSimulation {
      */
     private static void simulateVirtualWork(NpcProfile profile, RandomSource random,
                                              long now, SmartPlayersSavedData data) {
-        if (profile.totalItems() >= NpcProfile.MAX_INVENTORY_ITEMS) return;
+        if (!profile.hasFreeInventorySlot()) return;
         String biome = profile.biomeId == null ? "minecraft:plains" : profile.biomeId;
 
         if ("farmer".equals(profile.profession)

@@ -833,7 +833,7 @@ public final class LiveNpcBrain {
 
     private static boolean handleGroundPickup(ServerLevel level, SmartPlayerEntity npc,
                                                NpcProfile profile, SmartPlayersSavedData data) {
-        if (NpcItemPickupPolicy.remainingCapacity(profile.totalItems()) <= 0) {
+        if (!profile.hasInventorySpace()) {
             npc.setPickupTarget(null);
             return false;
         }
@@ -857,7 +857,7 @@ public final class LiveNpcBrain {
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 int score = NpcItemPickupPolicy.score(itemId, profile.profession,
                         profile.hunger, profile.countItem(itemId));
-                if (score < 24) continue;
+                if (score < 24 || !profile.canAddStack(candidate.getItem())) continue;
                 double itemDistance = npc.distanceToSqr(candidate);
                 if (itemDistance > 2.25D) {
                     Path path = npc.getNavigation().createPath(candidate, 0);
@@ -891,8 +891,22 @@ public final class LiveNpcBrain {
         npc.resetNavigationProgress();
         ItemStack dropped = target.getItem();
         String itemId = BuiltInRegistries.ITEM.getKey(dropped.getItem()).toString();
-        int free = NpcItemPickupPolicy.remainingCapacity(profile.totalItems());
-        int requested = Math.min(free, dropped.getCount());
+        int requested = Math.min(dropped.getCount(),
+                profile.inventoryRoomForItem(itemId));
+        if (!dropped.isComponentsPatchEmpty() || dropped.isDamageableItem()) {
+            String encoded = NpcStoredStack.encodeSingle(dropped);
+            long richRoom = Math.max(0, NpcProfile.INVENTORY_SLOTS - profile.usedInventorySlots())
+                    * (long) Math.max(1, dropped.getMaxStackSize());
+            if (!encoded.isBlank() && profile.richInventory != null) {
+                for (NpcStoredStack stored : profile.richInventory) {
+                    if (stored != null && itemId.equals(stored.itemId) && encoded.equals(stored.stackData)) {
+                        richRoom += Math.max(0, Math.min(dropped.getMaxStackSize(), stored.maxStackSize)
+                                - stored.count);
+                    }
+                }
+            }
+            requested = (int) Math.min(dropped.getCount(), richRoom);
+        }
         ItemStack collectedStack = dropped.copy();
         collectedStack.setCount(requested);
         int collected = profile.addStack(collectedStack);

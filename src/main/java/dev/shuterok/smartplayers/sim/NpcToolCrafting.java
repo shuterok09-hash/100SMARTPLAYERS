@@ -37,7 +37,7 @@ public final class NpcToolCrafting {
             int candidateTier = tier(candidate);
             if (candidateTier <= currentTier) continue;
             if (!profile.equippedTool.isBlank()
-                    && profile.totalItems() >= NpcProfile.MAX_INVENTORY_ITEMS) return false;
+                    && !profile.hasFreeInventorySlot()) return false;
             if (!craftRecipe(profile, material, suffix)) continue;
             returnEquippedTool(profile);
             profile.equippedTool = candidate;
@@ -81,7 +81,7 @@ public final class NpcToolCrafting {
             ItemStack candidate = stored.toItemStack();
             if (candidate.isEmpty()) continue;
             if (profile.equippedTool != null && !profile.equippedTool.isBlank()
-                    && profile.totalItems() >= NpcProfile.MAX_INVENTORY_ITEMS) return false;
+                    && !profile.hasFreeInventorySlot()) return false;
 
             returnEquippedTool(profile);
             profile.equippedTool = stored.itemId;
