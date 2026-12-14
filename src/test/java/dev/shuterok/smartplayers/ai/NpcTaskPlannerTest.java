@@ -36,6 +36,15 @@ class NpcTaskPlannerTest {
     }
 
     @Test
+    void urgentSurvivalNeedsInterruptLongerTermConstruction() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        assertEquals("construction", NpcTaskPlanner.select(profile, 1,
+                task("construction", 105), task("food", -1)));
+        assertEquals("food", NpcTaskPlanner.select(profile, 2,
+                task("construction", 105), task("food", 125)));
+    }
+
+    @Test
     void invalidObjectivesAreReplacedAndFailedOnesReceiveBackoff() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
         assertEquals("build", NpcTaskPlanner.select(profile, 100, task("build", 70)));

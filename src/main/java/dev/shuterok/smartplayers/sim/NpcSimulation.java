@@ -7,6 +7,7 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -451,13 +452,35 @@ public final class NpcSimulation {
 
         craftBasicTools(profile);
         NpcArmorCrafting.craftBestArmor(profile);
+
+        boolean needsFood = profile.hunger <= 65 && profile.totalFood() < 3;
+        boolean needsFurnishing = profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished;
+        boolean needsHouseUpgrade = profile.homeFurnished && !profile.virtualHomePending
+                && NpcHouseBuilder.nextAffordableTier(profile) > 0;
+        boolean needsFacility = profile.homeBuilt && profile.homeFurnished && !profile.virtualHomePending
+                && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
+        boolean constructionInProgress = NpcHouseBuilder.isConstructing(profile)
+                || NpcSettlementBuilder.isConstructing(profile);
+        String selectedTask = NpcTaskPlanner.select(profile, now,
+                new NpcTaskPlanner.Candidate("food", needsFood ? 125 : -1),
+                new NpcTaskPlanner.Candidate("construction", constructionInProgress ? 105 : -1),
+                new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
+                new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
+                new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 48 : -1),
+                new NpcTaskPlanner.Candidate("resource_gather", 34),
+                new NpcTaskPlanner.Candidate("explore", 1));
+
+        boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
+                && simulateVirtualFoodWork(profile, random, now, data, true);
+
         if (chunkLoaded) {
             NpcFarming.plantNearby(level, current, profile);
             NpcFarming.createFarmPlot(level, profile);
         }
 
         boolean furnishingAction = false;
-        if (profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished) {
+        if ("home_furnishing".equals(selectedTask)
+                && profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished) {
             furnishingAction = NpcHomeFurnishing.prepareNextItem(profile);
             BlockPos home = new BlockPos(profile.homeX, profile.homeY, profile.homeZ);
             if (!furnishingAction && chunkLoaded && level.hasChunkAt(home)
@@ -468,25 +491,34 @@ public final class NpcSimulation {
         }
 
         boolean shelterAction = false;
-        if (profile.homeFurnished && !profile.virtualHomePending
+        if ("house_upgrade".equals(selectedTask) && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
             shelterAction = chunkLoaded
                     ? NpcHouseBuilder.buildNextLive(level, current, profile)
                     : planSmallShelter(profile);
         }
         boolean facilityAction = false;
-        if (!shelterAction && profile.homeBuilt && profile.homeFurnished && !profile.virtualHomePending) {
+        if ("facility_build".equals(selectedTask) && !shelterAction
+                && profile.homeBuilt && profile.homeFurnished && !profile.virtualHomePending) {
             facilityAction = chunkLoaded
                     ? NpcSettlementBuilder.buildNextLive(level, current, profile)
                     : NpcSettlementBuilder.planNextVirtual(profile);
         }
-        if (furnishingAction) {
+        if (foodAction) {
+            NpcTaskPlanner.complete(profile);
+            data.changed();
+        } else if (furnishingAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
             data.changed();
         } else if (shelterAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
             profile.lastAction = profile.virtualHomePending
                     ? "planned " + profile.homeStyle + " house tier " + profile.homeTier
                     : "built " + profile.homeStyle + " house tier " + profile.homeTier;
-        } else if (!facilityAction) {
+        } else if (facilityAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if ("resource_gather".equals(selectedTask)) {
             BlockPos resource = chunkLoaded ? findProfessionResource(level, profile) : null;
             if (resource != null) {
                 BlockState state = level.getBlockState(resource);
@@ -512,6 +544,9 @@ public final class NpcSimulation {
                 // the NPC must not invent drops. Abstract work is only used while its chunk is unloaded.
                 if (!chunkLoaded) {
                     simulateVirtualWork(profile, random, now, data);
+                    if (profile.lastAction != null && !profile.lastAction.isBlank()) {
+                        NpcTaskPlanner.renew(profile, now, 1_200L);
+                    }
                 }
                 int nextX = clamp(profile.x + random.nextInt(7) - 3);
                 int nextZ = clamp(profile.z + random.nextInt(7) - 3);
@@ -525,6 +560,9 @@ public final class NpcSimulation {
             }
         }
 
+        if ("food".equals(selectedTask) && needsFood && !foodAction) {
+            NpcTaskPlanner.renew(profile, now, 200L);
+        }
         profile.decisions++;
         profile.lastSimTick = now;
     }
@@ -534,6 +572,32 @@ public final class NpcSimulation {
      * Simulates work in distant, unloaded regions without forcing chunk generation.
      * The same inventory is used by live AI and the auction house when the NPC returns.
      */
+    private static boolean simulateVirtualFoodWork(NpcProfile profile, RandomSource random,
+                                                       long now, SmartPlayersSavedData data,
+                                                       boolean urgent) {
+        if (profile.hunger > 65 || profile.totalFood() >= 3) return false;
+        if (!urgent && random.nextInt(100) >= 65) return false;
+
+        String food = NpcBiomeResources.forageFoodForBiome(profile.biomeId, random);
+        if (!food.isBlank() && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
+            profile.addItem(food, 1);
+            profile.lastAction = "foraged " + food + " in " + profile.biomeId;
+            return true;
+        }
+
+        // Every profession can hunt when foraging fails; hunter is only a preference.
+        food = NpcBiomeResources.meatForBiome(profile.biomeId, random);
+        if (!NpcResourceLedger.harvest(data, profile, "food", 1, now)) return false;
+        profile.addItem(food, 1);
+        profile.kills++;
+        profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
+        profile.lastAction = "hunted " + food + " for food in " + profile.biomeId;
+        if (profile.equippedTool != null && profile.equippedTool.endsWith("_sword")) {
+            NpcToolCrafting.damageTool(profile);
+        }
+        return true;
+    }
+
     private static void simulateVirtualWork(NpcProfile profile, RandomSource random,
                                              long now, SmartPlayersSavedData data) {
         if (!profile.hasFreeInventorySlot()) return;
@@ -588,27 +652,7 @@ public final class NpcSimulation {
             }
         }
 
-        if (profile.hunger <= 65 && profile.totalFood() < 3 && random.nextInt(100) < 65) {
-            String food = NpcBiomeResources.forageFoodForBiome(biome, random);
-            if (!food.isBlank() && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
-                profile.addItem(food, 1);
-                profile.lastAction = "foraged " + food + " in " + biome;
-                return;
-            }
-
-            // Any survival player can hunt when foraging fails; hunter is only a preference, not a job lock.
-            food = NpcBiomeResources.meatForBiome(biome, random);
-            if (NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
-                profile.addItem(food, 1);
-                profile.kills++;
-                profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
-                profile.lastAction = "hunted " + food + " for food in " + biome;
-                if (profile.equippedTool != null && profile.equippedTool.endsWith("_sword")) {
-                    NpcToolCrafting.damageTool(profile);
-                }
-                return;
-            }
-        }
+        if (simulateVirtualFoodWork(profile, random, now, data, false)) return;
 
         if (random.nextInt(100) >= 42) return;
 
