@@ -353,7 +353,7 @@ public final class NpcMarketplace {
     }
 
     private static boolean isLog(String itemId) {
-        return itemId.endsWith("_log") || itemId.endsWith("_stem");
+        return itemId.endsWith("_log") || itemId.endsWith("_stem") || itemId.endsWith("_hyphae");
     }
 
     private static Item findItem(String itemId) {

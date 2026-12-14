@@ -98,7 +98,8 @@ public final class NpcProfile {
 
     public int totalLogs() {
         return inventory.entrySet().stream()
-                .filter(entry -> entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem"))
+                .filter(entry -> entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem")
+                        || entry.getKey().endsWith("_hyphae"))
                 .mapToInt(Map.Entry::getValue)
                 .sum();
     }
