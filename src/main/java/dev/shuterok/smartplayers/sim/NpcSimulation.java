@@ -297,14 +297,23 @@ public final class NpcSimulation {
 
         if (profile.pendingDeathTool != null && !profile.pendingDeathTool.isBlank()) {
             try {
-                Item item = BuiltInRegistries.ITEM.getValue(
-                        net.minecraft.resources.Identifier.parse(profile.pendingDeathTool));
-                if (item != net.minecraft.world.item.Items.AIR) {
-                    net.minecraft.world.item.ItemStack toolStack = new net.minecraft.world.item.ItemStack(item);
-                    if (toolStack.getMaxDamage() > 0) {
-                        toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
-                                Math.max(0, profile.pendingDeathToolDamage)));
+                net.minecraft.world.item.ItemStack toolStack = profile.pendingDeathToolData != null
+                        && !profile.pendingDeathToolData.isBlank()
+                        ? new dev.shuterok.smartplayers.data.NpcStoredStack(profile.pendingDeathTool, 1,
+                                profile.pendingDeathToolData).toItemStack()
+                        : net.minecraft.world.item.ItemStack.EMPTY;
+                if (toolStack.isEmpty()) {
+                    Item item = BuiltInRegistries.ITEM.getValue(
+                            net.minecraft.resources.Identifier.parse(profile.pendingDeathTool));
+                    if (item != net.minecraft.world.item.Items.AIR) {
+                        toolStack = new net.minecraft.world.item.ItemStack(item);
+                        if (toolStack.getMaxDamage() > 0) {
+                            toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
+                                    Math.max(0, profile.pendingDeathToolDamage)));
+                        }
                     }
+                }
+                if (!toolStack.isEmpty()) {
                     level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
                             level, dropX, dropY + 0.25D, dropZ, toolStack));
                 }
@@ -312,6 +321,7 @@ public final class NpcSimulation {
                 // Invalid legacy equipment is discarded rather than keeping the death queue stuck forever.
             }
             profile.pendingDeathTool = "";
+            profile.pendingDeathToolData = "";
             profile.pendingDeathToolDamage = 0;
         }
         if (profile.pendingDeathInventoryStacks != null) {

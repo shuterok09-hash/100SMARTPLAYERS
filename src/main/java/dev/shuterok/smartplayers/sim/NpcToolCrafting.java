@@ -1,6 +1,10 @@
 package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.NpcStoredStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +25,8 @@ public final class NpcToolCrafting {
         String suffix = preferredToolSuffix(profile.profession);
         if (suffix.isBlank()) return false;
 
+        if (equipBetterStoredTool(profile, suffix)) return true;
+
         int currentTier = tier(profile.equippedTool);
         if (currentTier >= 5) return false;
 
@@ -29,12 +35,12 @@ public final class NpcToolCrafting {
             int candidateTier = tier(candidate);
             if (candidateTier <= currentTier) continue;
             if (!craftRecipe(profile, material, suffix)) continue;
-
-            if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
-                profile.addItem(profile.equippedTool, 1);
-            }
+            if (!profile.equippedTool.isBlank()
+                    && profile.totalItems() >= NpcProfile.MAX_INVENTORY_ITEMS) return false;
+            returnEquippedTool(profile);
             profile.equippedTool = candidate;
             profile.equippedToolDamage = 0;
+            profile.equippedToolData = "";
             profile.lastAction = "crafted " + candidate;
             return true;
         }
@@ -48,10 +54,61 @@ public final class NpcToolCrafting {
             double wear = oldMax <= 0 ? 0.0D : (double) profile.equippedToolDamage / oldMax;
             profile.equippedTool = upgraded;
             profile.equippedToolDamage = Math.min(newMax - 1, (int) Math.floor(wear * newMax));
+            profile.equippedToolData = "";
             profile.lastAction = "upgraded to " + upgraded;
             return true;
         }
         return false;
+    }
+
+    /** Prefer a collected, genuinely better tool over crafting a duplicate from raw materials. */
+    private static boolean equipBetterStoredTool(NpcProfile profile, String preferredSuffix) {
+        if (profile.richInventory == null || profile.richInventory.isEmpty()) return false;
+        int currentTier = tier(profile.equippedTool);
+        for (int index = 0; index < profile.richInventory.size(); index++) {
+            NpcStoredStack stored = profile.richInventory.get(index);
+            if (stored == null || !stored.isValid() || !stored.itemId.endsWith("_" + preferredSuffix)) continue;
+            ItemStack candidate = stored.toItemStack();
+            if (candidate.isEmpty()) continue;
+            int candidateTier = tier(stored.itemId);
+            boolean meaningfulComponentData = !candidate.isComponentsPatchEmpty();
+            if (candidateTier < currentTier
+                    || (candidateTier == currentTier && (profile.equippedToolData != null
+                    && !profile.equippedToolData.isBlank() || !meaningfulComponentData))) continue;
+            if (profile.equippedTool != null && !profile.equippedTool.isBlank()
+                    && profile.totalItems() >= NpcProfile.MAX_INVENTORY_ITEMS) return false;
+
+            returnEquippedTool(profile);
+            profile.equippedTool = stored.itemId;
+            profile.equippedToolDamage = candidate.getDamageValue();
+            profile.equippedToolData = stored.stackData;
+            profile.richInventory.remove(index);
+            profile.lastAction = "equipped collected " + stored.itemId;
+            return true;
+        }
+        return false;
+    }
+
+    private static void returnEquippedTool(NpcProfile profile) {
+        if (profile.equippedTool == null || profile.equippedTool.isBlank()) return;
+        ItemStack previous = ItemStack.EMPTY;
+        if (profile.equippedToolData != null && !profile.equippedToolData.isBlank()) {
+            previous = new NpcStoredStack(profile.equippedTool, 1, profile.equippedToolData).toItemStack();
+        }
+        if (previous.isEmpty()) {
+            try {
+                var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(profile.equippedTool));
+                if (item != net.minecraft.world.item.Items.AIR) {
+                    previous = new ItemStack(item);
+                    if (previous.getMaxDamage() > 0) {
+                        previous.setDamageValue(Math.min(previous.getMaxDamage() - 1,
+                                Math.max(0, profile.equippedToolDamage)));
+                    }
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+        if (!previous.isEmpty()) profile.addStack(previous);
     }
 
     private static boolean craftRecipe(NpcProfile profile, String material, String suffix) {
@@ -214,10 +271,21 @@ public final class NpcToolCrafting {
         int maximum = maxDurability(profile.equippedTool);
         if (maximum <= 0) return false;
         profile.equippedToolDamage = Math.min(maximum, profile.equippedToolDamage + 1);
-        if (profile.equippedToolDamage < maximum) return false;
+        if (profile.equippedToolDamage < maximum) {
+            if (profile.equippedToolData != null && !profile.equippedToolData.isBlank()) {
+                ItemStack stack = new NpcStoredStack(profile.equippedTool, 1,
+                        profile.equippedToolData).toItemStack();
+                if (!stack.isEmpty()) {
+                    stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, profile.equippedToolDamage));
+                    profile.equippedToolData = NpcStoredStack.encodeSingle(stack);
+                }
+            }
+            return false;
+        }
 
         String broken = profile.equippedTool;
         profile.equippedTool = "";
+        profile.equippedToolData = "";
         profile.equippedToolDamage = 0;
         profile.lastAction = "broke " + broken;
         return true;

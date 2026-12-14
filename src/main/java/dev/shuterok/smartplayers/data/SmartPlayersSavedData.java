@@ -308,8 +308,10 @@ public final class SmartPlayersSavedData extends SavedData {
             profile.richInventory.clear();
         }
         profile.pendingDeathTool = profile.equippedTool == null ? "" : profile.equippedTool;
+        profile.pendingDeathToolData = profile.equippedToolData == null ? "" : profile.equippedToolData;
         profile.pendingDeathToolDamage = profile.equippedToolDamage;
         profile.equippedTool = "";
+        profile.equippedToolData = "";
         profile.equippedToolDamage = 0;
 
         profile.pendingDeathHelmet = profile.helmet == null ? "" : profile.helmet;
@@ -609,6 +611,9 @@ public final class SmartPlayersSavedData extends SavedData {
             profile.uuid = entry.getKey();
             if (profile.name == null || profile.name.isBlank()) profile.name = "Unknown";
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
+            profile.inventory.entrySet().removeIf(item -> item.getKey() == null || item.getKey().isBlank()
+                    || item.getValue() == null || item.getValue() <= 0);
+            profile.inventory.replaceAll((item, count) -> Math.min(NpcProfile.MAX_INVENTORY_ITEMS, count));
             if (profile.richInventory == null) profile.richInventory = new ArrayList<>();
             if (profile.pendingDeathInventoryStacks == null) profile.pendingDeathInventoryStacks = new ArrayList<>();
             profile.richInventory.removeIf(stack -> stack == null || !stack.isValid());
@@ -632,6 +637,7 @@ public final class SmartPlayersSavedData extends SavedData {
             }
             profile.pendingDeathInventory = sanitizedDeathInventory;
             if (profile.pendingDeathTool == null) profile.pendingDeathTool = "";
+            if (profile.pendingDeathToolData == null) profile.pendingDeathToolData = "";
             if (profile.pendingDeathHelmet == null) profile.pendingDeathHelmet = "";
             if (profile.pendingDeathChestplate == null) profile.pendingDeathChestplate = "";
             if (profile.pendingDeathLeggings == null) profile.pendingDeathLeggings = "";

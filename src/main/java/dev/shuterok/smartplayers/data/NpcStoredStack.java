@@ -20,6 +20,17 @@ public final class NpcStoredStack {
         this.stackData = stackData == null ? "" : stackData;
     }
 
+    public static String encodeSingle(ItemStack source) {
+        if (source == null || source.isEmpty()) return "";
+        ItemStack single = source.copy();
+        single.setCount(1);
+        try {
+            return ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, single).getOrThrow().toString();
+        } catch (RuntimeException exception) {
+            return "";
+        }
+    }
+
     public boolean isValid() {
         return itemId != null && !itemId.isBlank() && count > 0
                 && stackData != null && !stackData.isBlank();

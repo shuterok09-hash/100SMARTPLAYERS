@@ -430,14 +430,22 @@ public final class ModGameTests {
         require(profile.richItemStacks().size() == 1
                         && profile.richItemStacks().getFirst().getDamageValue() == 137,
                 "rich inventory did not preserve the pickaxe durability");
+        profile.profession = "miner";
+        require(dev.shuterok.smartplayers.sim.NpcToolCrafting.craftBestTool(profile),
+                "NPC did not choose its collected diamond pickaxe");
+        require("minecraft:diamond_pickaxe".equals(profile.equippedTool)
+                        && profile.equippedToolDamage == 137 && !profile.equippedToolData.isBlank(),
+                "equipped tool lost its collected durability or component data");
 
         data.profiles.put(profile.uuid, profile);
         data.markNpcDead(profile.uuid, "combat");
         require(profile.richInventory.isEmpty(), "death did not detach the old-life rich inventory");
         require(profile.pendingDeathInventoryStacks.size() == 1,
                 "death did not queue the old-life ItemStack");
-        require(profile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 137,
-                "death queue lost ItemStack durability");
+        require(profile.pendingDeathToolData.isBlank() == false
+                        && new dev.shuterok.smartplayers.data.NpcStoredStack(profile.pendingDeathTool, 1,
+                                profile.pendingDeathToolData).toItemStack().getDamageValue() == 137,
+                "death queue lost the equipped tool durability or components");
 
         var encoded = SmartPlayersSavedData.CODEC.encodeStart(JsonOps.INSTANCE, data).result()
                 .orElseThrow(() -> new IllegalStateException("rich inventory save encoding failed"));
@@ -448,6 +456,9 @@ public final class ModGameTests {
                 "rich death queue was not persisted");
         require(restoredProfile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 137,
                 "save/load round trip lost the damageable ItemStack data");
+        require(new dev.shuterok.smartplayers.data.NpcStoredStack(restoredProfile.pendingDeathTool, 1,
+                restoredProfile.pendingDeathToolData).toItemStack().getDamageValue() == 137,
+                "save/load round trip lost equipped tool component data");
 
         data.profiles.remove(profile.uuid);
         data.changed();

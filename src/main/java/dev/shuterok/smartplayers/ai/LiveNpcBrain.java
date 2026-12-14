@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.ai;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
@@ -445,13 +446,15 @@ public final class LiveNpcBrain {
             return;
         }
 
-        ItemStack tool = createToolStack(profile.equippedTool);
+        ItemStack tool = profile.equippedToolData != null && !profile.equippedToolData.isBlank()
+                ? new NpcStoredStack(profile.equippedTool, 1, profile.equippedToolData).toItemStack()
+                : createToolStack(profile.equippedTool);
         if (tool.isEmpty()) return;
         int maximum = tool.getMaxDamage();
         if (maximum > 0) tool.setDamageValue(Math.min(maximum - 1, profile.equippedToolDamage));
         boolean sameItem = !current.isEmpty()
                 && BuiltInRegistries.ITEM.getKey(current.getItem()).toString().equals(profile.equippedTool);
-        if (!sameItem || current.getDamageValue() != tool.getDamageValue()) {
+        if (!sameItem || !ItemStack.matches(current, tool)) {
             npc.setItemSlot(EquipmentSlot.MAINHAND, tool);
         }
     }
@@ -576,6 +579,7 @@ public final class LiveNpcBrain {
         int maximum = held.getMaxDamage();
         if (maximum > 0) {
             held.setDamageValue(Math.min(maximum - 1, profile.equippedToolDamage));
+            profile.equippedToolData = NpcStoredStack.encodeSingle(held);
         }
     }
 

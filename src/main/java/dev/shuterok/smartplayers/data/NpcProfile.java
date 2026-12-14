@@ -77,6 +77,7 @@ public final class NpcProfile {
     public boolean pendingDeathDrops;
     public Map<String, Integer> pendingDeathInventory = new HashMap<>();
     public String pendingDeathTool = "";
+    public String pendingDeathToolData = "";
     public int pendingDeathToolDamage;
     public String pendingDeathHelmet = "";
     public String pendingDeathChestplate = "";
@@ -148,7 +149,8 @@ public final class NpcProfile {
 
     public int countItem(String id) {
         if (id == null) return 0;
-        long total = Math.max(0, inventory == null ? 0 : inventory.getOrDefault(id, 0));
+        Integer simpleCount = inventory == null ? null : inventory.get(id);
+        long total = Math.max(0, simpleCount == null ? 0 : simpleCount);
         if (richInventory != null) {
             for (NpcStoredStack stack : richInventory) {
                 if (stack != null && id.equals(stack.itemId)) total += Math.max(0, stack.count);
@@ -181,14 +183,8 @@ public final class NpcProfile {
             return Math.max(0, countItem(itemId) - before);
         }
 
-        ItemStack single = stack.copy();
-        single.setCount(1);
-        final String encoded;
-        try {
-            encoded = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, single).getOrThrow().toString();
-        } catch (RuntimeException exception) {
-            return 0;
-        }
+        final String encoded = NpcStoredStack.encodeSingle(stack);
+        if (encoded.isBlank()) return 0;
 
         if (richInventory == null) richInventory = new ArrayList<>();
         int maxStack = Math.max(1, stack.getMaxStackSize());
@@ -230,7 +226,8 @@ public final class NpcProfile {
                 if (stored != null && id.equals(stored.itemId)) richCount += Math.max(0, stored.count);
             }
         }
-        int simpleCurrent = Math.max(0, inventory == null ? 0 : inventory.getOrDefault(id, 0));
+        Integer storedCount = inventory == null ? null : inventory.get(id);
+        int simpleCurrent = Math.max(0, storedCount == null ? 0 : storedCount);
         int itemRoom = Math.max(0, MAX_INVENTORY_ITEMS - simpleCurrent - richCount);
         int accepted = Math.min(count, Math.min(free, itemRoom));
         if (accepted <= 0) return;
@@ -241,7 +238,8 @@ public final class NpcProfile {
     public boolean takeItem(String id, int count) {
         if (id == null || count <= 0 || countItem(id) < count) return false;
         int remaining = count;
-        int simpleCurrent = Math.max(0, inventory == null ? 0 : inventory.getOrDefault(id, 0));
+        Integer storedCount = inventory == null ? null : inventory.get(id);
+        int simpleCurrent = Math.max(0, storedCount == null ? 0 : storedCount);
         int simpleTake = Math.min(simpleCurrent, remaining);
         if (simpleTake > 0) {
             int next = simpleCurrent - simpleTake;
