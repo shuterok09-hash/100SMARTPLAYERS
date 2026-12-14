@@ -386,8 +386,9 @@ public final class ModGameTests {
         npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D,
                 floor.getZ() + 0.5D, 0.0F, 0.0F);
 
-        NpcProfile profile = data.profiles.values().stream().skip(1).findFirst()
-                .orElseThrow(() -> new IllegalStateException("no existing NPC profile available for pickup test"));
+        NpcProfile profile = new NpcProfile(UUID.randomUUID().toString(), "Pickup Test NPC", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        data.profiles.put(profile.uuid, profile);
         java.util.UUID npcId = UUID.fromString(profile.uuid);
         npc.setUUID(npcId);
         npc.setSmartPlayersEquipmentInitialized(true);
@@ -461,13 +462,22 @@ public final class ModGameTests {
             ItemEntity damagedPickaxe = new ItemEntity(level,
                     npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D, damagedPickaxeStack);
             require(level.addFreshEntity(damagedPickaxe), "server rejected damaged pickaxe drop");
+            npc.setTarget(null);
             npc.getNavigation().stop();
             npc.setPickupTarget(damagedPickaxe);
+            int slotsBeforePickaxe = profile.usedInventorySlots();
             LiveNpcBrain.tick(npc);
             require(profile.richInventory.stream().anyMatch(stack -> stack != null
                             && "minecraft:diamond_pickaxe".equals(stack.itemId)
                             && stack.toItemStack().getDamageValue() == 137),
-                    "live NPC did not preserve the damaged pickaxe components in its rich inventory");
+                    "live NPC did not preserve the damaged pickaxe components in its rich inventory; "
+                            + "action=" + profile.lastAction
+                            + ", target=" + npc.getPickupTarget()
+                            + ", itemAlive=" + damagedPickaxe.isAlive()
+                            + ", stack=" + damagedPickaxe.getItem()
+                            + ", slotsBefore=" + slotsBeforePickaxe
+                            + ", slotsAfter=" + profile.usedInventorySlots()
+                            + ", items=" + profile.itemIds());
             require(damagedPickaxe.isRemoved() || damagedPickaxe.getItem().isEmpty(),
                     "damaged pickaxe ItemEntity still contains the collected tool");
             npc.discard();
@@ -487,6 +497,7 @@ public final class ModGameTests {
             profile.alive = previousAlive;
             profile.homeBuilt = previousHomeBuilt;
             profile.homeFurnished = previousHomeFurnished;
+            data.profiles.remove(profile.uuid);
             data.changed();
             helper.succeed();
         });
