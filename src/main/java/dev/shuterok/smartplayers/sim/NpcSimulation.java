@@ -7,14 +7,13 @@ import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.ArrayList;
@@ -42,12 +41,11 @@ public final class NpcSimulation {
     }
 
     public static void initializeWorld(MinecraftServer server) {
-        var border = server.getWorldBorder();
-        border.setCenter(0.0D, 0.0D);
-        border.setSize(WORLD_SIZE);
-        border.setWarningDistance(10);
-
         ServerLevel overworld = server.overworld();
+        overworld.getWorldBorder().setCenter(0.0D, 0.0D);
+        overworld.getWorldBorder().setSize(WORLD_SIZE);
+        overworld.getWorldBorder().setWarningDistance(10);
+
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
         if (data.populationCreated) {
             materializeNearby(overworld, data);
@@ -147,7 +145,7 @@ public final class NpcSimulation {
             if (entity == null) continue;
             entity.setUUID(UUID.fromString(profile.uuid));
             entity.initializeProfile(profile.name, profile.groupId);
-            entity.moveTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
+            entity.snapTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
             level.addFreshEntity(entity);
         }
     }

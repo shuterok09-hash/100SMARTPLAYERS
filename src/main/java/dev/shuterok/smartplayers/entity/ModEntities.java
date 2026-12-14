@@ -15,7 +15,7 @@ public final class ModEntities {
             ENTITY_TYPES.registerEntityType(
                     "smart_player",
                     SmartPlayerEntity::new,
-                    MobCategory.CREATURE,
+                    MobCategory.MISC,
                     builder -> builder.sized(0.6F, 1.8F)
                             .clientTrackingRange(10)
                             .updateInterval(2)

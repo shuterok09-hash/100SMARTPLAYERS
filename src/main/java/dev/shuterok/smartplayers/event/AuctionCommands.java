@@ -10,6 +10,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.Comparator;
@@ -36,7 +37,7 @@ public final class AuctionCommands {
 
     private static int showMoney(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        long balance = SmartPlayersSavedData.get(player.getServer()).getBalance(player.getUUID());
+        long balance = SmartPlayersSavedData.get(player.level().getServer()).getBalance(player.getUUID());
         source.sendSuccess(() -> Component.literal("Баланс: " + balance + " coins"), false);
         return 1;
     }
@@ -70,7 +71,7 @@ public final class AuctionCommands {
             return 0;
         }
 
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.getServer());
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
         long id = data.createListing(player.getUUID().toString(), player.getName().getString(), encoded, price);
         player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         source.sendSuccess(() -> Component.literal("Лот #" + id + " выставлен за " + price + " coins."), false);
@@ -79,7 +80,7 @@ public final class AuctionCommands {
 
     private static int buy(CommandSourceStack source, long id) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer buyer = source.getPlayerOrException();
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(buyer.getServer());
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(buyer.level().getServer());
         AuctionListing listing = data.auction.get(id);
         if (listing == null) {
             source.sendFailure(Component.literal("Такого лота нет."));
@@ -111,7 +112,11 @@ public final class AuctionCommands {
         } catch (IllegalArgumentException ignored) {
         }
 
-        if (!buyer.getInventory().add(stack)) buyer.drop(stack, false);
+        if (!buyer.getInventory().add(stack)) {
+            buyer.level().addFreshEntity(new ItemEntity(
+                    buyer.level(), buyer.getX(), buyer.getY(), buyer.getZ(), stack
+            ));
+        }
         source.sendSuccess(() -> Component.literal("Ты купил лот #" + id + " за " + listing.price + " coins."), false);
         return 1;
     }
