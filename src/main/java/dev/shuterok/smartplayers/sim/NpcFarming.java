@@ -137,7 +137,6 @@ public final class NpcFarming {
                     if (!(state.getBlock() instanceof CropBlock crop)
                             || state.getValue(CropBlock.AGE) < crop.getMaxAge()) continue;
                     harvestCrop(level, cropPos, state, profile);
-                    level.getServer().overworld().getDataStorage();
                     return true;
                 }
             }
