@@ -44,7 +44,6 @@ public final class NpcSimulation {
         ServerLevel overworld = server.overworld();
         overworld.getWorldBorder().setCenter(0.0D, 0.0D);
         overworld.getWorldBorder().setSize(WORLD_SIZE);
-        overworld.getWorldBorder().setWarningDistance(10);
 
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
         if (data.populationCreated) {
