@@ -22,6 +22,7 @@ public final class NpcProfile {
     public long coins;
     public long lastSimTick;
     public long lastFoodTick;
+    public long lastStarvationTick = -1L;
     public long lastSocialTick;
     public int decisions;
     public int kills;
@@ -88,6 +89,29 @@ public final class NpcProfile {
                 .filter(entry -> isFood(entry.getKey()))
                 .mapToInt(Map.Entry::getValue)
                 .sum();
+    }
+
+    /**
+     * Applies starvation damage based on elapsed game ticks, independent of NPC update phase.
+     * Returns the number of damage points to apply; callers use the same value for live and
+     * off-screen NPCs so chunk loading does not change survival rules.
+     */
+    public int advanceStarvation(long now, long intervalTicks, int maximumDamage) {
+        if (hunger > 0) {
+            lastStarvationTick = -1L;
+            return 0;
+        }
+        if (intervalTicks <= 0L || maximumDamage <= 0) return 0;
+        if (lastStarvationTick < 0L || now < lastStarvationTick) {
+            lastStarvationTick = now;
+            return 0;
+        }
+
+        long elapsedIntervals = (now - lastStarvationTick) / intervalTicks;
+        if (elapsedIntervals <= 0L) return 0;
+        int damage = (int) Math.min(elapsedIntervals, maximumDamage);
+        lastStarvationTick += (long) damage * intervalTicks;
+        return damage;
     }
 
     public boolean craftBreadFromWheat() {

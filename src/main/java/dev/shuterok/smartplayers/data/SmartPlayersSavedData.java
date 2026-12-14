@@ -436,6 +436,7 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.lastAction == null) profile.lastAction = "idle";
             if (profile.deathCause == null) profile.deathCause = "";
             profile.commandRadius = clamp(profile.commandRadius, 2, 64);
+            if (profile.lastStarvationTick <= 0L) profile.lastStarvationTick = -1L;
             profile.health = clamp(profile.health, 0, 20);
             profile.hunger = clamp(profile.hunger, 0, 100);
             profile.coins = Math.max(0L, Math.min(profile.coins, Long.MAX_VALUE / 2L));

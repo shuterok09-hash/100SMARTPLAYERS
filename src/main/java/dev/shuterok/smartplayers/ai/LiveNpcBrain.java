@@ -172,8 +172,11 @@ public final class LiveNpcBrain {
                 profile.lastAction = "ate " + itemId;
                 break;
             }
-        } else if (profile.hunger <= 0 && now % 200L == 0L) {
-            npc.hurtServer(level, level.damageSources().starve(), 1.0F);
+        }
+
+        int starvationDamage = profile.advanceStarvation(now, 200L, 20);
+        if (starvationDamage > 0) {
+            npc.hurtServer(level, level.damageSources().starve(), (float) starvationDamage);
         }
     }
 

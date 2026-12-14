@@ -66,6 +66,26 @@ class NpcProfileTest {
         assertTrue(NpcProfile.isFood("minecraft:bread"));
     }
 
+
+    @Test
+    void starvationDamageUsesElapsedTicksInsteadOfModuloAlignment() {
+        NpcProfile profile = new NpcProfile("npc-starve", "Hungry", -1, 0, 64, 0);
+        profile.hunger = 0;
+
+        assertEquals(0, profile.advanceStarvation(5L, 200L, 20));
+        assertEquals(0, profile.advanceStarvation(104L, 200L, 20));
+        assertEquals(1, profile.advanceStarvation(205L, 200L, 20));
+        assertEquals(205L, profile.lastStarvationTick);
+
+        profile.hunger = 25;
+        assertEquals(0, profile.advanceStarvation(900L, 200L, 20));
+        assertEquals(-1L, profile.lastStarvationTick);
+        profile.hunger = 0;
+        assertEquals(0, profile.advanceStarvation(1000L, 200L, 20));
+        assertEquals(2, profile.advanceStarvation(1400L, 200L, 20));
+        assertEquals(1400L, profile.lastStarvationTick);
+    }
+
     @Test
     void currencyAdditionSaturatesInsteadOfOverflowing() {
         long maximum = Long.MAX_VALUE / 2L;
