@@ -390,6 +390,9 @@ public final class NpcSimulation {
             profile.kills++;
             profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
             profile.lastAction = "hunted " + food + " for food in " + biome;
+            if (profile.equippedTool != null && profile.equippedTool.endsWith("_sword")) {
+                NpcToolCrafting.damageTool(profile);
+            }
             return;
         }
 
@@ -429,6 +432,9 @@ public final class NpcSimulation {
             profile.addItem(meat, 1);
             profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
             profile.lastAction = "hunted " + meat + " in " + biome;
+            if (profile.equippedTool != null && profile.equippedTool.endsWith("_sword")) {
+                NpcToolCrafting.damageTool(profile);
+            }
             return;
         }
 

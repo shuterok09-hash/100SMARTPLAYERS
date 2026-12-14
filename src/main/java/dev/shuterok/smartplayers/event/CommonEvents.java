@@ -1,5 +1,6 @@
 package dev.shuterok.smartplayers.event;
 
+import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
@@ -172,6 +173,9 @@ public final class CommonEvents {
         Entity victim = event.getEntity();
         Entity attacker = event.getSource().getEntity();
         if (attacker == null) return;
+        if (attacker instanceof SmartPlayerEntity attackingNpc) {
+            LiveNpcBrain.onAttackHit(attackingNpc);
+        }
 
         if (victim instanceof SmartPlayerEntity npcVictim) {
             SmartPlayersSavedData data = SmartPlayersSavedData.get(npcVictim.level().getServer());

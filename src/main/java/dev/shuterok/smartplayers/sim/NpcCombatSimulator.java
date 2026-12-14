@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 
@@ -33,6 +34,9 @@ public final class NpcCombatSimulator {
                 NpcProfile victim = attacker == first ? second : first;
                 int damage = 2 + random.nextInt(4);
                 victim.health = Math.max(0, victim.health - damage);
+                if (attacker.equippedTool != null && attacker.equippedTool.endsWith("_sword")) {
+                    NpcToolCrafting.damageTool(attacker);
+                }
                 attacker.lastAction = "fighting " + victim.name;
                 victim.lastAction = "under attack by " + attacker.name;
                 if (victim.health == 0) {

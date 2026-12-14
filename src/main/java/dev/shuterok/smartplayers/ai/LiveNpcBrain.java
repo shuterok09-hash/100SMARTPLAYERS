@@ -293,6 +293,18 @@ public final class LiveNpcBrain {
         };
     }
 
+    public static void onAttackHit(SmartPlayerEntity npc) {
+        if (!(npc.level() instanceof ServerLevel level)) return;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile profile = data.profile(npc.getUUID().toString());
+        if (profile == null || profile.equippedTool == null
+                || !profile.equippedTool.endsWith("_sword")) return;
+        damageTool(npc, profile);
+        craftTools(profile);
+        equipTool(npc, profile);
+        data.changed();
+    }
+
     private static void damageTool(SmartPlayerEntity npc, NpcProfile profile) {
         if (profile.equippedTool == null || profile.equippedTool.isBlank()) return;
         boolean broke = NpcToolCrafting.damageTool(profile);

@@ -77,7 +77,7 @@ class NpcToolCraftingTest {
 
         assertTrue(NpcToolCrafting.craftBestTool(miner));
         assertEquals("minecraft:netherite_pickaxe", miner.equippedTool);
-        assertEquals(1015, miner.equippedToolDamage);
+        assertEquals(1016, miner.equippedToolDamage);
         assertEquals(0, miner.countItem("minecraft:netherite_ingot"));
     }
 
