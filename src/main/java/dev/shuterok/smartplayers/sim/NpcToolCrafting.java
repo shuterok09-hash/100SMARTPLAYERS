@@ -27,16 +27,18 @@ public final class NpcToolCrafting {
 
         if (equipBetterStoredTool(profile, suffix)) return true;
 
-        int currentTier = tier(profile.equippedTool);
+        boolean currentMatchesToolRole = profile.equippedTool != null
+                && profile.equippedTool.endsWith("_" + suffix);
+        int currentTier = currentMatchesToolRole ? tier(profile.equippedTool) : 0;
         if (currentTier >= 5) return false;
 
         for (String material : MATERIAL_TIERS) {
             String candidate = "minecraft:" + material + "_" + suffix;
             int candidateTier = tier(candidate);
             if (candidateTier <= currentTier) continue;
-            if (!craftRecipe(profile, material, suffix)) continue;
             if (!profile.equippedTool.isBlank()
                     && profile.totalItems() >= NpcProfile.MAX_INVENTORY_ITEMS) return false;
+            if (!craftRecipe(profile, material, suffix)) continue;
             returnEquippedTool(profile);
             profile.equippedTool = candidate;
             profile.equippedToolDamage = 0;
@@ -72,8 +74,11 @@ public final class NpcToolCrafting {
             if (candidate.isEmpty()) continue;
             int candidateTier = tier(stored.itemId);
             boolean meaningfulComponentData = !candidate.isComponentsPatchEmpty();
-            if (candidateTier < currentTier
-                    || (candidateTier == currentTier && (profile.equippedToolData != null
+            boolean currentMatchesToolRole = profile.equippedTool != null
+                    && profile.equippedTool.endsWith("_" + preferredSuffix);
+            int effectiveCurrentTier = currentMatchesToolRole ? currentTier : 0;
+            if (candidateTier < effectiveCurrentTier
+                    || (candidateTier == effectiveCurrentTier && (profile.equippedToolData != null
                     && !profile.equippedToolData.isBlank() || !meaningfulComponentData))) continue;
             if (profile.equippedTool != null && !profile.equippedTool.isBlank()
                     && profile.totalItems() >= NpcProfile.MAX_INVENTORY_ITEMS) return false;
@@ -260,6 +265,11 @@ public final class NpcToolCrafting {
     public static boolean damageTool(NpcProfile profile) {
         if (profile == null || profile.equippedTool == null || profile.equippedTool.isBlank()) return false;
         int maximum = maxDurability(profile.equippedTool);
+        if (profile.equippedToolData != null && !profile.equippedToolData.isBlank()) {
+            ItemStack stack = new NpcStoredStack(profile.equippedTool, 1,
+                    profile.equippedToolData).toItemStack();
+            if (!stack.isEmpty() && stack.getMaxDamage() > 0) maximum = stack.getMaxDamage();
+        }
         if (maximum <= 0) return false;
         profile.equippedToolDamage = Math.min(maximum, profile.equippedToolDamage + 1);
         if (profile.equippedToolDamage < maximum) {

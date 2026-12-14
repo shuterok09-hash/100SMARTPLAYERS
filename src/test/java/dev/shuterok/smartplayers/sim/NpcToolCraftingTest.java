@@ -7,6 +7,35 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NpcToolCraftingTest {
     @Test
+    void minerCanReplaceAHighTierToolThatDoesNotMatchItsProfession() {
+        NpcProfile miner = new NpcProfile("miner-role", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:diamond_axe";
+        miner.addItem("minecraft:diamond", 3);
+        miner.addItem("minecraft:stick", 2);
+
+        assertTrue(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("minecraft:diamond_pickaxe", miner.equippedTool);
+        assertEquals(1, miner.countItem("minecraft:diamond_axe"));
+    }
+
+    @Test
+    void fullInventoryDoesNotConsumeMaterialsForAnUnequippableUpgrade() {
+        NpcProfile miner = new NpcProfile("miner-full", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:wooden_pickaxe";
+        miner.addItem("minecraft:oak_log", NpcProfile.MAX_INVENTORY_ITEMS - 5);
+        miner.addItem("minecraft:cobblestone", 3);
+        miner.addItem("minecraft:stick", 2);
+
+        assertEquals(NpcProfile.MAX_INVENTORY_ITEMS, miner.totalItems());
+        assertFalse(NpcToolCrafting.craftBestTool(miner));
+        assertEquals(3, miner.countItem("minecraft:cobblestone"));
+        assertEquals(2, miner.countItem("minecraft:stick"));
+        assertEquals("minecraft:wooden_pickaxe", miner.equippedTool);
+    }
+
+    @Test
     void minerCraftsDiamondPickaxeOnlyWhenItHasIngredients() {
         NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
