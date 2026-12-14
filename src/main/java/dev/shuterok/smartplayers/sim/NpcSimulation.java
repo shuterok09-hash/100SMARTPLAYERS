@@ -758,6 +758,6 @@ public final class NpcSimulation {
     }
 
     static int clamp(int coord) {
-        return Math.max(-499, Math.min(499, coord));
+        return Math.max(-499, Math.min(498, coord));
     }
 }
