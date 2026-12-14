@@ -10,6 +10,7 @@ import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -66,6 +67,16 @@ public final class LiveNpcBrain {
         if (!profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0
                 && NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile)) {
+            npc.getNavigation().stop();
+            npc.setTargetLog(null);
+            npc.resetNavigationProgress();
+            data.changed();
+            return;
+        }
+
+        if (!profile.virtualHomePending
+                && !NpcSettlementBuilder.nextFacilityId(profile).isBlank()
+                && NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile)) {
             npc.getNavigation().stop();
             npc.setTargetLog(null);
             npc.resetNavigationProgress();
