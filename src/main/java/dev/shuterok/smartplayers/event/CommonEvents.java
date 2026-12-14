@@ -173,10 +173,10 @@ public final class CommonEvents {
     public void onIncomingDamage(LivingIncomingDamageEvent event) {
         Entity victim = event.getEntity();
         Entity attacker = event.getSource().getEntity();
+        if (attacker == null) return;
         if (victim instanceof SmartPlayerEntity npcVictim) {
             LiveNpcBrain.onDamaged(npcVictim);
         }
-        if (attacker == null) return;
         if (attacker instanceof SmartPlayerEntity attackingNpc) {
             LiveNpcBrain.onAttackHit(attackingNpc);
         }

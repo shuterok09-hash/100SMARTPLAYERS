@@ -43,11 +43,15 @@ class NpcArmorCraftingTest {
         assertEquals(1, npc.helmetDamage);
         assertEquals(1, npc.bootsDamage);
 
-        for (int i = 0; i < 53; i++) NpcArmorCrafting.damageAllPieces(npc);
+        for (int i = 0; i < 53; i++) assertFalse(NpcArmorCrafting.damageAllPieces(npc));
         assertTrue(NpcArmorCrafting.damageAllPieces(npc));
         assertEquals("", npc.helmet);
-        assertEquals("", npc.boots);
         assertEquals(0, npc.helmetDamage);
+        assertEquals(55, npc.bootsDamage);
+
+        for (int i = 0; i < 9; i++) assertFalse(NpcArmorCrafting.damageAllPieces(npc));
+        assertTrue(NpcArmorCrafting.damageAllPieces(npc));
+        assertEquals("", npc.boots);
         assertEquals(0, npc.bootsDamage);
     }
 
