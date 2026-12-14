@@ -31,10 +31,11 @@ public final class NpcMarketplace {
             if (profile.alive) postSurplus(profile, data);
         }
         for (NpcProfile profile : data.profiles.values()) {
-            if (profile.alive) {
-                buyNeededLogs(profile, data);
-                buyNeededFood(profile, data);
-            }
+            if (!profile.alive) continue;
+            buyNeededFood(profile, data);
+            buyNeededLogs(profile, data);
+            buyNeededToolMaterial(profile, data);
+            buyNeededArmorMaterial(profile, data);
         }
     }
 
@@ -48,8 +49,7 @@ public final class NpcMarketplace {
             int amount = entry.getValue();
             if (amount < 8) continue;
 
-            int reserve = (!profile.homeBuilt && isLog(itemId)) ? 9
-                    : NpcProfile.isFood(itemId) ? 3 : Math.max(2, amount / 2);
+            int reserve = reserveFor(profile, itemId, amount);
             int listingCount = Math.min(MAX_LISTING_COUNT, amount - reserve);
             if (listingCount < 4) continue;
 
@@ -88,7 +88,10 @@ public final class NpcMarketplace {
     }
 
     private static void buyNeededLogs(NpcProfile buyer, SmartPlayersSavedData data) {
-        if (buyer.homeBuilt || buyer.totalLogs() >= 9 || buyer.coins <= 0L) return;
+        int desiredLogs = buyer.homeBuilt
+                ? (dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(buyer.equippedTool) == 0 ? 2 : 0)
+                : 9;
+        if (desiredLogs <= buyer.totalLogs() || buyer.coins <= 5L) return;
 
         for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
             ItemStack stack = parseStack(listing);
@@ -96,7 +99,7 @@ public final class NpcMarketplace {
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             if (!isLog(itemId)) continue;
 
-            int needed = 9 - buyer.totalLogs();
+            int needed = desiredLogs - buyer.totalLogs();
             int count = Math.min(needed, stack.getCount());
             if (count <= 0) continue;
             // Do not create a free remainder when a seller listed a whole stack for fewer coins than items.
@@ -111,7 +114,7 @@ public final class NpcMarketplace {
     }
 
     private static void buyNeededFood(NpcProfile buyer, SmartPlayersSavedData data) {
-        if (buyer.hunger > 55 || buyer.totalFood() >= 3 || buyer.coins <= 0L) return;
+        if (buyer.hunger > 55 || buyer.totalFood() >= 3 || buyer.coins <= 1L) return;
 
         for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
             ItemStack stack = parseStack(listing);
@@ -131,6 +134,119 @@ public final class NpcMarketplace {
             buyer.lastAction = "bought food " + itemId + " on /ah";
             return;
         }
+    }
+
+    private static void buyNeededToolMaterial(NpcProfile buyer, SmartPlayersSavedData data) {
+        if (buyer.coins <= 5L) return;
+        String suffix = switch (buyer.profession == null ? "" : buyer.profession) {
+            case "miner" -> "pickaxe";
+            case "farmer" -> "hoe";
+            case "hunter" -> "sword";
+            case "lumberjack", "builder", "trader", "wanderer" -> "axe";
+            default -> "";
+        };
+        if (suffix.isBlank()) return;
+
+        int currentTier = dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(buyer.equippedTool);
+        String ingredient = switch (currentTier) {
+            case 1 -> "minecraft:cobblestone";
+            case 2 -> "minecraft:iron_ingot";
+            case 3 -> "minecraft:diamond";
+            case 4 -> "minecraft:netherite_ingot";
+            default -> "";
+        };
+        if (ingredient.isBlank()) return;
+
+        int required = ("pickaxe".equals(suffix) || "axe".equals(suffix)) ? 3 : 2;
+        if (currentTier == 4) required = 1;
+        int missing = required - buyer.countItem(ingredient);
+        if (missing > 0) buyIngredient(buyer, data, ingredient, missing, "tool upgrade");
+    }
+
+    private static void buyNeededArmorMaterial(NpcProfile buyer, SmartPlayersSavedData data) {
+        if (buyer.coins <= 5L) return;
+        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
+            String current = switch (slot) {
+                case "helmet" -> buyer.helmet;
+                case "chestplate" -> buyer.chestplate;
+                case "leggings" -> buyer.leggings;
+                default -> buyer.boots;
+            };
+            int tier = armorTier(current);
+            String ingredient = switch (tier) {
+                case 0 -> "minecraft:leather";
+                case 1 -> "minecraft:iron_ingot";
+                case 2 -> "minecraft:diamond";
+                case 3 -> "minecraft:netherite_ingot";
+                default -> "";
+            };
+            if (ingredient.isBlank()) continue;
+
+            int required = switch (slot) {
+                case "helmet" -> 5;
+                case "chestplate" -> 8;
+                case "leggings" -> 7;
+                case "boots" -> 4;
+                default -> 0;
+            };
+            if (tier == 3) required = 1;
+            int missing = required - buyer.countItem(ingredient);
+            if (missing > 0) {
+                buyIngredient(buyer, data, ingredient, missing, "armor upgrade");
+                return;
+            }
+        }
+    }
+
+    private static int armorTier(String itemId) {
+        if (itemId == null || itemId.isBlank()) return 0;
+        if (itemId.contains("netherite_")) return 4;
+        if (itemId.contains("diamond_")) return 3;
+        if (itemId.contains("iron_")) return 2;
+        if (itemId.contains("leather_")) return 1;
+        return 0;
+    }
+
+    private static void buyIngredient(NpcProfile buyer, SmartPlayersSavedData data,
+                                      String ingredient, int needed, String purpose) {
+        for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
+            ItemStack stack = parseStack(listing);
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            if (!ingredient.equals(itemId)) continue;
+
+            int count = Math.min(needed, stack.getCount());
+            if (count <= 0) continue;
+            if (listing.price < stack.getCount() && count < stack.getCount()) count = stack.getCount();
+            long price = AuctionPricing.priceForQuantity(listing.price, stack.getCount(), count);
+            if (buyer.coins < price + 5L) continue;
+
+            if (!completeNpcPurchase(buyer, listing, stack, itemId, count, price, data)) return;
+            buyer.lastAction = "bought " + itemId + " for " + purpose;
+            return;
+        }
+    }
+
+    static int reserveFor(NpcProfile profile, String itemId, int amount) {
+        if (profile == null || itemId == null) return Math.max(2, amount / 2);
+        if (isLog(itemId)) {
+            if (!profile.homeBuilt) return 9;
+            return dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 2 : 1;
+        }
+        if (NpcProfile.isFood(itemId)) return profile.hunger <= 40 ? 5 : 3;
+        if (itemId.equals("minecraft:stick")) return 2;
+        if (itemId.endsWith("_planks")) {
+            return dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 5 : 2;
+        }
+        if (itemId.equals("minecraft:cobblestone")) {
+            return "miner".equals(profile.profession)
+                    && dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 1 ? 3 : 2;
+        }
+        if (itemId.equals("minecraft:iron_ingot")) return 8;
+        if (itemId.equals("minecraft:diamond")) return 4;
+        if (itemId.equals("minecraft:leather")) return 8;
+        if (itemId.equals("minecraft:netherite_ingot")) return 1;
+        return Math.max(2, amount / 2);
     }
 
     private static boolean completeNpcPurchase(NpcProfile buyer, AuctionListing listing,
