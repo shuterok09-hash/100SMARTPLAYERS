@@ -24,6 +24,11 @@ public final class NpcTaskPlanner {
         if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
         if (profile.taskFailures == null) profile.taskFailures = new java.util.HashMap<>();
 
+        if (profile.activeTask != null && !"idle".equals(profile.activeTask)
+                && profile.activeTaskDeadline > 0L && now >= profile.activeTaskDeadline) {
+            fail(profile, now);
+        }
+
         Candidate best = null;
         Candidate current = null;
         if (candidates != null) {
@@ -42,12 +47,11 @@ public final class NpcTaskPlanner {
         if (best == null) {
             profile.activeTask = "idle";
             profile.activeTaskSince = now;
-            profile.activeTaskDeadline = now + DEFAULT_TASK_TIMEOUT;
+            profile.activeTaskDeadline = 0L;
             return profile.activeTask;
         }
 
         activate(profile, best.id(), now);
-        profile.activeTaskDeadline = Math.max(profile.activeTaskDeadline, now + DEFAULT_TASK_TIMEOUT);
         return profile.activeTask;
     }
 
@@ -59,6 +63,12 @@ public final class NpcTaskPlanner {
             profile.activeTaskDeadline = now + DEFAULT_TASK_TIMEOUT;
             profile.taskSwitches++;
         }
+    }
+
+    /** Extend the watchdog only when the caller has observed concrete task progress. */
+    public static void renew(NpcProfile profile, long now, long timeoutTicks) {
+        if (profile == null || profile.activeTask == null || "idle".equals(profile.activeTask)) return;
+        profile.activeTaskDeadline = now + Math.max(1L, timeoutTicks);
     }
 
     /** Mark an objective complete and clear its failure streak. */

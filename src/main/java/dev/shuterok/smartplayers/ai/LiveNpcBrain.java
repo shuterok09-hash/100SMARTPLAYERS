@@ -15,6 +15,7 @@ import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
+import dev.shuterok.smartplayers.sim.NpcSurvivalNeeds;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -412,35 +413,19 @@ public final class LiveNpcBrain {
 
     private static void maintainHunger(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
         long now = level.getGameTime();
-        if (profile.lastFoodTick <= 0L) profile.lastFoodTick = now;
-        long intervals = Math.min(6L, Math.max(0L, (now - profile.lastFoodTick) / HUNGER_INTERVAL));
-        if (intervals > 0L) {
-            profile.hunger = Math.max(0, profile.hunger - (int) intervals);
-            profile.lastFoodTick += intervals * HUNGER_INTERVAL;
+        NpcSurvivalNeeds.advanceHunger(profile, now);
+
+        String eaten = NpcSurvivalNeeds.consumeFood(profile);
+        if (!eaten.isBlank()) {
+            npc.heal(NpcSurvivalNeeds.HEALTH_PER_MEAL);
+            profile.lastAction = "ate " + eaten;
         }
 
-        if (profile.hunger <= 65 && profile.totalFood() > 0) {
-            for (String itemId : profile.foodItemIds()) {
-                if (!NpcProfile.isFood(itemId) || !profile.takeItem(itemId, 1)) continue;
-                profile.hunger = Math.min(100, profile.hunger + foodValue(itemId));
-                npc.heal(3.0F);
-                profile.lastAction = "ate " + itemId;
-                break;
-            }
-        }
-
-        int starvationDamage = profile.advanceStarvation(now, 200L, 20);
+        int starvationDamage = NpcSurvivalNeeds.advanceStarvation(profile, now);
         if (starvationDamage > 0) {
             npc.hurtServer(level, level.damageSources().starve(), (float) starvationDamage);
         }
-    }
-
-    private static int foodValue(String itemId) {
-        if (itemId.endsWith(":cooked_beef") || itemId.endsWith(":cooked_porkchop")) return 35;
-        if (itemId.endsWith(":bread") || itemId.endsWith(":baked_potato")) return 25;
-        if (itemId.endsWith(":cooked_mutton") || itemId.endsWith(":cooked_chicken")
-                || itemId.endsWith(":cooked_salmon")) return 20;
-        return 12;
+        profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
     }
 
     private static void craftTools(NpcProfile profile) {

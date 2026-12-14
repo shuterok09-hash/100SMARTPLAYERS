@@ -48,6 +48,18 @@ class NpcTaskPlannerTest {
     }
 
     @Test
+    void taskTimeoutBacksOffUnlessWorkProgressRenewsTheWatchdog() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        assertEquals("build", NpcTaskPlanner.select(profile, 100,
+                task("build", 70), task("gather", 45)));
+        NpcTaskPlanner.renew(profile, 1_000, 1_200);
+        assertEquals("build", NpcTaskPlanner.select(profile, 2_000,
+                task("build", 70), task("gather", 45)));
+        assertEquals("gather", NpcTaskPlanner.select(profile, 2_201,
+                task("build", 70), task("gather", 45)));
+    }
+
+    @Test
     void completionClearsFailureStreakAndAllowsImmediateRetry() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
         assertEquals("mine", NpcTaskPlanner.select(profile, 1, task("mine", 60)));

@@ -841,28 +841,19 @@ public final class NpcSimulation {
 
     private static void simulateNeeds(ServerLevel level, SmartPlayersSavedData data,
                                       NpcProfile profile, long now) {
-        if (profile.lastFoodTick <= 0L) profile.lastFoodTick = now;
-        long intervals = Math.min(8L, Math.max(0L, (now - profile.lastFoodTick) / 1200L));
-        if (intervals > 0L) {
-            profile.hunger = Math.max(0, profile.hunger - (int) intervals);
-            profile.lastFoodTick += intervals * 1200L;
-        }
-
+        NpcSurvivalNeeds.advanceHunger(profile, now);
         if (profile.hunger <= 65 && profile.totalFood() == 0) {
             gatherOfflineFood(level, profile);
         }
-        if (profile.hunger <= 65) {
-            for (String itemId : profile.foodItemIds()) {
-                if (!NpcProfile.isFood(itemId) || !profile.takeItem(itemId, 1)) continue;
-                profile.hunger = Math.min(100, profile.hunger + foodValue(itemId));
-                profile.health = Math.min(20, profile.health + 2);
-                profile.lastAction = "ate " + itemId;
-                data.changed();
-                break;
-            }
+
+        String eaten = NpcSurvivalNeeds.consumeFood(profile);
+        if (!eaten.isBlank()) {
+            profile.health = Math.min(20, profile.health + NpcSurvivalNeeds.HEALTH_PER_MEAL);
+            profile.lastAction = "ate " + eaten;
+            data.changed();
         }
 
-        int starvationDamage = profile.advanceStarvation(now, 200L, 20);
+        int starvationDamage = NpcSurvivalNeeds.advanceStarvation(profile, now);
         if (starvationDamage > 0) {
             profile.health = Math.max(0, profile.health - starvationDamage);
             if (profile.health == 0) {
@@ -871,14 +862,6 @@ public final class NpcSimulation {
                 data.changed();
             }
         }
-    }
-
-    private static int foodValue(String itemId) {
-        if (itemId.endsWith(":cooked_beef") || itemId.endsWith(":cooked_porkchop")) return 35;
-        if (itemId.endsWith(":bread") || itemId.endsWith(":baked_potato")) return 25;
-        if (itemId.endsWith(":cooked_mutton") || itemId.endsWith(":cooked_chicken")
-                || itemId.endsWith(":cooked_salmon")) return 20;
-        return 12;
     }
 
     private static void gatherOfflineFood(ServerLevel level, NpcProfile profile) {
