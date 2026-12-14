@@ -237,16 +237,23 @@ public final class NpcSimulation {
                     profile.addItem("minecraft:sweet_berries", berries);
                     profile.lastAction = "foraged sweet berries";
                 } else {
-                    String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
+                    String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
                     if (level.destroyBlock(resource, false)) {
-                        profile.addItem(itemId, 1);
+                        RandomSource dropRandom = RandomSource.create(
+                                level.getSeed() ^ level.getGameTime() ^ resource.asLong());
+                        NpcLootTable.dropsForBlock(blockId, dropRandom)
+                                .forEach(profile::addItem);
                         profile.coins = SmartPlayersSavedData.saturatingAdd(
-                                profile.coins, oreReward(itemId), Long.MAX_VALUE / 2L);
-                        profile.lastAction = "gathered " + itemId;
+                                profile.coins, NpcLootTable.coinReward(blockId), Long.MAX_VALUE / 2L);
+                        profile.lastAction = ("miner".equals(profile.profession) ? "mined " : "gathered ") + blockId;
                     }
                 }
             } else {
-                if (!chunkLoaded) simulateVirtualWork(profile, random);
+                if (!chunkLoaded || "hunter".equals(profile.profession)
+                        || "trader".equals(profile.profession) || "farmer".equals(profile.profession)
+                        || "miner".equals(profile.profession)) {
+                    simulateVirtualWork(profile, random);
+                }
                 int nextX = clamp(profile.x + random.nextInt(7) - 3);
                 int nextZ = clamp(profile.z + random.nextInt(7) - 3);
                 profile.x = nextX;

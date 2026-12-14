@@ -4,6 +4,7 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
+import dev.shuterok.smartplayers.sim.NpcLootTable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -16,6 +17,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.util.RandomSource;
 
 public final class LiveNpcBrain {
     private static final int SEARCH_RADIUS = 12;
@@ -89,12 +91,13 @@ public final class LiveNpcBrain {
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
         BlockState state = level.getBlockState(target);
-        String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
+        String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         if (level.destroyBlock(target, false)) {
-            profile.addItem(itemId, 1);
-            long reward = "miner".equals(profile.profession) ? oreReward(itemId) : 1L;
-            data.addNpcCoins(profile.uuid, reward);
-            profile.lastAction = "gathered " + itemId;
+            RandomSource dropRandom = RandomSource.create(
+                    level.getSeed() ^ level.getGameTime() ^ target.asLong());
+            NpcLootTable.dropsForBlock(blockId, dropRandom).forEach(profile::addItem);
+            data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
+            profile.lastAction = ("miner".equals(profile.profession) ? "mined " : "gathered ") + blockId;
             craftTools(profile);
             equipTool(npc, profile);
             data.changed();
