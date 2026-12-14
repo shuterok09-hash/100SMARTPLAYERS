@@ -194,6 +194,34 @@ public final class SmartPlayersSavedData extends SavedData {
         return addNpcToClan(npcUuid, clan.id);
     }
 
+    public boolean invitePlayerToClan(UUID leaderId, UUID invitedId) {
+        NpcClan clan = playerClan(leaderId);
+        if (clan == null || !clan.isPlayerLeader(leaderId.toString())) return false;
+        if (clan.playerMembers.contains(invitedId.toString())) return true;
+        if (playerClans.containsKey(invitedId.toString())) return false;
+        clan.playerMembers.add(invitedId.toString());
+        playerClans.put(invitedId.toString(), clan.id);
+        setDirty();
+        return true;
+    }
+
+    public boolean transferPlayerLeadership(UUID leaderId, UUID successorId) {
+        NpcClan clan = playerClan(leaderId);
+        if (clan == null || !clan.isPlayerLeader(leaderId.toString())) return false;
+        if (leaderId.equals(successorId) || !clan.playerMembers.contains(successorId.toString())) return false;
+        clan.leaderId = "player:" + successorId;
+        setDirty();
+        return true;
+    }
+
+    public boolean removePlayerFromClan(UUID actorId, UUID targetId) {
+        NpcClan clan = playerClan(actorId);
+        if (clan == null || !clan.isPlayerLeader(actorId.toString())) return false;
+        if (actorId.equals(targetId) || !clan.playerMembers.contains(targetId.toString())) return false;
+        removePlayerFromClan(targetId);
+        return true;
+    }
+
     public void removePlayerFromClan(UUID playerId) {
         String playerKey = playerId.toString();
         String clanId = playerClans.remove(playerKey);
