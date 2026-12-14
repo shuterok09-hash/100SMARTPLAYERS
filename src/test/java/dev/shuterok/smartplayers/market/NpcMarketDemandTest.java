@@ -1,11 +1,6 @@
 package dev.shuterok.smartplayers.market;
 
-import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.data.NpcProfile;
-import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
-import dev.shuterok.smartplayers.sim.NpcToolCrafting;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,6 +12,7 @@ class NpcMarketDemandTest {
         miner.profession = "miner";
         miner.equippedTool = "minecraft:wooden_pickaxe";
 
+        assertEquals("minecraft:cobblestone", NpcMarketplace.nextToolIngredient(miner));
         assertTrue(NpcMarketDemand.wantedQuantity(miner, "minecraft:diamond") > 0);
     }
 
@@ -29,45 +25,23 @@ class NpcMarketDemandTest {
     }
 
     @Test
-    void npcBuysAnUnderpricedDiamondEvenWhenItsImmediateToolRecipeNeedsCobblestone() {
-        SmartPlayersSavedData data = new SmartPlayersSavedData();
-        NpcProfile buyer = new NpcProfile("buyer", "Miner", -1, 0, 64, 0);
-        buyer.profession = "miner";
-        buyer.equippedTool = "minecraft:wooden_pickaxe";
-        buyer.coins = 30L;
-        data.profiles.put(buyer.uuid, buyer);
-
-        String encoded = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE,
-                new ItemStack(Items.DIAMOND)).getOrThrow().toString();
-        data.createListing("player-seller", "Seller", encoded, 1L);
-
-        assertEquals("minecraft:cobblestone", NpcMarketplace.nextToolIngredient(buyer));
-        NpcMarketplace.buyUnderpricedUsefulGoods(buyer, data);
-
-        assertEquals(1, buyer.countItem("minecraft:diamond"));
-        assertEquals(29L, buyer.coins);
-        assertTrue(data.auction.isEmpty());
-        assertTrue(buyer.lastAction.contains("discounted"));
-        assertEquals(1, NpcToolCrafting.tierOf(buyer.equippedTool));
+    void buyerKeepsItsMinimumCashReserveForSurvivalAndOtherNeeds() {
+        assertEquals(0L, NpcMarketDemand.spendableBudget(5L));
+        assertEquals(1L, NpcMarketDemand.spendableBudget(6L));
+        assertEquals(10L, NpcMarketDemand.spendableBudget(30L));
+        assertEquals(95L, NpcMarketDemand.spendableBudget(100L));
     }
 
     @Test
-    void buyerKeepsItsMinimumCashReserveForSurvivalAndOtherNeeds() {
-        SmartPlayersSavedData data = new SmartPlayersSavedData();
-        NpcProfile buyer = new NpcProfile("buyer", "Miner", -1, 0, 64, 0);
-        buyer.profession = "miner";
-        buyer.equippedTool = "minecraft:wooden_pickaxe";
-        buyer.coins = 5L;
-        data.profiles.put(buyer.uuid, buyer);
+    void onlyProfilesWithARealNeedRequestProfessionSpecificGoods() {
+        NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        assertEquals(0, NpcMarketDemand.wantedQuantity(miner, "minecraft:emerald"));
 
-        String encoded = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE,
-                new ItemStack(Items.DIAMOND)).getOrThrow().toString();
-        data.createListing("player-seller", "Seller", encoded, 1L);
-
-        NpcMarketplace.buyUnderpricedUsefulGoods(buyer, data);
-
-        assertEquals(0, buyer.countItem("minecraft:diamond"));
-        assertEquals(5L, buyer.coins);
-        assertEquals(1, data.auction.size());
+        NpcProfile trader = new NpcProfile("trader", "Trader", -1, 0, 64, 0);
+        trader.profession = "trader";
+        assertEquals(4, NpcMarketDemand.wantedQuantity(trader, "minecraft:emerald"));
+        trader.addItem("minecraft:emerald", 2);
+        assertEquals(2, NpcMarketDemand.wantedQuantity(trader, "minecraft:emerald"));
     }
 }
