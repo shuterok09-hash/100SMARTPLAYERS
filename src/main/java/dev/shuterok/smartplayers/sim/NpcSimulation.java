@@ -434,6 +434,33 @@ public final class NpcSimulation {
     private static void simulateVirtualWork(NpcProfile profile, RandomSource random) {
         String biome = profile.biomeId == null ? "minecraft:plains" : profile.biomeId;
 
+        if ("farmer".equals(profile.profession)
+                && profile.countItem("minecraft:wheat_seeds") == 0
+                && profile.countItem("minecraft:carrot") == 0
+                && profile.countItem("minecraft:potato") == 0
+                && profile.countItem("minecraft:beetroot_seeds") == 0
+                && random.nextInt(100) < 35) {
+            profile.addItem("minecraft:wheat_seeds", 1);
+            profile.lastAction = "foraged wheat seeds while off-screen";
+            return;
+        }
+
+        if ("farmer".equals(profile.profession)
+                && NpcSettlementBuilder.hasBuiltFacility(profile, "farmstead")
+                && random.nextInt(100) < 45) {
+            String crop = switch (random.nextInt(4)) {
+                case 0 -> "minecraft:wheat";
+                case 1 -> "minecraft:carrot";
+                case 2 -> "minecraft:potato";
+                default -> "minecraft:beetroot";
+            };
+            profile.addItem(crop, 1 + random.nextInt(2));
+            if ("minecraft:wheat".equals(crop)) profile.addItem("minecraft:wheat_seeds", 1);
+            if ("minecraft:beetroot".equals(crop)) profile.addItem("minecraft:beetroot_seeds", 1);
+            profile.lastAction = "harvested crops from the off-screen farmstead";
+            return;
+        }
+
         if (profile.hunger <= 65 && profile.totalFood() < 3 && random.nextInt(100) < 65) {
             String food = NpcBiomeResources.forageFoodForBiome(biome, random);
             if (!food.isBlank()) {
