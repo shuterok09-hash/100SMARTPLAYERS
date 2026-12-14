@@ -859,10 +859,13 @@ public final class NpcSimulation {
     }
 
     private static boolean takeAnyLogs(NpcProfile profile, int count) {
+        if (profile == null || count < 0 || profile.totalLogs() < count) return false;
+        if (count == 0) return true;
+
         int remaining = count;
         List<String> keys = new ArrayList<>(profile.inventory.keySet());
         for (String key : keys) {
-            if (!(key.endsWith("_log") || key.endsWith("_stem"))) continue;
+            if (!(key.endsWith("_log") || key.endsWith("_stem") || key.endsWith("_hyphae"))) continue;
             int take = Math.min(remaining, profile.countItem(key));
             if (take > 0) profile.takeItem(key, take);
             remaining -= take;
