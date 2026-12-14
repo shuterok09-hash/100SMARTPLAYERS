@@ -175,6 +175,9 @@ public final class ModGameTests {
         UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000000123");
         data.ensureStartingBalance(playerId, 321L);
         long listingId = data.createListing(playerId.toString(), "GameTestPlayer", "minecraft:diamond", 50L);
+        require(data.addMailboxItem(playerId.toString(),
+                "{\"id\":\"minecraft:diamond\",\"count\":1}"),
+                "mailbox rejected a valid serialized item");
 
         var encoded = SmartPlayersSavedData.CODEC.encodeStart(JsonOps.INSTANCE, data).result()
                 .orElseThrow(() -> new IllegalStateException("SavedData codec failed to encode"));
@@ -204,6 +207,8 @@ public final class ModGameTests {
                 "wallet was lost in the actual NBT codec round-trip");
         require(restoredFromNbt.auction.containsKey(listingId),
                 "auction listing was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.mailboxItems(playerId.toString()).size() == 1,
+                "mailbox item was lost in the actual NBT codec round-trip");
 
         var legacyString = net.minecraft.nbt.StringTag.valueOf(
                 "{\"nextListingId\":7,\"populationCreated\":true}");
