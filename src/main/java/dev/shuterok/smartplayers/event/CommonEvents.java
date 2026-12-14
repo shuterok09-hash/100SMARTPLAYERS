@@ -99,11 +99,14 @@ public final class CommonEvents {
 
         if (!(player.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        NpcClan territory = ClanTerritoryAccess.findClaim(data, level, event.getPos());
-        if (territory == null || ClanTerritoryAccess.canModify(data, territory, player.getUUID())) return;
+        java.util.List<NpcClan> territories = ClanTerritoryAccess.findClaims(data, level, event.getPos());
+        NpcClan denied = territories.stream()
+                .filter(clan -> !ClanTerritoryAccess.canModify(data, clan, player.getUUID()))
+                .findFirst().orElse(null);
+        if (denied == null) return;
 
         event.setCanceled(true);
-        warnTerritoryDenied(player, territory, "break");
+        warnTerritoryDenied(player, denied, "break");
     }
 
     @SubscribeEvent
@@ -113,11 +116,14 @@ public final class CommonEvents {
         if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
 
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        NpcClan territory = ClanTerritoryAccess.findClaim(data, level, event.getPos());
-        if (territory == null || ClanTerritoryAccess.canModify(data, territory, player.getUUID())) return;
+        java.util.List<NpcClan> territories = ClanTerritoryAccess.findClaims(data, level, event.getPos());
+        NpcClan denied = territories.stream()
+                .filter(clan -> !ClanTerritoryAccess.canModify(data, clan, player.getUUID()))
+                .findFirst().orElse(null);
+        if (denied == null) return;
 
         event.setCanceled(true);
-        warnTerritoryDenied(player, territory, "place");
+        warnTerritoryDenied(player, denied, "place");
     }
 
     private void warnTerritoryDenied(ServerPlayer player, NpcClan territory, String action) {

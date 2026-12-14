@@ -30,6 +30,24 @@ class ClanTerritoryAccessTest {
         assertNotNull(neutralClan);
     }
 
+
+    @Test
+    void overlappingClaimsRequireAccessToEveryClan() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        UUID ownerAId = UUID.randomUUID();
+        NpcClan ownerA = data.createPlayerClan("First", ownerAId, 0, 64, 0, 0L);
+        UUID ownerBId = UUID.randomUUID();
+        NpcClan ownerB = data.createPlayerClan("Second", ownerBId, 20, 64, 0, 0L);
+        UUID visitorId = UUID.randomUUID();
+        NpcClan visitor = data.createPlayerClan("Visitor", visitorId, 200, 64, 0, 0L);
+        data.setClanRelation(visitor.id, ownerA.id, 75);
+
+        assertFalse(ClanTerritoryAccess.canModify(data, java.util.List.of(ownerA, ownerB), visitorId));
+
+        data.setClanRelation(visitor.id, ownerB.id, -80);
+        assertTrue(ClanTerritoryAccess.canModify(data, java.util.List.of(ownerA, ownerB), visitorId));
+    }
+
     @Test
     void playerClaimsRememberTheirDimension() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
