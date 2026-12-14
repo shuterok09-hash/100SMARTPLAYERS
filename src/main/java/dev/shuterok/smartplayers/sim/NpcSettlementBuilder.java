@@ -95,13 +95,26 @@ public final class NpcSettlementBuilder {
     }
 
     public static int requiredLogsForNext(NpcProfile profile) {
-        Spec spec = SPECS.get(nextDesiredFacilityId(profile));
+        String id = nextDesiredFacilityId(profile);
+        if ("enchanting_hall".equals(id) && !hasEnchantingSpecialSupplies(profile)) return 0;
+        Spec spec = SPECS.get(id);
         return spec == null ? 0 : spec.logs();
     }
 
     public static int requiredStoneForNext(NpcProfile profile) {
-        Spec spec = SPECS.get(nextDesiredFacilityId(profile));
+        String id = nextDesiredFacilityId(profile);
+        if ("enchanting_hall".equals(id) && !hasEnchantingSpecialSupplies(profile)) return 0;
+        Spec spec = SPECS.get(id);
         return spec == null ? 0 : spec.stone();
+    }
+
+    /** Timber and stone are reserved for the hall only after its rare recipe items are secured. */
+    public static boolean hasEnchantingSpecialSupplies(NpcProfile profile) {
+        return profile != null
+                && profile.countItem("minecraft:bookshelf") >= 15
+                && profile.countItem("minecraft:enchanting_table") >= 1
+                && profile.countItem("minecraft:diamond") >= 2
+                && profile.countItem("minecraft:obsidian") >= 4;
     }
 
     public static boolean needsConstructionStone(NpcProfile profile) {

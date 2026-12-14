@@ -400,8 +400,9 @@ public final class NpcMarketplace {
         }
         if (NpcProfile.isFood(itemId)) return profile.hunger <= 40 ? 5 : 3;
         if ("enchanting_hall".equals(dev.shuterok.smartplayers.sim.NpcSettlementBuilder.nextDesiredFacilityId(profile))) {
-            if (itemId.equals("minecraft:bookshelf")) return 8;
+            if (itemId.equals("minecraft:bookshelf")) return 15;
             if (itemId.equals("minecraft:enchanting_table")) return 1;
+            if (itemId.equals("minecraft:diamond")) return 2;
             if (itemId.equals("minecraft:obsidian")) return 4;
         }
         if (itemId.equals("minecraft:stick")) return 2;

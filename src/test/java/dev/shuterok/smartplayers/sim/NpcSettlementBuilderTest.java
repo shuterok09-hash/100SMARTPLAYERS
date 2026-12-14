@@ -82,6 +82,29 @@ class NpcSettlementBuilderTest {
     }
 
     @Test
+    void hallTimberAndStoneAreReservedOnlyAfterItsRareSuppliesAreSecured() {
+        NpcProfile builder = new NpcProfile("hall-reserve", "Builder", -1, 0, 64, 0);
+        builder.homeBuilt = true;
+        builder.homeTier = NpcHouseBuilder.MAX_TIER;
+        builder.profession = "builder";
+        builder.structureSites.put("workshop", "built|20|64|20");
+        builder.structureSites.put("warehouse", "built|30|64|20");
+        builder.addItem("minecraft:oak_log", 24);
+        builder.addItem("minecraft:stone", 48);
+
+        assertEquals(0, NpcSettlementBuilder.requiredLogsForNext(builder));
+        assertEquals(0, NpcSettlementBuilder.requiredStoneForNext(builder));
+        builder.addItem("minecraft:bookshelf", 15);
+        builder.addItem("minecraft:enchanting_table", 1);
+        builder.addItem("minecraft:diamond", 2);
+        builder.addItem("minecraft:obsidian", 4);
+
+        assertTrue(NpcSettlementBuilder.hasEnchantingSpecialSupplies(builder));
+        assertEquals(24, NpcSettlementBuilder.requiredLogsForNext(builder));
+        assertEquals(48, NpcSettlementBuilder.requiredStoneForNext(builder));
+    }
+
+    @Test
     void noWorkplaceAppearsBeforeTheHomeOrWithoutRealConstructionMaterials() {
         NpcProfile homeless = new NpcProfile("homeless", "Homeless", -1, 0, 64, 0);
         homeless.profession = "builder";
