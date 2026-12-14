@@ -33,7 +33,10 @@ public final class AuctionCommands {
                                 .executes(context -> sell(context.getSource(), LongArgumentType.getLong(context, "price")))))
                 .then(Commands.literal("buy")
                         .then(Commands.argument("id", LongArgumentType.longArg(1L))
-                                .executes(context -> buy(context.getSource(), LongArgumentType.getLong(context, "id"))))));
+                                .executes(context -> buy(context.getSource(), LongArgumentType.getLong(context, "id")))))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("id", LongArgumentType.longArg(1L))
+                                .executes(context -> cancel(context.getSource(), LongArgumentType.getLong(context, "id"))))));
     }
 
     private static int showMoney(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -137,6 +140,36 @@ public final class AuctionCommands {
             ));
         }
         source.sendSuccess(() -> Component.literal("Ты купил лот #" + id + " за " + listing.price + " coins."), false);
+        return 1;
+    }
+
+    private static int cancel(CommandSourceStack source, long id) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer seller = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(seller.level().getServer());
+        AuctionListing listing = data.auction.get(id);
+        if (listing == null) {
+            source.sendFailure(Component.literal("Такого лота нет."));
+            return 0;
+        }
+        if (!listing.sellerUuid.equals(seller.getUUID().toString())) {
+            source.sendFailure(Component.literal("Отменить можно только собственный лот."));
+            return 0;
+        }
+
+        ItemStack stack;
+        try {
+            stack = ItemStack.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(listing.stackData)).getOrThrow();
+        } catch (RuntimeException exception) {
+            source.sendFailure(Component.literal("Не удалось вернуть предмет: данные лота повреждены."));
+            return 0;
+        }
+        data.removeListing(id);
+        if (!seller.getInventory().add(stack)) {
+            seller.level().addFreshEntity(new ItemEntity(
+                    seller.level(), seller.getX(), seller.getY(), seller.getZ(), stack
+            ));
+        }
+        source.sendSuccess(() -> Component.literal("Лот #" + id + " отменён, предмет возвращён."), false);
         return 1;
     }
 }

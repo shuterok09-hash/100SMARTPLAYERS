@@ -31,7 +31,10 @@ public final class NpcMarketplace {
             if (profile.alive) postSurplus(profile, data);
         }
         for (NpcProfile profile : data.profiles.values()) {
-            if (profile.alive) buyNeededLogs(profile, data);
+            if (profile.alive) {
+                buyNeededLogs(profile, data);
+                buyNeededFood(profile, data);
+            }
         }
     }
 
@@ -45,7 +48,8 @@ public final class NpcMarketplace {
             int amount = entry.getValue();
             if (amount < 8) continue;
 
-            int reserve = (!profile.homeBuilt && isLog(itemId)) ? 9 : Math.max(2, amount / 2);
+            int reserve = (!profile.homeBuilt && isLog(itemId)) ? 9
+                    : NpcProfile.isFood(itemId) ? 3 : Math.max(2, amount / 2);
             int listingCount = Math.min(MAX_LISTING_COUNT, amount - reserve);
             if (listingCount < 4) continue;
 
@@ -68,50 +72,99 @@ public final class NpcMarketplace {
         }
     }
 
+    private static List<AuctionListing> cheapestListings(SmartPlayersSavedData data, String buyerUuid) {
+        return data.auction.values().stream()
+                .filter(listing -> !listing.sellerUuid.equals(buyerUuid))
+                .sorted(Comparator.comparingLong(listing -> listing.price))
+                .toList();
+    }
+
+    private static ItemStack parseStack(AuctionListing listing) {
+        try {
+            return ItemStack.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(listing.stackData)).getOrThrow();
+        } catch (RuntimeException exception) {
+            return ItemStack.EMPTY;
+        }
+    }
+
     private static void buyNeededLogs(NpcProfile buyer, SmartPlayersSavedData data) {
         if (buyer.homeBuilt || buyer.totalLogs() >= 9 || buyer.coins <= 0L) return;
 
-        List<AuctionListing> listings = data.auction.values().stream()
-                .filter(listing -> !listing.sellerUuid.equals(buyer.uuid))
-                .sorted(Comparator.comparingLong(listing -> listing.price))
-                .toList();
-
-        for (AuctionListing listing : listings) {
-            ItemStack stack;
-            try {
-                stack = ItemStack.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(listing.stackData)).getOrThrow();
-            } catch (RuntimeException exception) {
-                continue;
-            }
+        for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
+            ItemStack stack = parseStack(listing);
+            if (stack.isEmpty()) continue;
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             if (!isLog(itemId)) continue;
 
             int needed = 9 - buyer.totalLogs();
             int count = Math.min(needed, stack.getCount());
             if (count <= 0) continue;
-            long price = Math.max(1L, (listing.price * count) / stack.getCount());
+            long price = proratedPrice(listing.price, count, stack.getCount());
             if (buyer.coins < price) continue;
 
-            buyer.coins -= price;
-            buyer.addItem(itemId, count);
-            if (count == stack.getCount()) {
-                data.removeListing(listing.id);
-            } else {
-                ItemStack remainder = stack.copyWithCount(stack.getCount() - count);
-                try {
-                    listing.stackData = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, remainder).getOrThrow().toString();
-                    listing.price = Math.max(1L, listing.price - price);
-                    data.changed();
-                } catch (RuntimeException exception) {
-                    // A broken remainder is removed rather than leaving a duplicated or paid-for item behind.
-                    data.removeListing(listing.id);
-                }
-            }
-            paySeller(data, listing, price);
+            if (!completeNpcPurchase(buyer, listing, stack, itemId, count, price, data)) return;
             buyer.lastAction = "bought " + count + " " + itemId + " on /ah";
-            data.changed();
             return;
         }
+    }
+
+    private static void buyNeededFood(NpcProfile buyer, SmartPlayersSavedData data) {
+        if (buyer.hunger > 55 || buyer.totalFood() >= 3 || buyer.coins <= 0L) return;
+
+        for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
+            ItemStack stack = parseStack(listing);
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            if (!NpcProfile.isFood(itemId)) continue;
+
+            int needed = 3 - buyer.totalFood();
+            int count = Math.min(needed, stack.getCount());
+            if (count <= 0) continue;
+            long price = proratedPrice(listing.price, count, stack.getCount());
+            if (buyer.coins < price) continue;
+
+            if (!completeNpcPurchase(buyer, listing, stack, itemId, count, price, data)) return;
+            buyer.lastAction = "bought food " + itemId + " on /ah";
+            return;
+        }
+    }
+
+    private static boolean completeNpcPurchase(NpcProfile buyer, AuctionListing listing,
+                                               ItemStack stack, String itemId, int count,
+                                               long price, SmartPlayersSavedData data) {
+        if (count <= 0 || count > stack.getCount() || price <= 0L || buyer.coins < price) return false;
+
+        ItemStack remainder = stack.copyWithCount(stack.getCount() - count);
+        String remainderData = "";
+        if (!remainder.isEmpty()) {
+            try {
+                remainderData = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, remainder).getOrThrow().toString();
+            } catch (RuntimeException exception) {
+                // Refuse the purchase if a remainder cannot be safely persisted.
+                return false;
+            }
+        }
+
+        buyer.coins -= price;
+        buyer.addItem(itemId, count);
+        if (remainder.isEmpty()) {
+            data.removeListing(listing.id);
+        } else {
+            listing.stackData = remainderData;
+            listing.price = Math.max(0L, listing.price - price);
+            data.changed();
+        }
+        paySeller(data, listing, price);
+        data.changed();
+        return true;
+    }
+
+    private static long proratedPrice(long totalPrice, int count, int totalCount) {
+        if (totalCount <= 0 || count <= 0) return 0L;
+        long whole = totalPrice / totalCount;
+        long remainder = totalPrice % totalCount;
+        long value = whole * count + (remainder * count) / totalCount;
+        return Math.max(1L, value);
     }
 
     private static void paySeller(SmartPlayersSavedData data, AuctionListing listing, long amount) {
@@ -147,6 +200,7 @@ public final class NpcMarketplace {
         if (itemId.contains("iron")) return 5;
         if (itemId.contains("gold")) return 8;
         if (itemId.contains("coal")) return 2;
+        if (NpcProfile.isFood(itemId)) return 3;
         if (itemId.contains("stone") || itemId.contains("cobblestone")) return 1;
         return 2;
     }
