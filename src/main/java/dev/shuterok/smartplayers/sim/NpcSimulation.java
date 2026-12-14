@@ -326,6 +326,14 @@ public final class NpcSimulation {
                 profile.lastAction = "foraged " + food + " in " + biome;
                 return;
             }
+
+            // Any survival player can hunt when foraging fails; hunter is only a preference, not a job lock.
+            food = NpcBiomeResources.meatForBiome(biome, random);
+            profile.addItem(food, 1);
+            profile.kills++;
+            profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
+            profile.lastAction = "hunted " + food + " for food in " + biome;
+            return;
         }
 
         if (random.nextInt(100) >= 42) return;
