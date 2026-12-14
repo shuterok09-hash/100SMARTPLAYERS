@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.test;
 
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
+import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
@@ -194,10 +195,26 @@ public final class ModGameTests {
                 new ItemStack(Items.GRAVEL));
         require(level.addFreshEntity(diamondBlock), "server rejected diamond-block drop");
         require(level.addFreshEntity(gravel), "server rejected gravel drop");
+        require(npc.getUUID().toString().equals(profile.uuid),
+                "pickup test entity UUID does not match the selected profile");
+        require(data.profile(npc.getUUID().toString()) == profile,
+                "pickup test entity did not resolve to the selected profile");
+
+        // Exercise one authoritative brain decision immediately, then allow normal entity ticks too.
+        LiveNpcBrain.tick(npc);
 
         helper.runAfterDelay(80, () -> {
             require(profile.countItem("minecraft:diamond_block") == 1,
-                    "live NPC did not move the diamond block from ItemEntity into its profile");
+                    "live NPC did not move diamond block; action=" + profile.lastAction
+                            + ", target=" + npc.getPickupTarget()
+                            + ", diamondAlive=" + diamondBlock.isAlive()
+                            + ", diamondStack=" + diamondBlock.getItem()
+                            + ", entityUuid=" + npc.getUUID()
+                            + ", profileUuid=" + profile.uuid
+                            + ", searchAt=" + npc.getNextItemPickupSearch()
+                            + ", nearbyDrops=" + level.getEntitiesOfClass(ItemEntity.class,
+                                    npc.getBoundingBox().inflate(9.0D)).size()
+                            + ", inventory=" + profile.inventory);
             require(diamondBlock.isRemoved() || diamondBlock.getItem().isEmpty(),
                     "diamond-block ItemEntity still contains the collected item");
             require(gravel.isAlive() && gravel.getItem().getCount() == 1,
