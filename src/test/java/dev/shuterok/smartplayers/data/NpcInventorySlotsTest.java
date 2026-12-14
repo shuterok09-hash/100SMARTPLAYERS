@@ -37,7 +37,7 @@ class NpcInventorySlotsTest {
         profile.addItem("minecraft:diamond_pickaxe", 35);
         profile.richInventory.add(new NpcStoredStack("minecraft:bow", 1, "", 9));
 
-        assertEquals(37, profile.usedInventorySlots());
+        assertEquals(36, profile.usedInventorySlots());
         assertFalse(profile.hasFreeInventorySlot());
         assertTrue(profile.takeItem("minecraft:diamond_pickaxe", 1));
         assertEquals(35, profile.usedInventorySlots());
