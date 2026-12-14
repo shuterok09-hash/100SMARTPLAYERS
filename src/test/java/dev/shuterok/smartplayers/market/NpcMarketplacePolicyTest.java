@@ -113,4 +113,34 @@ class NpcMarketplacePolicyTest {
         assertEquals(1, NpcMarketplace.listingCountFor(npc, "minecraft:diamond", 5));
         assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:unknown_item", 64));
     }
+
+    @Test
+    void marketPreservesMaterialsNeededForTheNextHouseTier() {
+        NpcProfile npc = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
+        npc.homeBuilt = true;
+        npc.homeTier = 1;
+        npc.addItem("minecraft:oak_log", 32);
+        npc.addItem("minecraft:cobblestone", 16);
+        npc.addItem("minecraft:stone", 8);
+
+        assertEquals(32, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 32));
+        assertEquals(16, NpcMarketplace.reserveFor(npc, "minecraft:cobblestone", 16));
+        assertEquals(8, NpcMarketplace.reserveFor(npc, "minecraft:stone", 8));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 32));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:cobblestone", 16));
+    }
+
+    @Test
+    void marketplaceCanSellOnlyTheStoneAndWoodSurplusBeyondTheHouseReserve() {
+        NpcProfile npc = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
+        npc.homeBuilt = true;
+        npc.homeTier = 1;
+        npc.addItem("minecraft:oak_log", 64);
+        npc.addItem("minecraft:cobblestone", 48);
+        npc.addItem("minecraft:stone", 8);
+
+        assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 64));
+        assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:cobblestone", 48));
+        assertEquals(8, NpcMarketplace.reserveFor(npc, "minecraft:stone", 8));
+    }
 }
