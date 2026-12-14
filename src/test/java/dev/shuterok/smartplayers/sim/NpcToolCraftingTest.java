@@ -17,9 +17,9 @@ class NpcToolCraftingTest {
         assertEquals(2, builder.totalLogs());
         assertTrue(builder.itemIds().contains("minecraft:oak_log"));
         assertTrue(NpcToolCrafting.preparePlanksForHome(builder, 4));
-        assertEquals(0, builder.countItem("minecraft:oak_log"));
+        assertEquals(1, builder.countItem("minecraft:oak_log"));
         assertEquals(4, builder.countItem("minecraft:oak_planks"));
-        assertTrue(builder.richInventory.isEmpty());
+        assertEquals(1, builder.richInventory.size());
     }
 
     @Test

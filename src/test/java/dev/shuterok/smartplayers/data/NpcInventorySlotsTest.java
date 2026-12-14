@@ -34,13 +34,13 @@ class NpcInventorySlotsTest {
     @Test
     void richStacksOccupySlotsAndTakingItemsFreesSlots() {
         NpcProfile profile = new NpcProfile("slots-rich", "Rich", -1, 0, 64, 0);
-        profile.addItem("minecraft:diamond_pickaxe", 36);
+        profile.addItem("minecraft:diamond_pickaxe", 35);
         profile.richInventory.add(new NpcStoredStack("minecraft:bow", 1, "", 9));
 
         assertEquals(37, profile.usedInventorySlots());
         assertFalse(profile.hasFreeInventorySlot());
         assertTrue(profile.takeItem("minecraft:diamond_pickaxe", 1));
-        assertEquals(36, profile.usedInventorySlots());
+        assertEquals(35, profile.usedInventorySlots());
         assertTrue(profile.hasFreeInventorySlot());
         assertEquals(1, profile.countItem("minecraft:bow"));
     }

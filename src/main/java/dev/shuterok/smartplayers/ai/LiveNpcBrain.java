@@ -95,7 +95,7 @@ public final class LiveNpcBrain {
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = profile.homeFurnished && !profile.virtualHomePending
                 && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
-        boolean inventoryHasRoom = profile.totalItems() < NpcProfile.MAX_INVENTORY_ITEMS;
+        boolean inventoryHasRoom = profile.hasFreeInventorySlot();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
                 new NpcTaskPlanner.Candidate("construction",
