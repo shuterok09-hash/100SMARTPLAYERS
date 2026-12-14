@@ -40,6 +40,78 @@ class ClanDiplomacyTest {
         assertEquals(-80, data.clanRelation(frost.id, cinder.id));
     }
 
+
+    @Test
+    void declaredClanWarOverridesRandomStartingGroupFriendship() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile first = new NpcProfile("npc-war-a", "WarA", 3, 0, 64, 0);
+        NpcProfile second = new NpcProfile("npc-war-b", "WarB", 3, 10, 64, 10);
+        data.profiles.put(first.uuid, first);
+        data.profiles.put(second.uuid, second);
+
+        NpcClan firstClan = data.createNpcClan("War Alpha", first.uuid, 0, 64, 0, 0L);
+        NpcClan secondClan = data.createNpcClan("War Beta", second.uuid, 10, 64, 10, 0L);
+        data.setClanRelation(firstClan.id, secondClan.id, -80);
+
+        assertFalse(data.areFriendly(first, second));
+        assertTrue(data.areHostile(first, second));
+    }
+
+    @Test
+    void groupFriendsRemainFriendlyWhenThereIsNoClanWar() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile first = new NpcProfile("npc-friend-a", "FriendA", 3, 0, 64, 0);
+        NpcProfile second = new NpcProfile("npc-friend-b", "FriendB", 3, 10, 64, 10);
+
+        assertTrue(data.areFriendly(first, second));
+        assertFalse(data.areHostile(first, second));
+    }
+
+
+    @Test
+    void playerInvitesAreAcceptedAndLeadershipCanBeTransferred() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        java.util.UUID leader = java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
+        java.util.UUID invitee = java.util.UUID.fromString("00000000-0000-0000-0000-000000000002");
+        NpcClan clan = data.createPlayerClan("Northern Alliance", leader, 0, 64, 0, 0L);
+
+        assertTrue(data.createPlayerInvite(leader, invitee));
+        assertNull(data.playerClan(invitee));
+        assertEquals(clan.id, data.acceptPlayerInvite(invitee).id);
+        assertEquals(clan.id, data.playerClan(invitee).id);
+        assertTrue(data.transferClanLeadership(leader, invitee));
+        assertTrue(clan.isPlayerLeader(invitee.toString()));
+        assertFalse(clan.isPlayerLeader(leader.toString()));
+        data.removePlayerFromClan(leader);
+        assertEquals(clan.id, data.playerClan(invitee).id);
+    }
+
+    @Test
+    void playerCannotJoinNpcFoundedClanThroughPlayerInvite() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        java.util.UUID player = java.util.UUID.fromString("00000000-0000-0000-0000-000000000003");
+        NpcProfile npc = new NpcProfile("npc-invite", "Founder", -1, 0, 64, 0);
+        data.profiles.put(npc.uuid, npc);
+        NpcClan npcClan = data.createNpcClan("Old Guard", npc.uuid, 0, 64, 0, 0L);
+        assertNull(data.acceptPlayerInvite(player));
+        assertTrue(npcClan.npcFounded);
+    }
+
+
+    @Test
+    void joiningNpcRequiresTrustEvenWhenItHasNoClan() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        java.util.UUID playerId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000004");
+        NpcProfile npc = new NpcProfile("npc-trust", "Trust", -1, 0, 64, 0);
+        data.profiles.put(npc.uuid, npc);
+        NpcClan clan = data.createPlayerClan("Player Guild", playerId, 0, 64, 0, 0L);
+
+        assertFalse(data.inviteNpcToPlayerClan(playerId, npc.uuid));
+        data.adjustRelationship(npc.uuid, playerId.toString(), 30);
+        assertTrue(data.inviteNpcToPlayerClan(playerId, npc.uuid));
+        assertEquals(clan.id, npc.clanId);
+    }
+
     @Test
     void relationshipsAreSymmetricAndClamped() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();

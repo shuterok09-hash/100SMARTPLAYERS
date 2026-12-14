@@ -63,6 +63,16 @@ public final class SmartPlayersCommands {
                         .then(Commands.literal("invite")
                                 .then(Commands.argument("npc", StringArgumentType.word())
                                         .executes(context -> inviteNpc(context.getSource(), StringArgumentType.getString(context, "npc")))))
+                        .then(Commands.literal("inviteplayer")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(context -> invitePlayer(context.getSource(), StringArgumentType.getString(context, "player")))))
+                        .then(Commands.literal("accept")
+                                .executes(context -> acceptClanInvite(context.getSource())))
+                        .then(Commands.literal("decline")
+                                .executes(context -> declineClanInvite(context.getSource())))
+                        .then(Commands.literal("promote")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(context -> promotePlayer(context.getSource(), StringArgumentType.getString(context, "player")))))
                         .then(Commands.literal("kick")
                                 .then(Commands.argument("npc", StringArgumentType.word())
                                         .executes(context -> kickNpc(context.getSource(), StringArgumentType.getString(context, "npc")))))
@@ -72,10 +82,10 @@ public final class SmartPlayersCommands {
                                 .then(Commands.argument("clan", StringArgumentType.string())
                                         .executes(context -> setDiplomacy(context.getSource(), StringArgumentType.getString(context, "clan"), 75, "alliance"))))
                         .then(Commands.literal("war")
-                                .then(Commands.argument("clan", StringArgumentType.word())
+                                .then(Commands.argument("clan", StringArgumentType.string())
                                         .executes(context -> setDiplomacy(context.getSource(), StringArgumentType.getString(context, "clan"), -80, "war"))))
                         .then(Commands.literal("peace")
-                                .then(Commands.argument("clan", StringArgumentType.word())
+                                .then(Commands.argument("clan", StringArgumentType.string())
                                         .executes(context -> setDiplomacy(context.getSource(), StringArgumentType.getString(context, "clan"), 0, "peace"))))
                         .then(Commands.literal("treasury")
                                 .executes(context -> showTreasury(context.getSource()))
@@ -319,6 +329,90 @@ public final class SmartPlayersCommands {
         return 1;
     }
 
+
+    private static ServerPlayer findOnlinePlayer(CommandSourceStack source, String playerName) {
+        return source.getServer().getPlayerList().getPlayers().stream()
+                .filter(candidate -> candidate.getName().getString().equalsIgnoreCase(playerName))
+                .findFirst().orElse(null);
+    }
+
+    private static int invitePlayer(CommandSourceStack source, String playerName)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer inviter = source.getPlayerOrException();
+        ServerPlayer invitee = findOnlinePlayer(source, playerName);
+        if (invitee == null) {
+            source.sendFailure(Component.literal("Игрок должен быть онлайн, чтобы получить приглашение."));
+            return 0;
+        }
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(inviter.level().getServer());
+        NpcClan clan = data.playerClan(inviter.getUUID());
+        if (clan == null || !clan.isPlayerLeader(inviter.getUUID().toString())) {
+            source.sendFailure(Component.literal("Только глава собственного клана может приглашать игроков."));
+            return 0;
+        }
+        if (data.playerClan(invitee.getUUID()) != null) {
+            source.sendFailure(Component.literal("Этот игрок уже состоит в клане."));
+            return 0;
+        }
+        if (!data.createPlayerInvite(inviter.getUUID(), invitee.getUUID())) {
+            source.sendFailure(Component.literal("Не удалось создать приглашение."));
+            return 0;
+        }
+        invitee.sendSystemMessage(Component.literal("Приглашение в клан " + clan.name
+                + ". Введи /sp clan accept, чтобы вступить."));
+        source.sendSuccess(() -> Component.literal("Приглашение отправлено игроку "
+                + invitee.getName().getString() + "."), false);
+        return 1;
+    }
+
+    private static int acceptClanInvite(CommandSourceStack source)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        if (data.playerClan(player.getUUID()) != null) {
+            source.sendFailure(Component.literal("Ты уже состоишь в клане."));
+            return 0;
+        }
+        NpcClan clan = data.acceptPlayerInvite(player.getUUID());
+        if (clan == null) {
+            source.sendFailure(Component.literal("Действующего приглашения в клан нет."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Ты вступил в клан " + clan.name + "."), false);
+        return 1;
+    }
+
+    private static int declineClanInvite(CommandSourceStack source)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        data.declinePlayerInvite(player.getUUID());
+        source.sendSuccess(() -> Component.literal("Приглашение в клан отклонено."), false);
+        return 1;
+    }
+
+    private static int promotePlayer(CommandSourceStack source, String playerName)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer leader = source.getPlayerOrException();
+        ServerPlayer nextLeader = findOnlinePlayer(source, playerName);
+        if (nextLeader == null) {
+            source.sendFailure(Component.literal("Новый глава должен быть онлайн."));
+            return 0;
+        }
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(leader.level().getServer());
+        NpcClan clan = data.playerClan(leader.getUUID());
+        if (clan == null || !clan.isPlayerLeader(leader.getUUID().toString())
+                || !clan.id.equals(data.playerClans.get(nextLeader.getUUID().toString()))) {
+            source.sendFailure(Component.literal("Новый глава должен быть участником твоего клана."));
+            return 0;
+        }
+        if (!data.transferClanLeadership(leader.getUUID(), nextLeader.getUUID())) return 0;
+        source.sendSuccess(() -> Component.literal(nextLeader.getName().getString()
+                + " теперь глава клана " + clan.name + "."), false);
+        nextLeader.sendSystemMessage(Component.literal("Ты назначен главой клана " + clan.name + "."));
+        return 1;
+    }
+
     private static int kickNpc(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
@@ -347,7 +441,7 @@ public final class SmartPlayersCommands {
             return 0;
         }
         if (clan.isPlayerLeader(player.getUUID().toString()) && clan.memberCount() > 1) {
-            source.sendFailure(Component.literal("Сначала передай лидерство другому участнику или распусти клан."));
+            source.sendFailure(Component.literal("Сначала используй /sp clan promote <player>, исключи всех NPC или распусти клан."));
             return 0;
         }
         data.removePlayerFromClan(player.getUUID());

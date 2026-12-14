@@ -170,7 +170,7 @@ public final class NpcMarketplace {
     private static void paySeller(SmartPlayersSavedData data, AuctionListing listing, long amount) {
         NpcProfile npcSeller = data.profile(listing.sellerUuid);
         if (npcSeller != null) {
-            npcSeller.coins = Math.max(0L, npcSeller.coins + amount);
+            npcSeller.coins = SmartPlayersSavedData.saturatingAdd(npcSeller.coins, amount, Long.MAX_VALUE / 2L);
             return;
         }
         try {

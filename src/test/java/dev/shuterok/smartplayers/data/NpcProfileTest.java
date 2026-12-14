@@ -26,6 +26,16 @@ class NpcProfileTest {
         assertEquals(64 * 36, profile.countItem("minecraft:birch_log"));
     }
 
+
+    @Test
+    void repeatedLargeAddsCannotOverflowInventoryCounts() {
+        NpcProfile profile = new NpcProfile("npc-overflow", "Stack", -1, 0, 64, 0);
+        profile.addItem("minecraft:oak_log", Integer.MAX_VALUE);
+        profile.addItem("minecraft:oak_log", Integer.MAX_VALUE);
+
+        assertEquals(64 * 36, profile.countItem("minecraft:oak_log"));
+    }
+
     @Test
     void recognizesSurvivalFoodAndWood() {
         NpcProfile profile = new NpcProfile("npc-3", "Berry", -1, 0, 64, 0);
@@ -37,6 +47,16 @@ class NpcProfileTest {
         assertEquals(2, profile.totalLogs());
         assertTrue(NpcProfile.isFood("minecraft:cooked_beef"));
         assertFalse(NpcProfile.isFood("minecraft:stone"));
+    }
+
+
+    @Test
+    void currencyAdditionSaturatesInsteadOfOverflowing() {
+        long maximum = Long.MAX_VALUE / 2L;
+        assertEquals(maximum,
+                SmartPlayersSavedData.saturatingAdd(maximum - 1L, Long.MAX_VALUE, maximum));
+        assertEquals(10L, SmartPlayersSavedData.saturatingAdd(7L, 3L, maximum));
+        assertEquals(7L, SmartPlayersSavedData.saturatingAdd(7L, -5L, maximum));
     }
 
     @Test

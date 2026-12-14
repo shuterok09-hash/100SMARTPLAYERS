@@ -57,13 +57,14 @@ public final class NpcProfile {
     }
 
     public int totalItems() {
-        return inventory.values().stream().mapToInt(Integer::intValue).sum();
+        long total = inventory.values().stream().mapToLong(value -> Math.max(0, value)).sum();
+        return (int) Math.min(Integer.MAX_VALUE, total);
     }
 
     public void addItem(String id, int count) {
         if (id == null || id.isBlank() || count <= 0) return;
-        int current = countItem(id);
-        inventory.put(id, Math.min(64 * 36, current + count));
+        long current = Math.max(0, countItem(id));
+        inventory.put(id, (int) Math.min(64L * 36L, current + (long) count));
     }
 
     public boolean takeItem(String id, int count) {

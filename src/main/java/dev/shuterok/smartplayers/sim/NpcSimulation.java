@@ -246,6 +246,7 @@ public final class NpcSimulation {
                     }
                 }
             } else {
+                if (!chunkLoaded) simulateVirtualWork(profile, random);
                 int nextX = clamp(profile.x + random.nextInt(7) - 3);
                 int nextZ = clamp(profile.z + random.nextInt(7) - 3);
                 profile.x = nextX;
@@ -254,12 +255,83 @@ public final class NpcSimulation {
                 if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
                     profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
                 }
-                profile.lastAction = "exploring";
+                if (!"stay".equals(profile.commandMode)) profile.lastAction = "exploring";
             }
         }
 
         profile.decisions++;
         profile.lastSimTick = now;
+    }
+
+
+    /**
+     * Simulates work in distant, unloaded regions without forcing chunk generation.
+     * The same inventory is used by live AI and the auction house when the NPC returns.
+     */
+    private static void simulateVirtualWork(NpcProfile profile, RandomSource random) {
+        if (random.nextInt(100) >= 42) return;
+
+        switch (profile.profession) {
+            case "lumberjack", "builder" -> {
+                int amount = 1 + (random.nextInt(100) < 18 ? 1 : 0);
+                profile.addItem("minecraft:oak_log", amount);
+                profile.coins += amount;
+                profile.lastAction = "gathered oak logs while travelling";
+            }
+            case "miner" -> {
+                if (profile.equippedTool == null || profile.equippedTool.isBlank()) {
+                    profile.addItem("minecraft:oak_log", 1);
+                    profile.coins += 1L;
+                    profile.lastAction = "collected wood for a mining tool";
+                } else {
+                    int roll = random.nextInt(100);
+                    String ore = roll < 45 ? "minecraft:coal"
+                            : roll < 78 ? "minecraft:raw_iron"
+                            : roll < 91 ? "minecraft:raw_copper"
+                            : roll < 98 ? "minecraft:raw_gold"
+                            : "minecraft:diamond";
+                    profile.addItem(ore, 1);
+                    profile.coins += oreReward(ore);
+                    profile.lastAction = "mined " + ore + " while off-screen";
+                }
+            }
+            case "farmer" -> {
+                String food = switch (random.nextInt(4)) {
+                    case 0 -> "minecraft:carrot";
+                    case 1 -> "minecraft:potato";
+                    case 2 -> "minecraft:beetroot";
+                    default -> "minecraft:sweet_berries";
+                };
+                profile.addItem(food, 1 + (random.nextInt(100) < 25 ? 1 : 0));
+                profile.lastAction = "harvested " + food + " while off-screen";
+            }
+            case "hunter" -> {
+                String meat = switch (random.nextInt(4)) {
+                    case 0 -> "minecraft:beef";
+                    case 1 -> "minecraft:porkchop";
+                    case 2 -> "minecraft:mutton";
+                    default -> "minecraft:chicken";
+                };
+                profile.addItem(meat, 1);
+                profile.coins += 2L;
+                profile.lastAction = "hunted " + meat + " while off-screen";
+            }
+            case "trader" -> {
+                String good = switch (random.nextInt(4)) {
+                    case 0 -> "minecraft:bread";
+                    case 1 -> "minecraft:paper";
+                    case 2 -> "minecraft:string";
+                    default -> "minecraft:oak_planks";
+                };
+                profile.addItem(good, 1 + (random.nextInt(100) < 20 ? 1 : 0));
+                profile.coins += 1L;
+                profile.lastAction = "traded for " + good + " while off-screen";
+            }
+            default -> {
+                profile.addItem("minecraft:oak_log", 1);
+                profile.lastAction = "foraged while off-screen";
+            }
+        }
     }
 
     private static void craftBasicTools(NpcProfile profile) {
@@ -361,6 +433,10 @@ public final class NpcSimulation {
 
         if ("follow".equals(mode)) {
             try {
+                if (profile.commandPlayerId == null || profile.commandPlayerId.isBlank()) {
+                    profile.commandMode = "autonomous";
+                    return false;
+                }
                 UUID playerId = UUID.fromString(profile.commandPlayerId);
                 var player = level.getServer().getPlayerList().getPlayer(playerId);
                 if (player != null && player.level() == level) {
@@ -368,7 +444,7 @@ public final class NpcSimulation {
                     profile.commandY = player.blockPosition().getY();
                     profile.commandZ = player.blockPosition().getZ();
                 }
-            } catch (IllegalArgumentException exception) {
+            } catch (IllegalArgumentException | NullPointerException exception) {
                 profile.commandMode = "autonomous";
                 return false;
             }
