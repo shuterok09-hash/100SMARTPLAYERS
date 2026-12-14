@@ -6,6 +6,7 @@ import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcConstructionManager;
+import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
@@ -14,6 +15,7 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import com.mojang.brigadier.tree.RootCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -91,6 +93,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SLOPE_EXCAVATION =
             TEST_FUNCTIONS.register("npc_slope_excavation", () -> ModGameTests::verifySlopeExcavation);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> WORLD_BOUNDARY =
+            TEST_FUNCTIONS.register("world_boundary_bedrock_walls", () -> ModGameTests::verifyWorldBoundaryWalls);
+
     private ModGameTests() {
     }
 
@@ -123,6 +128,7 @@ public final class ModGameTests {
         registerTest(event, "npc_site_clearing_protection", SITE_CLEARING, data);
         registerTest(event, "npc_farmstead_cycle", FARM_CYCLE, data);
         registerTest(event, "npc_slope_excavation", SLOPE_EXCAVATION, data);
+        registerTest(event, "world_boundary_bedrock_walls", WORLD_BOUNDARY, data);
     }
 
     private static void registerTest(
@@ -135,6 +141,69 @@ public final class ModGameTests {
         ResourceKey<Consumer<GameTestHelper>> functionKey = ResourceKey.create(
                 net.minecraft.core.registries.Registries.TEST_FUNCTION, function.getId());
         event.registerTest(id, new FunctionGameTestInstance(functionKey, data));
+    }
+
+    private static void verifyWorldBoundaryWalls(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        WorldBorder border = level.getWorldBorder();
+        require(Math.abs(border.getCenterX()) < 0.01D && Math.abs(border.getCenterZ()) < 0.01D,
+                "world border is not centered at spawn 0,0");
+        require(Math.abs(border.getSize() - 2000.0D) < 0.01D,
+                "players must have 1000 blocks to the border in each X/Z direction");
+
+        int minY = level.getMinY();
+        int maxY = level.getMaxY();
+        int middleY = minY + (maxY - minY) / 2;
+        ChunkPos west = new ChunkPos(WorldBoundaryWalls.MIN_WALL_CHUNK, 0);
+        ChunkPos east = new ChunkPos(WorldBoundaryWalls.MAX_WALL_CHUNK, 0);
+        ChunkPos north = new ChunkPos(0, WorldBoundaryWalls.MIN_WALL_CHUNK);
+        ChunkPos south = new ChunkPos(0, WorldBoundaryWalls.MAX_WALL_CHUNK);
+
+        // These are the four actual perimeter chunks. Loading them in this GameTest is
+        // deliberate; production never force-loads them and only builds on natural load.
+        level.getChunkAt(new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, middleY, 0));
+        level.getChunkAt(new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, 0));
+        level.getChunkAt(new BlockPos(0, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK));
+        level.getChunkAt(new BlockPos(0, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK));
+        WorldBoundaryWalls.scheduleBoundaryChunk(level, west);
+        WorldBoundaryWalls.scheduleBoundaryChunk(level, east);
+        WorldBoundaryWalls.scheduleBoundaryChunk(level, north);
+        WorldBoundaryWalls.scheduleBoundaryChunk(level, south);
+
+        for (int tick = 0; tick < 64 && WorldBoundaryWalls.hasPendingJobs(); tick++) {
+            WorldBoundaryWalls.tick();
+        }
+        require(!WorldBoundaryWalls.hasPendingJobs(),
+                "bedrock perimeter jobs did not finish in the loaded boundary chunks");
+
+        int[] heights = {minY + 1, middleY, maxY - 1};
+        for (int y : heights) {
+            require(level.getBlockState(new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, y, 0))
+                            .is(Blocks.BEDROCK),
+                    "west wall is missing bedrock at y=" + y);
+            require(level.getBlockState(new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, y, 0))
+                            .is(Blocks.BEDROCK),
+                    "east wall is missing bedrock at y=" + y);
+            require(level.getBlockState(new BlockPos(0, y, WorldBoundaryWalls.MIN_WALL_BLOCK))
+                            .is(Blocks.BEDROCK),
+                    "north wall is missing bedrock at y=" + y);
+            require(level.getBlockState(new BlockPos(0, y, WorldBoundaryWalls.MAX_WALL_BLOCK))
+                            .is(Blocks.BEDROCK),
+                    "south wall is missing bedrock at y=" + y);
+        }
+
+        require(!level.getBlockState(new BlockPos(WorldBoundaryWalls.MIN_TRAVEL_BLOCK,
+                        middleY, 0)).is(Blocks.BEDROCK),
+                "west wall intrudes into the playable interior");
+        require(!level.getBlockState(new BlockPos(WorldBoundaryWalls.MAX_TRAVEL_BLOCK,
+                        middleY, 0)).is(Blocks.BEDROCK),
+                "east wall intrudes into the playable interior");
+        require(Math.abs(border.getMinX() + 1000.0D) < 0.01D
+                        && Math.abs(border.getMaxX() - 1000.0D) < 0.01D
+                        && Math.abs(border.getMinZ() + 1000.0D) < 0.01D
+                        && Math.abs(border.getMaxZ() - 1000.0D) < 0.01D,
+                "world border extents do not match +/-1000 on both axes");
+        helper.succeed();
     }
 
     private static void verifyPopulation(GameTestHelper helper) {
@@ -153,15 +222,19 @@ public final class ModGameTests {
             require(names.add(profile.name), "duplicate NPC name: " + profile.name);
             require(NpcProfile.isProfession(profile.profession),
                     "invalid NPC profession for " + profile.name + ": " + profile.profession);
-            require(profile.x >= -500 && profile.x <= 499, "NPC X coordinate outside world area");
-            require(profile.z >= -500 && profile.z <= 499, "NPC Z coordinate outside world area");
+            require(profile.x >= NpcSimulation.MIN_TRAVEL_COORD
+                            && profile.x <= NpcSimulation.MAX_TRAVEL_COORD,
+                    "NPC X coordinate outside world area: " + profile.x);
+            require(profile.z >= NpcSimulation.MIN_TRAVEL_COORD
+                            && profile.z <= NpcSimulation.MAX_TRAVEL_COORD,
+                    "NPC Z coordinate outside world area: " + profile.z);
             require(profile.groupId >= -1, "invalid starter-group ID");
             UUID.fromString(profile.uuid);
         }
 
         WorldBorder border = server.overworld().getWorldBorder();
-        require(Math.abs(border.getSize() - 1000.0D) < 0.01D,
-                "world border size is not 1000 blocks: " + border.getSize());
+        require(Math.abs(border.getSize() - WorldBoundaryWalls.WORLD_SIZE) < 0.01D,
+                "world border size is not 2000 blocks: " + border.getSize());
         require(Math.abs(border.getCenterX()) < 0.01D && Math.abs(border.getCenterZ()) < 0.01D,
                 "world border is not centered at 0,0");
 
