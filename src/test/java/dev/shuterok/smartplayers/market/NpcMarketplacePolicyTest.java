@@ -158,4 +158,35 @@ class NpcMarketplacePolicyTest {
 
         assertEquals(3, NpcMarketplace.reserveFor(miner, "minecraft:cobblestone", 20));
     }
+    @Test
+    void marketKeepsTheMaterialsForTheNextProfessionBuilding() {
+        NpcProfile farmer = new NpcProfile("farmer-market", "Farmer", -1, 0, 64, 0);
+        farmer.profession = "farmer";
+        farmer.homeBuilt = true;
+        farmer.homeTier = NpcHouseBuilder.MAX_TIER;
+        farmer.addItem("minecraft:oak_log", 32);
+        farmer.addItem("minecraft:cobblestone", 32);
+
+        assertEquals(12, reserveFor(farmer, "minecraft:oak_log", 32));
+        assertEquals(16, reserveFor(farmer, "minecraft:cobblestone", 32));
+        assertEquals(20, listingCountFor(farmer, "minecraft:oak_log", 32));
+        assertEquals(16, listingCountFor(farmer, "minecraft:cobblestone", 32));
+    }
+
+    @Test
+    void warehouseMaterialsAreReservedAfterTheProfessionWorkplaceIsBuilt() {
+        NpcProfile miner = new NpcProfile("miner-warehouse", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.homeBuilt = true;
+        miner.homeTier = NpcHouseBuilder.MAX_TIER;
+        miner.structureSites.put("smithy", "built|20|64|20");
+        miner.addItem("minecraft:spruce_log", 24);
+        miner.addItem("minecraft:cobblestone", 40);
+
+        assertEquals("warehouse", NpcSettlementBuilder.nextDesiredFacilityId(miner));
+        assertEquals(20, reserveFor(miner, "minecraft:spruce_log", 24));
+        assertEquals(32, reserveFor(miner, "minecraft:cobblestone", 40));
+        assertEquals(0, listingCountFor(miner, "minecraft:spruce_log", 24));
+    }
+
 }
