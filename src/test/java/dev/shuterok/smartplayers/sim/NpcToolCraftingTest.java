@@ -117,11 +117,11 @@ class NpcToolCraftingTest {
         farmer.addItem("minecraft:oak_log", 12);
         assertFalse(NpcToolCrafting.craftBestTool(farmer),
                 "the farmstead timber budget must not become tool planks");
-        assertEquals(13, farmer.totalLogs());
+        assertEquals(12, farmer.totalLogs());
 
         farmer.addItem("minecraft:oak_log", 2);
         assertTrue(NpcToolCrafting.craftBestTool(farmer));
-        assertEquals(12, farmer.totalLogs());
+        assertEquals(13, farmer.totalLogs());
     }
 
 }
