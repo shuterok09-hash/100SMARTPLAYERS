@@ -49,7 +49,7 @@ public final class LiveNpcBrain {
 
         if (target == null) return;
 
-        double distance = npc.distanceToSqr(target.getCenter());
+        double distance = npc.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
         if (distance > 4.0D) {
             npc.getNavigation().moveTo(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, 1.0D);
             return;
