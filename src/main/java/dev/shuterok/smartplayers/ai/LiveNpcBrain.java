@@ -6,6 +6,7 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
 import dev.shuterok.smartplayers.sim.NpcLootTable;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
+import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
