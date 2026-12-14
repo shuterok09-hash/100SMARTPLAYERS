@@ -17,8 +17,11 @@ class NpcDeathLootTest {
 
         assertFalse(npc.alive);
         assertTrue(npc.pendingDeathDrops);
-        assertEquals(3, npc.countItem("minecraft:diamond"));
-        assertEquals("minecraft:iron_pickaxe", npc.equippedTool);
+        assertEquals(3, npc.pendingDeathInventory.get("minecraft:diamond"));
+        assertEquals("minecraft:iron_pickaxe", npc.pendingDeathTool);
+        assertTrue(npc.inventory.isEmpty(), "dead-life items must be detached from the next-life inventory");
+        assertTrue(npc.equippedTool.isBlank(), "dead-life tools must be detached before respawn");
+        assertEquals(1_200L, npc.respawnAtTick);
     }
 
     @Test
