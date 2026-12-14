@@ -30,7 +30,8 @@ class NpcDeathLootTest {
         NpcProfile npc = new NpcProfile("npc-rich-armor", "Armor", -1, 0, 64, 0);
         npc.helmet = "minecraft:diamond_helmet";
         npc.helmetDamage = 44;
-        npc.helmetData = "{\\"item\\":\\"minecraft:diamond_helmet\\",\\"components\\":{\\"minecraft:damage\\":44}}";
+        String expectedData = "{\\"item\\":\\"minecraft:diamond_helmet\\",\\"components\\":{\\"minecraft:damage\\":44}}";
+        npc.helmetData = expectedData;
         data.profiles.put(npc.uuid, npc);
 
         data.markNpcDead(npc.uuid, "combat");
@@ -38,8 +39,7 @@ class NpcDeathLootTest {
         assertTrue(npc.pendingDeathDrops);
         assertEquals("minecraft:diamond_helmet", npc.pendingDeathHelmet);
         assertEquals(44, npc.pendingDeathHelmetDamage);
-        assertEquals(npc.helmetData.isBlank() ? "" : "{\\"item\\":\\"minecraft:diamond_helmet\\",\\"components\\":{\\"minecraft:damage\\":44}}",
-                npc.pendingDeathHelmetData);
+        assertEquals(expectedData, npc.pendingDeathHelmetData);
         assertTrue(npc.helmetData.isBlank());
         assertTrue(npc.helmet.isBlank());
     }
