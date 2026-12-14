@@ -5,6 +5,7 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
 import dev.shuterok.smartplayers.sim.NpcLootTable;
+import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;

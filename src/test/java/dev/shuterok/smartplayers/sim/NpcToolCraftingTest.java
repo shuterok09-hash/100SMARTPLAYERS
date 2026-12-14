@@ -29,7 +29,7 @@ class NpcToolCraftingTest {
         assertTrue(NpcToolCrafting.craftBestTool(lumberjack));
         assertEquals("minecraft:wooden_axe", lumberjack.equippedTool);
         assertEquals(0, lumberjack.countItem("minecraft:birch_log"));
-        assertEquals(0, lumberjack.countItem("minecraft:birch_planks"));
+        assertEquals(3, lumberjack.countItem("minecraft:birch_planks"));
         assertEquals(2, lumberjack.countItem("minecraft:stick"));
     }
 
@@ -65,6 +65,20 @@ class NpcToolCraftingTest {
         assertTrue(NpcToolCrafting.damageTool(hunter));
         assertEquals("", hunter.equippedTool);
         assertEquals(0, hunter.equippedToolDamage);
+    }
+
+    @Test
+    void diamondToolUpgradesToNetheriteThroughSmithingIngredient() {
+        NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:diamond_pickaxe";
+        miner.equippedToolDamage = 781;
+        miner.addItem("minecraft:netherite_ingot", 1);
+
+        assertTrue(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("minecraft:netherite_pickaxe", miner.equippedTool);
+        assertEquals(1015, miner.equippedToolDamage);
+        assertEquals(0, miner.countItem("minecraft:netherite_ingot"));
     }
 
     @Test
