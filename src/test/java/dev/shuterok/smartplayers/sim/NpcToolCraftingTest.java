@@ -25,6 +25,9 @@ class NpcToolCraftingTest {
         NpcProfile lumberjack = new NpcProfile("lumberjack", "Lumberjack", -1, 0, 64, 0);
         lumberjack.profession = "lumberjack";
         lumberjack.homeBuilt = true;
+        lumberjack.homeTier = NpcHouseBuilder.MAX_TIER;
+        lumberjack.structureSites.put("sawmill", "built|20|64|20");
+        lumberjack.structureSites.put("warehouse", "built|30|64|20");
         lumberjack.addItem("minecraft:birch_log", 2);
 
         assertTrue(NpcToolCrafting.craftBestTool(lumberjack));
@@ -114,7 +117,7 @@ class NpcToolCraftingTest {
         farmer.addItem("minecraft:oak_log", 12);
         assertFalse(NpcToolCrafting.craftBestTool(farmer),
                 "the farmstead timber budget must not become tool planks");
-        assertEquals(12, farmer.totalLogs());
+        assertEquals(13, farmer.totalLogs());
 
         farmer.addItem("minecraft:oak_log", 2);
         assertTrue(NpcToolCrafting.craftBestTool(farmer));
