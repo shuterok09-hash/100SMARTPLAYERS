@@ -456,6 +456,16 @@ public final class NpcSimulation {
 
         if (random.nextInt(100) >= 42) return;
 
+        if (NpcSettlementBuilder.needsConstructionStone(profile)
+                && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
+                && random.nextInt(100) < 65) {
+            int stone = 1 + random.nextInt(2);
+            profile.addItem("minecraft:cobblestone", stone);
+            profile.lastAction = "quarried " + stone + " cobblestone for construction";
+            NpcToolCrafting.damageTool(profile);
+            return;
+        }
+
         if ("miner".equals(profile.profession)) {
             if (profile.equippedTool == null || !profile.equippedTool.endsWith("_pickaxe")) {
                 String log = NpcBiomeResources.logForBiome(biome);
@@ -475,13 +485,6 @@ public final class NpcSimulation {
                     }
                 }
             } else {
-                if (NpcSettlementBuilder.needsConstructionStone(profile) && random.nextInt(100) < 65) {
-                    int stone = 1 + random.nextInt(2);
-                    profile.addItem("minecraft:cobblestone", stone);
-                    profile.lastAction = "quarried " + stone + " cobblestone for construction";
-                    NpcToolCrafting.damageTool(profile);
-                    return;
-                }
                 String ore = NpcBiomeResources.oreForBiome(biome, profile.y, random);
                 profile.addItem(ore, 1);
                 profile.coins = SmartPlayersSavedData.saturatingAdd(
