@@ -77,8 +77,7 @@ public final class LiveNpcBrain {
                 double foodDistance = npc.distanceToSqr(
                         foodSource.getX() + 0.5D, foodSource.getY() + 0.5D, foodSource.getZ() + 0.5D);
                 if (foodDistance > 4.0D) {
-                    npc.getNavigation().moveTo(foodSource.getX() + 0.5D,
-                            foodSource.getY(), foodSource.getZ() + 0.5D, 1.0D);
+                    moveToPositionIfNeeded(npc, foodSource, 1.0D);
                 } else {
                     npc.getNavigation().stop();
                     gatherFoodSource(level, foodSource, profile, data);
@@ -109,7 +108,10 @@ public final class LiveNpcBrain {
             return;
         }
 
-        BlockPos approach = findReachableApproach(level, npc, target);
+        Path activePath = npc.getNavigation().getPath();
+        BlockPos approach = activePath != null && !npc.getNavigation().isDone()
+                && isAdjacentApproach(activePath.getTarget(), target)
+                ? activePath.getTarget() : findReachableApproach(level, npc, target);
         if (approach == null) {
             npc.rejectTargetLog(target, level.getGameTime() + 200L);
             npc.getNavigation().stop();
@@ -123,11 +125,19 @@ public final class LiveNpcBrain {
                 approach.getX() + 0.5D, approach.getY(), approach.getZ() + 0.5D);
         double distance = npc.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
         if (approachDistance > 2.25D || distance > 4.0D) {
-            npc.getNavigation().moveTo(approach.getX() + 0.5D,
-                    approach.getY(), approach.getZ() + 0.5D, 1.0D);
+            moveToPositionIfNeeded(npc, approach, 1.0D);
+            if (npc.isNavigationStuck(approach, level.getGameTime())) {
+                npc.rejectTargetLog(target, level.getGameTime() + 200L);
+                npc.getNavigation().stop();
+                npc.setTargetLog(null);
+                npc.setNextResourceSearch(level.getGameTime() + 10L);
+                profile.lastAction = "changed task after a blocked route";
+                data.changed();
+            }
             return;
         }
 
+        npc.resetNavigationProgress();
         npc.getNavigation().stop();
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
@@ -182,8 +192,8 @@ public final class LiveNpcBrain {
                     profile.commandY, profile.commandZ + 0.5D);
             double radius = "guard".equals(mode) ? profile.commandRadius : 4.0D;
             if (distance > radius * radius) {
-                npc.getNavigation().moveTo(profile.commandX + 0.5D,
-                        profile.commandY, profile.commandZ + 0.5D, 1.1D);
+                moveToPositionIfNeeded(npc,
+                        new BlockPos(profile.commandX, profile.commandY, profile.commandZ), 1.1D);
             } else {
                 npc.getNavigation().stop();
             }
@@ -563,6 +573,28 @@ public final class LiveNpcBrain {
         return best;
     }
 
+    private static boolean isAdjacentApproach(BlockPos approach, BlockPos target) {
+        return approach != null && target != null && approach.getY() == target.getY()
+                && Math.abs(approach.getX() - target.getX())
+                + Math.abs(approach.getZ() - target.getZ()) == 1;
+    }
+
+    private static void moveToPositionIfNeeded(SmartPlayerEntity npc, BlockPos target, double speed) {
+        Path current = npc.getNavigation().getPath();
+        if (npc.getNavigation().isDone() || current == null || !target.equals(current.getTarget())) {
+            npc.getNavigation().moveTo(target.getX() + 0.5D, target.getY(),
+                    target.getZ() + 0.5D, speed);
+        }
+    }
+
+    private static void moveToEntityIfNeeded(SmartPlayerEntity npc, ItemEntity target, double speed) {
+        Path current = npc.getNavigation().getPath();
+        if (npc.getNavigation().isDone() || current == null
+                || !target.blockPosition().equals(current.getTarget())) {
+            npc.getNavigation().moveTo(target, speed);
+        }
+    }
+
     private static BlockPos findReachableApproach(ServerLevel level, SmartPlayerEntity npc, BlockPos target) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -630,6 +662,9 @@ public final class LiveNpcBrain {
                     npc.getBoundingBox().inflate(9.0D),
                     entity -> entity.isAlive() && !entity.getItem().isEmpty())) {
                 ItemStack stack = candidate.getItem();
+                // NpcProfile stores item IDs/counts only; skip stacks with custom components
+                // instead of silently destroying names, enchantments or durability.
+                if (!stack.isComponentsPatchEmpty() || stack.isDamageableItem()) continue;
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 int score = NpcItemPickupPolicy.score(itemId, profile.profession,
                         profile.hunger, profile.countItem(itemId));
@@ -648,11 +683,19 @@ public final class LiveNpcBrain {
 
         if (target == null) return false;
         if (target.distanceToSqr(npc) > 2.25D) {
-            npc.getNavigation().moveTo(target, 1.05D);
+            moveToEntityIfNeeded(npc, target, 1.05D);
+            if (npc.isNavigationStuck(target.blockPosition(), now)) {
+                npc.getNavigation().stop();
+                npc.resetNavigationProgress();
+                npc.setPickupTarget(null);
+                npc.setNextItemPickupSearch(now + 40L);
+                return false;
+            }
             profile.lastAction = "collecting dropped items";
             return true;
         }
 
+        npc.resetNavigationProgress();
         ItemStack dropped = target.getItem();
         String itemId = BuiltInRegistries.ITEM.getKey(dropped.getItem()).toString();
         int free = NpcItemPickupPolicy.remainingCapacity(profile.totalItems());
