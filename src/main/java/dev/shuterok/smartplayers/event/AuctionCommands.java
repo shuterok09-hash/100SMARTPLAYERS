@@ -2,7 +2,10 @@ package dev.shuterok.smartplayers.event;
 
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.LongArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.data.AuctionListing;
 import dev.shuterok.smartplayers.data.NpcProfile;
@@ -29,14 +32,28 @@ public final class AuctionCommands {
                 .then(Commands.literal("list")
                         .executes(context -> list(context.getSource())))
                 .then(Commands.literal("sell")
-                        .then(Commands.argument("price", LongArgumentType.longArg(1L))
-                                .executes(context -> sell(context.getSource(), LongArgumentType.getLong(context, "price")))))
+                        .then(Commands.argument("price", StringArgumentType.word())
+                                .executes(context -> sell(context.getSource(), parsePositiveLong(context, "price")))))
                 .then(Commands.literal("buy")
-                        .then(Commands.argument("id", LongArgumentType.longArg(1L))
-                                .executes(context -> buy(context.getSource(), LongArgumentType.getLong(context, "id")))))
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .executes(context -> buy(context.getSource(), parsePositiveLong(context, "id")))))
                 .then(Commands.literal("cancel")
-                        .then(Commands.argument("id", LongArgumentType.longArg(1L))
-                                .executes(context -> cancel(context.getSource(), LongArgumentType.getLong(context, "id"))))));
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .executes(context -> cancel(context.getSource(), parsePositiveLong(context, "id"))))));
+    }
+
+    private static long parsePositiveLong(CommandContext<CommandSourceStack> context, String name)
+            throws CommandSyntaxException {
+        String raw = StringArgumentType.getString(context, name);
+        try {
+            long value = Long.parseLong(raw);
+            if (value > 0L) return value;
+        } catch (NumberFormatException ignored) {
+            // Use one clear command error for non-numeric, overflowed, or non-positive input.
+        }
+        throw new SimpleCommandExceptionType(
+                Component.literal("Укажи положительное целое число в диапазоне long.")
+        ).create();
     }
 
     private static int showMoney(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
