@@ -70,6 +70,21 @@ public final class NpcBiomeResources {
         return "";
     }
 
+    /**
+     * Wool source for unloaded-region simulation. Only biomes where sheep naturally
+     * occur produce wool; the caller applies a gathering probability and shears wear.
+     */
+    public static String sheepWoolForBiome(String biomeId) {
+        String biome = path(biomeId);
+        if (biome.contains("plains") || biome.contains("meadow")
+                || biome.contains("savanna") || biome.contains("forest")
+                || biome.contains("taiga") || biome.equals("grove")
+                || biome.contains("windswept") || biome.contains("snowy")) {
+            return "minecraft:white_wool";
+        }
+        return "";
+    }
+
     public static String meatForBiome(String biomeId, RandomSource random) {
         String biome = path(biomeId);
         if (biome.contains("ocean") || biome.equals("river")) {
