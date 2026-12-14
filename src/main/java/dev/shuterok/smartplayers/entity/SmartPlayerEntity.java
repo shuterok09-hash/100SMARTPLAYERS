@@ -199,7 +199,9 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public boolean canPickUpLoot() {
-        return true;
+        // LiveNpcBrain owns all ground-item collection and applies the usefulness filter.
+        // Disable vanilla Mob pickup so it cannot bypass policy or desync the profile inventory.
+        return false;
     }
 
     @Override
