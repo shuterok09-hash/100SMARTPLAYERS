@@ -611,6 +611,13 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.pendingDeathLeggings == null) profile.pendingDeathLeggings = "";
             if (profile.pendingDeathBoots == null) profile.pendingDeathBoots = "";
             if (profile.achievements == null) profile.achievements = new LinkedHashSet<>();
+            if (profile.homeBuilt && profile.homeTier <= 0 && !profile.homeFurnished) {
+                // Legacy nine-log shelters have a 1x1 interior. Treat them as obsolete
+                // so the NPC can save toward a new spacious home instead of furnishing a
+                // floor plan that physically cannot hold the required furniture.
+                profile.homeFurnished = true;
+            }
+            if (profile.shearsDamage < 0 || profile.shearsDamage >= 238) profile.shearsDamage = 0;
             if (profile.deathClanId == null) profile.deathClanId = "";
             if (profile.respawnAtTick < 0L) profile.respawnAtTick = 0L;
             // Old dead profiles had no separate death-coordinate fields. Their last saved
