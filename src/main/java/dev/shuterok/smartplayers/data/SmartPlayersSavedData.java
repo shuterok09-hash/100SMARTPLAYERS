@@ -3,6 +3,12 @@ package dev.shuterok.smartplayers.data;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonDeserializationContext;
+import com.google.gson.JsonDeserializer;
+import java.lang.reflect.Type;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.JsonOps;
@@ -20,7 +26,31 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class SmartPlayersSavedData extends SavedData {
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final JsonDeserializer<Boolean> BOOLEAN_DESERIALIZER =
+            (json, type, context) -> decodeBoolean(json);
+    private static final Gson GSON = new GsonBuilder()
+            .disableHtmlEscaping()
+            .registerTypeAdapter(Boolean.class, BOOLEAN_DESERIALIZER)
+            .registerTypeAdapter(boolean.class, BOOLEAN_DESERIALIZER)
+            .create();
+
+    /**
+     * NBT stores booleans as byte tags. Dynamic conversion through JsonOps exposes those
+     * as numeric 0/1 primitives, while legacy JSON saves contain actual JSON booleans.
+     */
+    private static Boolean decodeBoolean(JsonElement json) {
+        if (json == null || json.isJsonNull()) return false;
+        if (json.isJsonPrimitive()) {
+            JsonPrimitive primitive = json.getAsJsonPrimitive();
+            if (primitive.isBoolean()) return primitive.getAsBoolean();
+            if (primitive.isNumber()) {
+                int value = primitive.getAsInt();
+                if (value == 0) return false;
+                if (value == 1) return true;
+            }
+        }
+        throw new JsonParseException("Expected boolean or NBT byte 0/1, got " + json);
+    }
 
     /**
      * Store the snapshot as structured NBT, not one giant UTF string. Minecraft's NBT
