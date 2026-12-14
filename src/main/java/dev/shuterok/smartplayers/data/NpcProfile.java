@@ -31,6 +31,8 @@ public final class NpcProfile {
     public int hunger = 100;
     public boolean alive = true;
     public boolean homeBuilt;
+    /** A shelter planned in the virtual simulation, awaiting safe placement in a loaded chunk. */
+    public boolean virtualHomePending;
     public int homeX;
     public int homeY;
     public int homeZ;

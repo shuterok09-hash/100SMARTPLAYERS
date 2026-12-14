@@ -167,6 +167,14 @@ public final class NpcSimulation {
     private static void materializeNearby(ServerLevel level, SmartPlayersSavedData data) {
         for (NpcProfile profile : data.profiles.values()) {
             if (!profile.alive) continue;
+
+            if (profile.virtualHomePending) {
+                BlockPos homeProbe = new BlockPos(profile.homeX, profile.homeY, profile.homeZ);
+                if (level.hasChunkAt(homeProbe) && materializeVirtualShelter(level, profile)) {
+                    data.changed();
+                }
+            }
+
             BlockPos probe = new BlockPos(profile.x, profile.y, profile.z);
             if (!level.hasChunkAt(probe)) continue;
 
@@ -225,9 +233,14 @@ public final class NpcSimulation {
         }
 
         craftBasicTools(profile);
-        if (!profile.homeBuilt && profile.totalLogs() >= 9 && chunkLoaded
-                && buildSmallShelter(level, profile)) {
-            profile.lastAction = "built a shelter";
+        boolean shelterAction = false;
+        if (!profile.homeBuilt && profile.totalLogs() >= 9) {
+            shelterAction = chunkLoaded
+                    ? buildSmallShelter(level, profile)
+                    : planSmallShelter(profile);
+        }
+        if (shelterAction) {
+            profile.lastAction = chunkLoaded ? "built a shelter" : "planned a shelter while off-screen";
         } else {
             BlockPos resource = chunkLoaded ? findProfessionResource(level, profile) : null;
             if (resource != null) {
@@ -647,10 +660,81 @@ public final class NpcSimulation {
         }
 
         profile.homeBuilt = true;
+        profile.virtualHomePending = false;
         profile.homeX = x;
         profile.homeY = baseY;
         profile.homeZ = z;
         return true;
+    }
+
+    static boolean planSmallShelter(NpcProfile profile) {
+        if (profile == null || profile.homeBuilt || !takeAnyLogs(profile, 9)) return false;
+        profile.homeBuilt = true;
+        profile.virtualHomePending = true;
+        profile.homeX = profile.x;
+        profile.homeY = profile.y - 1;
+        profile.homeZ = profile.z;
+        profile.lastAction = "planned a shelter while off-screen";
+        return true;
+    }
+
+    private static boolean materializeVirtualShelter(ServerLevel level, NpcProfile profile) {
+        // Search near the saved virtual site because the off-screen Y coordinate may have
+        // been approximate. Never overwrite terrain, player builds, fluids or existing blocks.
+        for (int radius = 0; radius <= 8; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+                    int x = profile.homeX + dx;
+                    int z = profile.homeZ + dz;
+                    if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+                    BlockPos probe = new BlockPos(x, profile.homeY, z);
+                    if (!level.hasChunkAt(probe)) continue;
+                    int baseY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
+                    BlockPos floor = new BlockPos(x, baseY, z);
+                    if (!isShelterSite(level, floor)) continue;
+                    placeShelter(level, floor);
+                    profile.homeX = x;
+                    profile.homeY = baseY;
+                    profile.homeZ = z;
+                    profile.virtualHomePending = false;
+                    profile.lastAction = "completed an off-screen shelter";
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isShelterSite(ServerLevel level, BlockPos floor) {
+        if (!level.hasChunkAt(floor)) return false;
+        BlockState ground = level.getBlockState(floor);
+        if (ground.isAir() || !ground.getFluidState().isEmpty()) return false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = 1; dy <= 3; dy++) {
+                    BlockPos check = floor.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static void placeShelter(ServerLevel level, BlockPos floor) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(floor.offset(dx, 0, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                level.setBlock(floor.offset(dx, 3, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                for (int dy = 1; dy <= 2; dy++) {
+                    boolean perimeter = Math.abs(dx) == 1 || Math.abs(dz) == 1;
+                    boolean doorway = dz == 1 && dx == 0 && dy == 1;
+                    if (perimeter && !doorway) {
+                        level.setBlock(floor.offset(dx, dy, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                    }
+                }
+            }
+        }
     }
 
     private static boolean takeAnyLogs(NpcProfile profile, int count) {
