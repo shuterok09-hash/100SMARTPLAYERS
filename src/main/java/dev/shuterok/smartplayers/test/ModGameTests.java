@@ -183,8 +183,20 @@ public final class ModGameTests {
         npc.setUUID(npcId);
         npc.setSmartPlayersEquipmentInitialized(true);
         Map<String, Integer> previousInventory = new java.util.HashMap<>(profile.inventory);
+        int previousHunger = profile.hunger;
+        String previousProfession = profile.profession;
+        String previousCommandMode = profile.commandMode;
+        boolean previousAlive = profile.alive;
+        boolean previousHomeBuilt = profile.homeBuilt;
         profile.inventory.clear();
+        profile.hunger = 100;
+        profile.profession = "wanderer";
         profile.commandMode = "autonomous";
+        profile.alive = true;
+        profile.homeBuilt = true;
+        npc.setTarget(null);
+        npc.getNavigation().stop();
+        npc.setNextItemPickupSearch(0L);
         require(level.addFreshEntity(npc), "server rejected pickup-test NPC");
 
         ItemEntity diamondBlock = new ItemEntity(level,
@@ -224,6 +236,11 @@ public final class ModGameTests {
             gravel.discard();
             profile.inventory.clear();
             profile.inventory.putAll(previousInventory);
+            profile.hunger = previousHunger;
+            profile.profession = previousProfession;
+            profile.commandMode = previousCommandMode;
+            profile.alive = previousAlive;
+            profile.homeBuilt = previousHomeBuilt;
             data.changed();
             helper.succeed();
         });
