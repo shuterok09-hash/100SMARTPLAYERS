@@ -46,11 +46,28 @@ public final class NpcProfile {
     public int decisions;
     public int kills;
     public int deaths;
+    public int respawnCount;
+    public long respawnAtTick;
+    public int deathX;
+    public int deathY;
+    public int deathZ;
+    public String deathClanId = "";
     public int health = 20;
     public int hunger = 100;
     public boolean alive = true;
-    /** Off-screen death loot must be spawned only when its chunk is naturally loaded. */
+    /** Old-life drops are detached from a respawned NPC and materialized only in a loaded chunk. */
     public boolean pendingDeathDrops;
+    public Map<String, Integer> pendingDeathInventory = new HashMap<>();
+    public String pendingDeathTool = "";
+    public int pendingDeathToolDamage;
+    public String pendingDeathHelmet = "";
+    public String pendingDeathChestplate = "";
+    public String pendingDeathLeggings = "";
+    public String pendingDeathBoots = "";
+    public int pendingDeathHelmetDamage;
+    public int pendingDeathChestplateDamage;
+    public int pendingDeathLeggingsDamage;
+    public int pendingDeathBootsDamage;
     public boolean homeBuilt;
     /** 0 = no house, 1 = starter hut, 2 = timber cabin, 3 = stone cottage, 4 = manor. */
     public int homeTier;
