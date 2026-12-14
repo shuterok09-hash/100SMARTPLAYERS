@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.test;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
@@ -71,6 +72,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
             TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
+            TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
+
     private ModGameTests() {
     }
 
@@ -98,6 +102,7 @@ public final class ModGameTests {
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
+        registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
     }
 
     private static void registerTest(
@@ -247,6 +252,48 @@ public final class ModGameTests {
             data.changed();
             helper.succeed();
         });
+    }
+
+    private static void verifyHouseBuilder(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(BlockPos.ZERO);
+
+        // A naturally loaded, flat building plot. The builder must not load other chunks.
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        NpcProfile profile = new NpcProfile(
+                "00000000-0000-0000-0000-000000000777", "House Builder", -1,
+                center.getX(), center.getY() + 1, center.getZ());
+        profile.profession = "builder";
+        profile.addItem("minecraft:oak_log", 14);
+
+        require(NpcHouseBuilder.nextAffordableTier(profile) == 1,
+                "NPC with 14 logs should be able to afford a starter hut");
+        require(NpcHouseBuilder.buildNextLive(level,
+                        new BlockPos(center.getX(), center.getY() + 1, center.getZ()), profile),
+                "NPC did not build a starter hut on a safe flat plot");
+        require(profile.homeTier == 1 && profile.homeBuilt && !profile.virtualHomePending,
+                "starter-hut progression was not committed to the profile");
+        require(profile.totalLogs() == 0,
+                "starter hut did not consume its material budget");
+        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY, profile.homeZ)).is(Blocks.OAK_PLANKS),
+                "house interior floor was not placed");
+        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 1,
+                        profile.homeZ + 2)).is(Blocks.OAK_DOOR),
+                "starter hut is missing its entrance door");
+        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 3,
+                        profile.homeZ + 2)).is(Blocks.OAK_STAIRS),
+                "starter hut is missing a pitched stair roof");
+        require(level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
+                        profile.homeZ)).is(Blocks.OAK_LOG)
+                        || level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
+                                profile.homeZ)).is(Blocks.OAK_PLANKS),
+                "starter hut is missing an exterior wall/corner support");
+        helper.succeed();
     }
 
     private static void verifyCommands(GameTestHelper helper) {
