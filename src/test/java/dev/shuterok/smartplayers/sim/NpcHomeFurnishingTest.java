@@ -12,7 +12,7 @@ class NpcHomeFurnishingTest {
         npc.addItem("minecraft:white_wool", 3);
         npc.addItem("minecraft:oak_log", 1);
 
-        assertTrue(NpcHomeFurnishing.needsWool(npc) == false);
+        assertFalse(NpcHomeFurnishing.needsWool(npc));
         assertTrue(NpcHomeFurnishing.prepareNextItem(npc));
 
         assertEquals(1, npc.countItem("minecraft:white_bed"));
@@ -20,6 +20,16 @@ class NpcHomeFurnishingTest {
         assertEquals(0, npc.countItem("minecraft:oak_log"));
         assertEquals(1, npc.countItem("minecraft:oak_planks"));
         assertFalse(npc.homeFurnished, "crafting furniture is not the same as placing it in the world");
+    }
+
+    @Test
+    void homeKeepsAConsistentWoolColorUntilItsBedRecipeIsComplete() {
+        NpcProfile npc = builtHome();
+        npc.addItem("minecraft:black_wool", 2);
+        npc.addItem("minecraft:white_wool", 1);
+
+        assertEquals("minecraft:black_wool", NpcHomeFurnishing.neededWoolItemId(npc));
+        assertTrue(NpcHomeFurnishing.needsWool(npc));
     }
 
     @Test
