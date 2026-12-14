@@ -281,12 +281,38 @@ public final class ModGameTests {
                 center.getX(), center.getZ());
         boolean centerChunkLoaded = level.hasChunkAt(current);
         BlockState centerGround = level.getBlockState(new BlockPos(center.getX(), terrainHeight - 1, center.getZ()));
+        int unloadedGround = 0;
+        int invalidGround = 0;
+        int unevenGround = 0;
+        int blockedBuildSpace = 0;
+        int minGroundY = Integer.MAX_VALUE;
+        int maxGroundY = Integer.MIN_VALUE;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                int x = center.getX() + dx;
+                int z = center.getZ() + dz;
+                if (!level.hasChunkAt(new BlockPos(x, current.getY(), z))) unloadedGround++;
+                int groundY = level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                minGroundY = Math.min(minGroundY, groundY);
+                maxGroundY = Math.max(maxGroundY, groundY);
+                BlockState ground = level.getBlockState(new BlockPos(x, groundY, z));
+                if (ground.isAir() || !ground.getFluidState().isEmpty()) invalidGround++;
+                for (int dy = 1; dy <= 6; dy++) {
+                    BlockPos check = new BlockPos(x, groundY + dy, z);
+                    if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) blockedBuildSpace++;
+                }
+            }
+        }
+        int terrainVariation = maxGroundY - minGroundY;
         boolean built = NpcHouseBuilder.buildNextLive(level, current, profile);
         require(built,
                 "NPC did not build a starter hut on a safe flat plot; chunkLoaded=" + centerChunkLoaded
                         + ", height=" + terrainHeight + ", ground=" + centerGround
                         + ", current=" + current + ", logs=" + profile.totalLogs()
-                        + ", retryAt=" + profile.nextHomeBuildAttempt);
+                        + ", retryAt=" + profile.nextHomeBuildAttempt
+                        + ", unloadedGround=" + unloadedGround + ", invalidGround=" + invalidGround
+                        + ", unevenGround=" + terrainVariation + ", blockedBuildSpace=" + blockedBuildSpace);
         require(profile.homeTier == 1 && profile.homeBuilt && !profile.virtualHomePending,
                 "starter-hut progression was not committed to the profile");
         require(profile.totalLogs() == 0,
