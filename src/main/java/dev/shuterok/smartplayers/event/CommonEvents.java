@@ -17,11 +17,13 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -145,6 +147,20 @@ public final class CommonEvents {
         if (reward <= 0L) return;
         SmartPlayersSavedData.get(player.level().getServer()).addBalance(player.getUUID(), reward);
         player.sendSystemMessage(Component.literal("+" + reward + " coins"));
+    }
+
+
+    @SubscribeEvent
+    public void onNpcAnimalDrops(LivingDropsEvent event) {
+        if (!(event.getEntity() instanceof Animal)) return;
+        if (!(event.getSource().getEntity() instanceof SmartPlayerEntity npc)) return;
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(npc.level().getServer());
+        NpcProfile hunter = data.profile(npc.getUUID().toString());
+        if (hunter == null || !hunter.alive) return;
+
+        // Animal meat is stored in the NPC profile by onLivingDeath; do not also spawn vanilla drops.
+        event.getDrops().clear();
     }
 
     @SubscribeEvent
