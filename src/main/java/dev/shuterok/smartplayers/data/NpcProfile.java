@@ -278,7 +278,8 @@ public final class NpcProfile {
             requestedTotal += requested;
 
             int limit = stackLimitForItemId(itemId);
-            int current = inventory == null ? 0 : Math.max(0, inventory.getOrDefault(itemId, 0));
+            Integer storedCount = inventory == null ? null : inventory.get(itemId);
+            int current = storedCount == null ? 0 : Math.max(0, storedCount);
             int existingPartialRoom = current % limit == 0 ? 0 : limit - current % limit;
             int remaining = Math.max(0, requested - existingPartialRoom);
             additionalSlots += (remaining + (long) limit - 1L) / limit;

@@ -70,6 +70,15 @@ class NpcInventorySlotsTest {
     }
 
     @Test
+    void aggregateCapacityTreatsCorruptNullCountsAsEmptySlots() {
+        NpcProfile profile = new NpcProfile("slots-null-count", "Null", -1, 0, 64, 0);
+        profile.inventory.put("minecraft:diamond", null);
+
+        assertTrue(profile.canAddItems(java.util.Map.of("minecraft:diamond", 1)));
+        assertEquals(0, profile.usedInventorySlots());
+    }
+
+    @Test
     void richStacksOccupySlotsAndTakingItemsFreesSlots() {
         NpcProfile profile = new NpcProfile("slots-rich", "Rich", -1, 0, 64, 0);
         profile.addItem("minecraft:diamond_pickaxe", 35);
