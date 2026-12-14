@@ -29,6 +29,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.border.WorldBorder;
 import net.neoforged.bus.api.IEventBus;
@@ -271,11 +272,21 @@ public final class ModGameTests {
         profile.profession = "builder";
         profile.addItem("minecraft:oak_log", 14);
 
-        require(NpcHouseBuilder.nextAffordableTier(profile) == 1,
-                "NPC with 14 logs should be able to afford a starter hut");
-        require(NpcHouseBuilder.buildNextLive(level,
-                        new BlockPos(center.getX(), center.getY() + 1, center.getZ()), profile),
-                "NPC did not build a starter hut on a safe flat plot");
+        int affordableTier = NpcHouseBuilder.nextAffordableTier(profile);
+        require(affordableTier == 1,
+                "NPC with 14 logs should be able to afford a starter hut; tier=" + affordableTier
+                        + ", logs=" + profile.totalLogs());
+        BlockPos current = new BlockPos(center.getX(), center.getY() + 1, center.getZ());
+        int terrainHeight = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                center.getX(), center.getZ());
+        boolean centerChunkLoaded = level.hasChunkAt(current);
+        BlockState centerGround = level.getBlockState(new BlockPos(center.getX(), terrainHeight - 1, center.getZ()));
+        boolean built = NpcHouseBuilder.buildNextLive(level, current, profile);
+        require(built,
+                "NPC did not build a starter hut on a safe flat plot; chunkLoaded=" + centerChunkLoaded
+                        + ", height=" + terrainHeight + ", ground=" + centerGround
+                        + ", current=" + current + ", logs=" + profile.totalLogs()
+                        + ", retryAt=" + profile.nextHomeBuildAttempt);
         require(profile.homeTier == 1 && profile.homeBuilt && !profile.virtualHomePending,
                 "starter-hut progression was not committed to the profile");
         require(profile.totalLogs() == 0,
