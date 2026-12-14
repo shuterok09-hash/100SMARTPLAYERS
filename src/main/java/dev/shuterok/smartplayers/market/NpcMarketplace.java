@@ -342,12 +342,15 @@ public final class NpcMarketplace {
         if (profile == null || itemId == null) return Math.max(2, amount / 2);
         if (isLog(itemId)) {
             int houseReserve = NpcHouseBuilder.requiredLogsForNextTier(profile);
-            int survivalReserve = !profile.homeBuilt ? 9
+            int facilityReserve = dev.shuterok.smartplayers.sim.NpcSettlementBuilder.requiredLogsForNext(profile);
+            int survivalReserve = !profile.homeBuilt ? 14
                     : dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 2 : 1;
-            return Math.max(houseReserve, survivalReserve);
+            return Math.max(Math.max(houseReserve, facilityReserve), survivalReserve);
         }
         if (isHouseStone(itemId)) {
-            int required = NpcHouseBuilder.requiredStoneForNextTier(profile);
+            int houseRequired = NpcHouseBuilder.requiredStoneForNextTier(profile);
+            int facilityRequired = dev.shuterok.smartplayers.sim.NpcSettlementBuilder.requiredStoneForNext(profile);
+            int required = Math.max(houseRequired, facilityRequired);
             int alreadyHeldElsewhere = Math.max(0,
                     NpcHouseBuilder.totalStone(profile) - profile.countItem(itemId));
             int survivalReserve = "minecraft:cobblestone".equals(itemId)
@@ -357,6 +360,11 @@ public final class NpcMarketplace {
             return Math.max(survivalReserve, required - alreadyHeldElsewhere);
         }
         if (NpcProfile.isFood(itemId)) return profile.hunger <= 40 ? 5 : 3;
+        if ("enchanting_hall".equals(dev.shuterok.smartplayers.sim.NpcSettlementBuilder.nextDesiredFacilityId(profile))) {
+            if (itemId.equals("minecraft:bookshelf")) return 8;
+            if (itemId.equals("minecraft:enchanting_table")) return 1;
+            if (itemId.equals("minecraft:obsidian")) return 4;
+        }
         if (itemId.equals("minecraft:stick")) return 2;
         if (itemId.endsWith("_planks")) {
             return dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 5 : 2;
