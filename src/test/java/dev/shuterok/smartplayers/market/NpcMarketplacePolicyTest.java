@@ -45,6 +45,52 @@ class NpcMarketplacePolicyTest {
     }
 
     @Test
+    void toolMarketTargetsTheNextMissingUpgradeMaterial() {
+        NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:wooden_pickaxe";
+        assertEquals("minecraft:cobblestone", NpcMarketplace.nextToolIngredient(miner));
+
+        miner.addItem("minecraft:diamond", 3);
+        assertEquals("", NpcMarketplace.nextToolIngredient(miner));
+
+        miner.takeItem("minecraft:diamond", 3);
+        miner.addItem("minecraft:iron_ingot", 3);
+        assertEquals("", NpcMarketplace.nextToolIngredient(miner));
+    }
+
+    @Test
+    void armorMarketDoesNotBuyMaterialsWhenACompleteHigherTierRecipeExists() {
+        NpcProfile npc = new NpcProfile("armorer", "Armorer", -1, 0, 64, 0);
+        npc.addItem("minecraft:iron_ingot", 24);
+
+        assertEquals("", NpcMarketplace.nextArmorIngredient(npc));
+    }
+
+    @Test
+    void armorMarketCompletesTheBestPartiallyAvailableRecipe() {
+        NpcProfile npc = new NpcProfile("armorer", "Armorer", -1, 0, 64, 0);
+        npc.addItem("minecraft:iron_ingot", 4);
+
+        assertEquals("minecraft:iron_ingot", NpcMarketplace.nextArmorIngredient(npc));
+        assertEquals(1, NpcMarketplace.nextArmorIngredientCount(npc, "minecraft:iron_ingot"));
+
+        npc.takeItem("minecraft:iron_ingot", 4);
+        npc.addItem("minecraft:diamond", 3);
+        assertEquals("minecraft:diamond", NpcMarketplace.nextArmorIngredient(npc));
+        assertEquals(2, NpcMarketplace.nextArmorIngredientCount(npc, "minecraft:diamond"));
+    }
+
+    @Test
+    void armorMarketMovesToTheNextSlotAfterARecipeIsFullyFunded() {
+        NpcProfile npc = new NpcProfile("armorer", "Armorer", -1, 0, 64, 0);
+        npc.addItem("minecraft:diamond", 5);
+
+        assertEquals("minecraft:leather", NpcMarketplace.nextArmorIngredient(npc));
+        assertEquals(8, NpcMarketplace.nextArmorIngredientCount(npc, "minecraft:leather"));
+    }
+
+    @Test
     void surplusBeyondReserveCanStillBeListed() {
         NpcProfile npc = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         assertEquals(8, NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
