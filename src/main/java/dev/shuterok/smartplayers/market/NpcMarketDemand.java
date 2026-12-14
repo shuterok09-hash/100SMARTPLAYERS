@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.market;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 
