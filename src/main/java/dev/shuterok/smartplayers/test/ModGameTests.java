@@ -352,17 +352,28 @@ public final class ModGameTests {
         npc.setUUID(npcId);
         npc.setSmartPlayersEquipmentInitialized(true);
         Map<String, Integer> previousInventory = new java.util.HashMap<>(profile.inventory);
+        List<dev.shuterok.smartplayers.data.NpcStoredStack> previousRichInventory =
+                profile.richInventory.stream().map(dev.shuterok.smartplayers.data.NpcStoredStack::copy).toList();
+        String previousEquippedTool = profile.equippedTool;
+        int previousEquippedToolDamage = profile.equippedToolDamage;
+        String previousEquippedToolData = profile.equippedToolData;
         int previousHunger = profile.hunger;
         String previousProfession = profile.profession;
         String previousCommandMode = profile.commandMode;
         boolean previousAlive = profile.alive;
         boolean previousHomeBuilt = profile.homeBuilt;
+        boolean previousHomeFurnished = profile.homeFurnished;
         profile.inventory.clear();
+        profile.richInventory.clear();
+        profile.equippedTool = "";
+        profile.equippedToolDamage = 0;
+        profile.equippedToolData = "";
         profile.hunger = 100;
         profile.profession = "wanderer";
         profile.commandMode = "autonomous";
         profile.alive = true;
         profile.homeBuilt = true;
+        profile.homeFurnished = true;
         npc.setTarget(null);
         npc.getNavigation().stop();
         npc.setNextItemPickupSearch(0L);
@@ -374,8 +385,13 @@ public final class ModGameTests {
         ItemEntity gravel = new ItemEntity(level,
                 npc.getX() + 0.35D, npc.getY(), npc.getZ() + 0.35D,
                 new ItemStack(Items.GRAVEL));
+        ItemStack damagedPickaxeStack = new ItemStack(Items.DIAMOND_PICKAXE);
+        damagedPickaxeStack.setDamageValue(137);
+        ItemEntity damagedPickaxe = new ItemEntity(level,
+                npc.getX() + 0.65D, npc.getY(), npc.getZ() + 0.65D, damagedPickaxeStack);
         require(level.addFreshEntity(diamondBlock), "server rejected diamond-block drop");
         require(level.addFreshEntity(gravel), "server rejected gravel drop");
+        require(level.addFreshEntity(damagedPickaxe), "server rejected damaged pickaxe drop");
         require(npc.getUUID().toString().equals(profile.uuid),
                 "pickup test entity UUID does not match the selected profile");
         require(data.profile(npc.getUUID().toString()) == profile,
@@ -398,6 +414,12 @@ public final class ModGameTests {
                             + ", inventory=" + profile.inventory);
             require(diamondBlock.isRemoved() || diamondBlock.getItem().isEmpty(),
                     "diamond-block ItemEntity still contains the collected item");
+            require(profile.richInventory.stream().anyMatch(stack -> stack != null
+                            && "minecraft:diamond_pickaxe".equals(stack.itemId)
+                            && stack.toItemStack().getDamageValue() == 137),
+                    "live NPC did not preserve the damaged pickaxe components in its rich inventory");
+            require(damagedPickaxe.isRemoved() || damagedPickaxe.getItem().isEmpty(),
+                    "damaged pickaxe ItemEntity still contains the collected tool");
             require(profile.countItem("minecraft:gravel") == 0
                             && gravel.isAlive() && gravel.getItem().getCount() == 1,
                     "low-priority gravel was collected or lost; profileCount="
@@ -406,13 +428,20 @@ public final class ModGameTests {
             npc.discard();
             diamondBlock.discard();
             gravel.discard();
+            damagedPickaxe.discard();
             profile.inventory.clear();
             profile.inventory.putAll(previousInventory);
+            profile.richInventory.clear();
+            profile.richInventory.addAll(previousRichInventory);
+            profile.equippedTool = previousEquippedTool;
+            profile.equippedToolDamage = previousEquippedToolDamage;
+            profile.equippedToolData = previousEquippedToolData;
             profile.hunger = previousHunger;
             profile.profession = previousProfession;
             profile.commandMode = previousCommandMode;
             profile.alive = previousAlive;
             profile.homeBuilt = previousHomeBuilt;
+            profile.homeFurnished = previousHomeFurnished;
             data.changed();
             helper.succeed();
         });
