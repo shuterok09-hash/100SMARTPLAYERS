@@ -70,7 +70,7 @@ class NpcSettlementBuilderTest {
     void noWorkplaceAppearsBeforeTheHomeOrWithoutRealConstructionMaterials() {
         NpcProfile homeless = new NpcProfile("homeless", "Homeless", -1, 0, 64, 0);
         homeless.profession = "builder";
-        homeless.addItem("minecraft:oak_log", 64);
+        homeless.addItem("minecraft:oak_log", 19);
         homeless.addItem("minecraft:cobblestone", 64);
         assertEquals("", NpcSettlementBuilder.nextDesiredFacilityId(homeless));
         assertFalse(NpcSettlementBuilder.planNextVirtual(homeless));
@@ -79,7 +79,7 @@ class NpcSettlementBuilderTest {
         homeless.homeTier = NpcHouseBuilder.MAX_TIER;
         assertEquals("workshop", NpcSettlementBuilder.nextDesiredFacilityId(homeless));
         assertFalse(NpcSettlementBuilder.planNextVirtual(homeless));
-        assertEquals(64, homeless.totalLogs());
+        assertEquals(19, homeless.totalLogs());
         assertEquals(64, NpcHouseBuilder.totalStone(homeless));
     }
 }
