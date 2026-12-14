@@ -48,6 +48,29 @@ class NpcRespawnManagerTest {
     }
 
     @Test
+    void respawnKeepsOldLifeDeathDropsSeparateFromTheNewInventory() {
+        NpcProfile profile = deadProfile();
+        profile.deaths = 2;
+        profile.pendingDeathDrops = true;
+        profile.pendingDeathInventory.put("minecraft:diamond", 3);
+        profile.pendingDeathTool = "minecraft:iron_pickaxe";
+        profile.pendingDeathToolDamage = 17;
+        profile.inventory.clear();
+        profile.respawnAtTick = 500L;
+
+        assertTrue(NpcRespawnManager.respawnIfDue(profile, 500L));
+        assertTrue(profile.alive);
+        assertEquals(2, profile.deaths);
+        assertEquals(1, profile.respawnCount);
+        assertTrue(profile.inventory.isEmpty(),
+                "old-life drops must not be copied into the new life inventory");
+        assertTrue(profile.pendingDeathDrops);
+        assertEquals(3, profile.pendingDeathInventory.get("minecraft:diamond"));
+        assertEquals("minecraft:iron_pickaxe", profile.pendingDeathTool);
+        assertEquals(17, profile.pendingDeathToolDamage);
+    }
+
+    @Test
     void establishedNpcReturnsOutsideItsHomeInsteadOfInsideTheRoof() {
         NpcProfile profile = deadProfile();
         profile.homeBuilt = true;
