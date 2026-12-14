@@ -4,6 +4,7 @@ import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcConstructionManager;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
@@ -82,6 +83,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
             TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOME_FURNISHING =
+            TEST_FUNCTIONS.register("npc_home_furnishing", () -> ModGameTests::verifyHomeFurnishing);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SETTLEMENT_BUILDER =
             TEST_FUNCTIONS.register("npc_settlement_builder", () -> ModGameTests::verifySettlementBuilder);
 
@@ -125,6 +129,7 @@ public final class ModGameTests {
         registerTest(event, "simulation_ticks", TICK, data);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
+        registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
         registerTest(event, "npc_settlement_builder", SETTLEMENT_BUILDER, data);
         registerTest(event, "npc_site_clearing_protection", SITE_CLEARING, data);
         registerTest(event, "npc_farmstead_cycle", FARM_CYCLE, data);
@@ -471,6 +476,61 @@ public final class ModGameTests {
                         || level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
                                 profile.homeZ)).is(Blocks.OAK_PLANKS),
                 "starter hut is missing an exterior wall/corner support");
+        helper.succeed();
+    }
+
+    private static void verifyHomeFurnishing(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(BlockPos.ZERO);
+
+        // A 5x5 starter-home shell with a clear 3x3 interior and a real floor.
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                if (Math.abs(dx) == 2 || Math.abs(dz) == 2) {
+                    if (!(dx == 0 && dz == 2)) {
+                        level.setBlock(base.offset(dx, 1, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                        level.setBlock(base.offset(dx, 2, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                    }
+                }
+            }
+        }
+
+        NpcProfile profile = new NpcProfile(
+                "00000000-0000-0000-0000-000000000782", "Furnishing NPC", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        profile.homeBuilt = true;
+        profile.homeTier = 1;
+        profile.homeX = base.getX();
+        profile.homeY = base.getY();
+        profile.homeZ = base.getZ();
+        profile.addItem("minecraft:white_bed", 1);
+        profile.addItem("minecraft:chest", 1);
+        profile.addItem("minecraft:crafting_table", 1);
+        profile.addItem("minecraft:furnace", 1);
+        profile.addItem("minecraft:torch", 1);
+
+        for (int i = 0; i < 5; i++) {
+            require(NpcHomeFurnishing.placeNext(level, profile),
+                    "home furnishing did not place item " + (i + 1) + "; lastAction=" + profile.lastAction);
+        }
+
+        var whiteBed = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:white_bed"));
+        require(level.getBlockState(base.offset(-1, 1, -1)).is(whiteBed),
+                "NPC home is missing its bed foot");
+        require(level.getBlockState(base.offset(0, 1, -1)).is(whiteBed),
+                "NPC home is missing its bed head");
+        require(level.getBlockState(base.offset(1, 1, -1)).is(Blocks.CHEST),
+                "NPC home is missing its chest");
+        require(level.getBlockState(base.offset(1, 1, 1)).is(Blocks.CRAFTING_TABLE),
+                "NPC home is missing its crafting table");
+        require(level.getBlockState(base.offset(-1, 1, 1)).is(Blocks.FURNACE),
+                "NPC home is missing its furnace");
+        require(level.getBlockState(base.offset(0, 1, 0)).is(Blocks.TORCH),
+                "NPC home is missing its light source");
+        require(profile.homeFurnished,
+                "homeFurnished was not committed after every furnishing block was placed");
+        require(profile.inventory.isEmpty(), "prepared furniture was not consumed from the NPC inventory");
         helper.succeed();
     }
 
