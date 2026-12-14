@@ -37,6 +37,7 @@ public final class NpcMarketplace {
             buyNeededLogs(profile, data);
             buyNeededToolMaterial(profile, data);
             buyNeededArmorMaterial(profile, data);
+            buyUnderpricedUsefulGoods(profile, data);
         }
     }
 
@@ -178,6 +179,38 @@ public final class NpcMarketplace {
             if (buyer.countItem(candidate) > 0) return candidate;
         }
         return candidates.length == 0 ? "" : candidates[candidates.length - 1];
+    }
+
+    /**
+     * NPCs behave like bargain-aware server players: they compare offers with a
+     * reference value, consider their own progression needs, and keep a cash reserve.
+     * This is deliberately separate from automatic recipe purchases so a useful
+     * underpriced diamond is not ignored merely because a stone recipe is next.
+     */
+    static void buyUnderpricedUsefulGoods(NpcProfile buyer, SmartPlayersSavedData data) {
+        if (buyer == null || !buyer.alive || buyer.coins <= 5L) return;
+        long spendable = Math.min(buyer.coins - 5L, Math.max(1L, buyer.coins / 3L));
+        if (spendable <= 0L) return;
+
+        for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
+            ItemStack stack = parseStack(listing);
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            int wanted = NpcMarketDemand.wantedQuantity(buyer, itemId);
+            if (wanted <= 0) continue;
+            if (!NpcMarketDemand.isBargain(listing.price, stack.getCount(), basePrice(itemId))) continue;
+
+            int count = Math.min(wanted, stack.getCount());
+            // If a whole stack costs less than its item count, partial rounding would leave
+            // a zero-priced remainder. Buy the complete lot or leave it untouched.
+            if (listing.price < stack.getCount() && count < stack.getCount()) count = stack.getCount();
+            long price = AuctionPricing.priceForQuantity(listing.price, stack.getCount(), count);
+            if (price <= 0L || price > spendable) continue;
+            if (!completeNpcPurchase(buyer, listing, stack, itemId, count, price, data)) return;
+
+            buyer.lastAction = "bought discounted " + itemId + " on /ah";
+            return;
+        }
     }
 
     private static void buyNeededArmorMaterial(NpcProfile buyer, SmartPlayersSavedData data) {
@@ -444,6 +477,8 @@ public final class NpcMarketplace {
     }
 
     private static int basePrice(String itemId) {
+        if (itemId.contains("ancient_debris")) return 60;
+        if (itemId.contains("netherite")) return 80;
         if (isLog(itemId)) return 1;
         if (itemId.endsWith("_planks")) return 1;
         if (itemId.contains("diamond")) return 20;
