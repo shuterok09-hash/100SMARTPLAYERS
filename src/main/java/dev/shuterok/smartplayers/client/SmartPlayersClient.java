@@ -8,6 +8,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.registries.DependentDeferredRegister;
+import net.neoforged.neoforge.common.NeoForge;
 
 @Mod(value = SmartPlayersMod.MOD_ID, dist = Dist.CLIENT)
 public final class SmartPlayersClient {
@@ -18,6 +19,7 @@ public final class SmartPlayersClient {
         ENTITY_RENDERERS.register(modEventBus);
         ENTITY_RENDERERS.registerRenderer(ModEntities.SMART_PLAYER, SmartPlayerRenderer::new);
         modEventBus.addListener(this::registerLayers);
+        NeoForge.EVENT_BUS.addListener(XaeroWaypointCompat::onSystemChat);
     }
 
     private void registerLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {

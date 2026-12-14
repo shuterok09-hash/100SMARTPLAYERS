@@ -14,6 +14,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -34,27 +36,59 @@ public final class CommonEvents {
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
         AuctionCommands.register(event.getDispatcher());
+        SmartPlayersCommands.register(event.getDispatcher());
+    }
+
+    @SubscribeEvent
+    public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        SmartPlayersSavedData.get(event.getEntity().level().getServer())
+                .ensureStartingBalance(event.getEntity().getUUID(), 100L);
+    }
+
+    @SubscribeEvent
+    public void onIncomingDamage(LivingIncomingDamageEvent event) {
+        Entity victim = event.getEntity();
+        Entity attacker = event.getSource().getEntity();
+        if (attacker == null) return;
+
+        if (victim instanceof SmartPlayerEntity npcVictim) {
+            SmartPlayersSavedData data = SmartPlayersSavedData.get(npcVictim.level().getServer());
+            NpcProfile victimProfile = data.profile(npcVictim.getUUID().toString());
+            if (victimProfile == null) return;
+            if (attacker instanceof ServerPlayer player) {
+                data.adjustRelationship(victimProfile.uuid, player.getUUID().toString(), -25);
+                victimProfile.lastAction = "was attacked by " + player.getName().getString();
+            } else if (attacker instanceof SmartPlayerEntity npcAttacker) {
+                NpcProfile attackerProfile = data.profile(npcAttacker.getUUID().toString());
+                if (attackerProfile != null) {
+                    data.adjustRelationship(victimProfile.uuid, attackerProfile.uuid, -12);
+                    if (!attackerProfile.clanId.isBlank() && !victimProfile.clanId.isBlank()
+                            && !attackerProfile.clanId.equals(victimProfile.clanId)) {
+                        data.setClanRelation(attackerProfile.clanId, victimProfile.clanId,
+                                data.clanRelation(attackerProfile.clanId, victimProfile.clanId) - 5);
+                    }
+                }
+            }
+            data.changed();
+        }
+
+        if (victim instanceof ServerPlayer player && attacker instanceof SmartPlayerEntity npc) {
+            SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+            data.profile(npc.getUUID().toString());
+            data.adjustRelationship(npc.getUUID().toString(), player.getUUID().toString(), -20);
+            data.changed();
+        }
     }
 
     @SubscribeEvent
     public void onBlockDrops(BlockDropsEvent event) {
         Entity breaker = event.getBreaker();
-        if (breaker == null) return;
+        if (!(breaker instanceof ServerPlayer player)) return;
 
         long reward = oreReward(event.getState());
         if (reward <= 0L) return;
-
-        if (breaker instanceof ServerPlayer player) {
-            SmartPlayersSavedData.get(player.level().getServer()).addBalance(player.getUUID(), reward);
-            player.sendSystemMessage(Component.literal("+" + reward + " coins"));
-        } else if (breaker instanceof SmartPlayerEntity npc) {
-            SmartPlayersSavedData data = SmartPlayersSavedData.get(npc.level().getServer());
-            NpcProfile profile = data.profile(npc.getUUID().toString());
-            if (profile != null) {
-                profile.coins += reward;
-                data.changed();
-            }
-        }
+        SmartPlayersSavedData.get(player.level().getServer()).addBalance(player.getUUID(), reward);
+        player.sendSystemMessage(Component.literal("+" + reward + " coins"));
     }
 
     @SubscribeEvent
@@ -63,27 +97,50 @@ public final class CommonEvents {
         Entity attacker = event.getSource().getEntity();
         Entity victim = event.getEntity();
 
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(event.getEntity().level().getServer());
         if (attacker instanceof ServerPlayer player) {
             long reward = killReward(victim);
             if (reward > 0L) {
-                SmartPlayersSavedData.get(player.level().getServer()).addBalance(player.getUUID(), reward);
+                data.addBalance(player.getUUID(), reward);
                 player.sendSystemMessage(Component.literal("+" + reward + " coins"));
             }
+            if (victim instanceof SmartPlayerEntity npc) {
+                NpcProfile profile = data.profile(npc.getUUID().toString());
+                if (profile != null) {
+                    data.adjustRelationship(profile.uuid, player.getUUID().toString(), -100);
+                    var playerClan = data.playerClan(player.getUUID());
+                    if (playerClan != null && !profile.clanId.isBlank()
+                            && !playerClan.id.equals(profile.clanId)) {
+                        data.setClanRelation(playerClan.id, profile.clanId, -80);
+                    }
+                }
+            }
         } else if (attacker instanceof SmartPlayerEntity npc) {
-            SmartPlayersSavedData data = SmartPlayersSavedData.get(npc.level().getServer());
             NpcProfile profile = data.profile(npc.getUUID().toString());
             if (profile != null) {
                 profile.coins += killReward(victim);
+                profile.kills++;
+                profile.lastAction = "won a fight";
+                if (victim instanceof SmartPlayerEntity victimNpc) {
+                    NpcProfile victimProfile = data.profile(victimNpc.getUUID().toString());
+                    if (victimProfile != null) {
+                        data.adjustRelationship(profile.uuid, victimProfile.uuid, -100);
+                    }
+                } else if (victim instanceof ServerPlayer player) {
+                    data.adjustRelationship(profile.uuid, player.getUUID().toString(), -100);
+                }
                 data.changed();
             }
         }
 
         if (victim instanceof SmartPlayerEntity npc) {
-            SmartPlayersSavedData data = SmartPlayersSavedData.get(npc.level().getServer());
             NpcProfile profile = data.profile(npc.getUUID().toString());
             if (profile != null) {
                 profile.alive = false;
+                profile.health = 0;
+                profile.deaths++;
                 profile.lastAction = "died";
+                profile.deathCause = event.getSource().getMsgId();
                 data.changed();
             }
         }

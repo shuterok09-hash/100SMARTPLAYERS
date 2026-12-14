@@ -6,6 +6,7 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
+import dev.shuterok.smartplayers.sim.NpcClanEngine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
@@ -48,6 +49,9 @@ public final class NpcSimulation {
 
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
         if (data.populationCreated) {
+            if (!data.npcClansSeeded) {
+                NpcClanEngine.seedInitialClans(data, RandomSource.create(overworld.getSeed() ^ 0xC1A4L), overworld.getGameTime());
+            }
             materializeNearby(overworld, data);
             return;
         }
@@ -71,6 +75,7 @@ public final class NpcSimulation {
         }
 
         data.populationCreated = true;
+        NpcClanEngine.seedInitialClans(data, RandomSource.create(overworld.getSeed() ^ 0xC1A4L), overworld.getGameTime());
         data.changed();
         SmartPlayersMod.LOGGER.info("Created {} independent Smart Players at random seed-based locations.", NPC_COUNT);
         materializeNearby(overworld, data);
@@ -111,6 +116,8 @@ public final class NpcSimulation {
     public static void tick(MinecraftServer server, long tick) {
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
         ServerLevel level = server.overworld();
+        NpcClanEngine.tick(server, tick);
+        NpcClanEngine.buildRelationships(data, tick);
 
         if (tick % 20L == 0L) {
             materializeNearby(level, data);

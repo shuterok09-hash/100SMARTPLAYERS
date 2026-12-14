@@ -7,18 +7,27 @@ public final class NpcProfile {
     public String uuid;
     public String name;
     public int groupId = -1;
+    public String clanId = "";
+    public String profession = "wanderer";
     public int x;
     public int y;
     public int z;
     public long coins;
     public long lastSimTick;
+    public long lastFoodTick;
+    public long lastSocialTick;
     public int decisions;
+    public int kills;
+    public int deaths;
+    public int health = 20;
+    public int hunger = 100;
     public boolean alive = true;
     public boolean homeBuilt;
     public int homeX;
     public int homeY;
     public int homeZ;
     public String lastAction = "spawned";
+    public String deathCause = "";
     public Map<String, Integer> inventory = new HashMap<>();
 
     public NpcProfile() {
@@ -32,14 +41,22 @@ public final class NpcProfile {
         this.y = y;
         this.z = z;
         this.coins = 0L;
+        this.health = 20;
+        this.hunger = 100;
     }
 
     public int countItem(String id) {
         return inventory.getOrDefault(id, 0);
     }
 
+    public int totalItems() {
+        return inventory.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
     public void addItem(String id, int count) {
-        if (count > 0) inventory.merge(id, count, Integer::sum);
+        if (id == null || id.isBlank() || count <= 0) return;
+        int current = countItem(id);
+        inventory.put(id, Math.min(64 * 36, current + count));
     }
 
     public boolean takeItem(String id, int count) {
@@ -56,5 +73,29 @@ public final class NpcProfile {
                 .filter(entry -> entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem"))
                 .mapToInt(Map.Entry::getValue)
                 .sum();
+    }
+
+    public int totalFood() {
+        return inventory.entrySet().stream()
+                .filter(entry -> isFood(entry.getKey()))
+                .mapToInt(Map.Entry::getValue)
+                .sum();
+    }
+
+    public static boolean isFood(String itemId) {
+        return itemId.endsWith(":sweet_berries")
+                || itemId.endsWith(":glow_berries")
+                || itemId.endsWith(":bread")
+                || itemId.endsWith(":baked_potato")
+                || itemId.endsWith(":cooked_beef")
+                || itemId.endsWith(":cooked_porkchop")
+                || itemId.endsWith(":cooked_mutton")
+                || itemId.endsWith(":cooked_chicken")
+                || itemId.endsWith(":cooked_cod")
+                || itemId.endsWith(":cooked_salmon")
+                || itemId.endsWith(":apple")
+                || itemId.endsWith(":carrot")
+                || itemId.endsWith(":potato")
+                || itemId.endsWith(":beetroot");
     }
 }

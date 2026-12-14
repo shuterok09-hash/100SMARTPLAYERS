@@ -1,0 +1,343 @@
+package dev.shuterok.smartplayers.event;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import dev.shuterok.smartplayers.data.NpcClan;
+import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+
+public final class SmartPlayersCommands {
+    private static final long CLAN_CREATION_COST = 50L;
+    private static final int MAP_MARKER_RADIUS = 1000;
+
+    private SmartPlayersCommands() {
+    }
+
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("sp")
+                .then(Commands.literal("status")
+                        .executes(context -> showStatus(context.getSource())))
+                .then(Commands.literal("npc")
+                        .then(Commands.literal("list")
+                                .executes(context -> listNpcs(context.getSource())))
+                        .then(Commands.literal("info")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(context -> npcInfo(context.getSource(), StringArgumentType.getString(context, "name")))))
+                        .then(Commands.literal("gift")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(context -> giftNpc(context.getSource(), StringArgumentType.getString(context, "name"))))))
+                .then(Commands.literal("clan")
+                        .then(Commands.literal("list")
+                                .executes(context -> listClans(context.getSource())))
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("name", StringArgumentType.string())
+                                        .executes(context -> createClan(context.getSource(), StringArgumentType.getString(context, "name")))))
+                        .then(Commands.literal("members")
+                                .executes(context -> clanMembers(context.getSource())))
+                        .then(Commands.literal("invite")
+                                .then(Commands.argument("npc", StringArgumentType.word())
+                                        .executes(context -> inviteNpc(context.getSource(), StringArgumentType.getString(context, "npc")))))
+                        .then(Commands.literal("kick")
+                                .then(Commands.argument("npc", StringArgumentType.word())
+                                        .executes(context -> kickNpc(context.getSource(), StringArgumentType.getString(context, "npc")))))
+                        .then(Commands.literal("leave")
+                                .executes(context -> leaveClan(context.getSource())))
+                        .then(Commands.literal("disband")
+                                .executes(context -> disbandClan(context.getSource()))))
+                .then(Commands.literal("relation")
+                        .then(Commands.argument("npc", StringArgumentType.word())
+                                .executes(context -> relation(context.getSource(), StringArgumentType.getString(context, "npc")))))
+                .then(Commands.literal("map")
+                        .then(Commands.literal("sync")
+                                .executes(context -> syncMap(context.getSource())))));
+    }
+
+    private static int showStatus(CommandSourceStack source) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(source.getServer());
+        long alive = data.profiles.values().stream().filter(profile -> profile.alive).count();
+        long dead = data.profiles.size() - alive;
+        long aligned = data.profiles.values().stream().filter(profile -> !profile.clanId.isBlank()).count();
+        source.sendSuccess(() -> Component.literal(
+                "100 SMART PLAYERS | NPC: " + alive + " alive / " + dead + " dead"
+                        + " | clans: " + data.clans.size()
+                        + " | clan members: " + aligned
+                        + " | auction lots: " + data.auction.size()
+        ), false);
+        return 1;
+    }
+
+    private static int listNpcs(CommandSourceStack source) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(source.getServer());
+        source.sendSuccess(() -> Component.literal("=== NPC Directory (first 25) ==="), false);
+        data.profiles.values().stream()
+                .sorted(Comparator.comparing(profile -> profile.name, String.CASE_INSENSITIVE_ORDER))
+                .limit(25)
+                .forEach(profile -> {
+                    String clan = data.clan(profile.clanId) == null ? "no clan" : data.clan(profile.clanId).name;
+                    String line = profile.name + " | " + (profile.alive ? "alive" : "dead")
+                            + " | group " + (profile.groupId < 0 ? "solo" : profile.groupId)
+                            + " | " + clan + " | " + profile.x + " " + profile.y + " " + profile.z;
+                    source.sendSuccess(() -> Component.literal(line), false);
+                });
+        return 1;
+    }
+
+    private static int npcInfo(CommandSourceStack source, String name) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(source.getServer());
+        NpcProfile profile = data.findProfile(name);
+        if (profile == null) {
+            source.sendFailure(Component.literal("NPC not found: " + name));
+            return 0;
+        }
+        NpcClan clan = data.clan(profile.clanId);
+        source.sendSuccess(() -> Component.literal(
+                profile.name + " | " + (profile.alive ? "alive" : "dead")
+                        + " | profession: " + profile.profession
+                        + " | group: " + (profile.groupId < 0 ? "solo" : profile.groupId)
+                        + " | clan: " + (clan == null ? "none" : clan.name)
+                        + " | HP: " + profile.health + "/20 | hunger: " + profile.hunger + "/100"
+                        + " | coins: " + profile.coins
+                        + " | inventory: " + profile.totalItems()
+                        + " | home: " + (profile.homeBuilt
+                        ? profile.homeX + " " + profile.homeY + " " + profile.homeZ : "not built")
+                        + " | last action: " + profile.lastAction
+        ), false);
+        return 1;
+    }
+
+    private static int giftNpc(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcProfile npc = data.findProfile(name);
+        if (npc == null || !npc.alive) {
+            source.sendFailure(Component.literal("NPC not found or no longer alive."));
+            return 0;
+        }
+        if (!isNear(player, npc, 12)) {
+            source.sendFailure(Component.literal("Подойди к NPC ближе чем на 12 блоков."));
+            return 0;
+        }
+        ItemStack held = player.getMainHandItem();
+        if (held.isEmpty()) {
+            source.sendFailure(Component.literal("Возьми еду в основную руку."));
+            return 0;
+        }
+        String itemId = BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
+        if (!NpcProfile.isFood(itemId)) {
+            source.sendFailure(Component.literal("NPC принимает только съедобные предметы."));
+            return 0;
+        }
+        held.shrink(1);
+        npc.addItem(itemId, 1);
+        int trust = data.adjustRelationship(npc.uuid, player.getUUID().toString(), 15);
+        npc.lastAction = "received food from " + player.getName().getString();
+        data.changed();
+        source.sendSuccess(() -> Component.literal(
+                npc.name + " принял " + itemId + ". Отношение: " + trust + "/100."
+        ), false);
+        return 1;
+    }
+
+    private static int listClans(CommandSourceStack source) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(source.getServer());
+        source.sendSuccess(() -> Component.literal("=== Independent NPC / Player Clans ==="), false);
+        if (data.clans.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("Пока нет кланов."), false);
+            return 0;
+        }
+        data.clans.values().stream()
+                .sorted(Comparator.comparing(clan -> clan.name, String.CASE_INSENSITIVE_ORDER))
+                .forEach(clan -> {
+                    String kind = clan.npcFounded ? "NPC clan" : "player clan";
+                    source.sendSuccess(() -> Component.literal(
+                            clan.name + " | " + kind + " | " + clan.memberCount()
+                                    + " members | home " + clan.homeX + " " + clan.homeY + " " + clan.homeZ
+                    ), false);
+                });
+        return data.clans.size();
+    }
+
+    private static int createClan(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        if (data.playerClan(player.getUUID()) != null) {
+            source.sendFailure(Component.literal("Ты уже состоишь в клане."));
+            return 0;
+        }
+        if (data.getBalance(player.getUUID()) < CLAN_CREATION_COST) {
+            source.sendFailure(Component.literal("Создание клана стоит " + CLAN_CREATION_COST + " coins. Баланс: "
+                    + data.getBalance(player.getUUID())));
+            return 0;
+        }
+        String clanName = SmartPlayersSavedData.normalizeClanName(name);
+        if (data.clans.values().stream().anyMatch(clan -> clan.name.equalsIgnoreCase(clanName))) {
+            source.sendFailure(Component.literal("Клан с таким названием уже существует."));
+            return 0;
+        }
+        if (!data.withdraw(player.getUUID(), CLAN_CREATION_COST)) return 0;
+        NpcClan clan = data.createPlayerClan(clanName, player.getUUID(),
+                player.blockPosition().getX(), player.blockPosition().getY(), player.blockPosition().getZ(),
+                player.level().getGameTime());
+        if (clan == null) {
+            data.addBalance(player.getUUID(), CLAN_CREATION_COST);
+            source.sendFailure(Component.literal("Не удалось создать клан."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Создан клан " + clan.name + ". Пригласи NPC командой /sp clan invite <name>."), false);
+        return 1;
+    }
+
+    private static int clanMembers(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcClan clan = data.playerClan(player.getUUID());
+        if (clan == null) {
+            source.sendFailure(Component.literal("Ты не состоишь в клане."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("=== " + clan.name + " members ==="), false);
+        for (String uuid : clan.playerMembers) {
+            source.sendSuccess(() -> Component.literal("Player " + uuid), false);
+        }
+        for (String uuid : clan.npcMembers) {
+            NpcProfile npc = data.profile(uuid);
+            if (npc != null) source.sendSuccess(() -> Component.literal(
+                    npc.name + " | " + (npc.alive ? "alive" : "dead") + " | group " + npc.groupId
+            ), false);
+        }
+        return clan.memberCount();
+    }
+
+    private static int inviteNpc(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcClan clan = data.playerClan(player.getUUID());
+        NpcProfile npc = data.findProfile(name);
+        if (clan == null || !clan.isPlayerLeader(player.getUUID().toString())) {
+            source.sendFailure(Component.literal("Только глава собственного клана может приглашать NPC."));
+            return 0;
+        }
+        if (npc == null || !npc.alive || !isNear(player, npc, 64)) {
+            source.sendFailure(Component.literal("NPC должен быть жив и находиться не дальше 64 блоков."));
+            return 0;
+        }
+        if (!data.inviteNpcToPlayerClan(player.getUUID(), npc.uuid)) {
+            source.sendFailure(Component.literal("NPC состоит в другом клане. Сначала повысь его доверие до 30: корми его через /sp npc gift <name>."));
+            return 0;
+        }
+        data.adjustRelationship(npc.uuid, player.getUUID().toString(), 5);
+        npc.lastAction = "joined " + clan.name;
+        source.sendSuccess(() -> Component.literal(npc.name + " присоединился к клану " + clan.name + "."), false);
+        return 1;
+    }
+
+    private static int kickNpc(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcClan clan = data.playerClan(player.getUUID());
+        NpcProfile npc = data.findProfile(name);
+        if (clan == null || !clan.isPlayerLeader(player.getUUID().toString())) {
+            source.sendFailure(Component.literal("Только глава собственного клана может исключать NPC."));
+            return 0;
+        }
+        if (npc == null || !clan.id.equals(npc.clanId)) {
+            source.sendFailure(Component.literal("Этот NPC не состоит в твоём клане."));
+            return 0;
+        }
+        data.removeNpcFromClan(npc.uuid);
+        npc.lastAction = "left " + clan.name;
+        source.sendSuccess(() -> Component.literal(npc.name + " исключён из клана."), false);
+        return 1;
+    }
+
+    private static int leaveClan(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcClan clan = data.playerClan(player.getUUID());
+        if (clan == null) {
+            source.sendFailure(Component.literal("Ты не состоишь в клане."));
+            return 0;
+        }
+        if (clan.isPlayerLeader(player.getUUID().toString()) && clan.memberCount() > 1) {
+            source.sendFailure(Component.literal("Сначала передай лидерство другому участнику или распусти клан."));
+            return 0;
+        }
+        data.removePlayerFromClan(player.getUUID());
+        source.sendSuccess(() -> Component.literal("Ты покинул клан " + clan.name + "."), false);
+        return 1;
+    }
+
+    private static int disbandClan(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcClan clan = data.playerClan(player.getUUID());
+        if (clan == null || !clan.isPlayerLeader(player.getUUID().toString())) {
+            source.sendFailure(Component.literal("Распустить можно только собственный клан."));
+            return 0;
+        }
+        String name = clan.name;
+        data.disbandClan(clan.id);
+        source.sendSuccess(() -> Component.literal("Клан " + name + " распущен."), false);
+        return 1;
+    }
+
+    private static int relation(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcProfile npc = data.findProfile(name);
+        if (npc == null) {
+            source.sendFailure(Component.literal("NPC not found: " + name));
+            return 0;
+        }
+        int trust = data.relationship(npc.uuid, player.getUUID().toString());
+        String attitude = trust >= 60 ? "друг" : trust >= 20 ? "доброжелателен"
+                : trust <= -60 ? "враждебен" : trust <= -20 ? "насторожен" : "нейтрален";
+        source.sendSuccess(() -> Component.literal(npc.name + ": " + attitude + " (" + trust + "/100)."), false);
+        return 1;
+    }
+
+    private static int syncMap(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        List<String> rows = new ArrayList<>();
+        for (NpcClan clan : data.clans.values()) {
+            rows.add("C\t" + safe(clan.id) + "\t" + safe(clan.name) + "\t"
+                    + clan.homeX + "\t" + clan.homeY + "\t" + clan.homeZ);
+        }
+        for (NpcProfile npc : data.profiles.values()) {
+            if (!npc.alive) continue;
+            rows.add("N\t" + safe(npc.uuid) + "\t" + safe(npc.name) + "\t"
+                    + npc.x + "\t" + npc.y + "\t" + npc.z);
+        }
+        String payload = String.join("\n", rows);
+        String encoded = Base64.getEncoder().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+        player.sendSystemMessage(Component.literal("100SP_MAP_V1:" + encoded));
+        int count = rows.size();
+        source.sendSuccess(() -> Component.literal("Отправлено " + count + " маркеров. Если установлен Xaero's Minimap, они появятся в текущем наборе точек."), false);
+        return count;
+    }
+
+    private static boolean isNear(ServerPlayer player, NpcProfile npc, int radius) {
+        long dx = (long) player.blockPosition().getX() - npc.x;
+        long dy = (long) player.blockPosition().getY() - npc.y;
+        long dz = (long) player.blockPosition().getZ() - npc.z;
+        return dx * dx + dy * dy + dz * dz <= (long) radius * radius;
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value.replace("\t", " ").replace("\n", " ").replace("|", " ");
+    }
+}
