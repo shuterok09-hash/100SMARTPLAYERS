@@ -424,7 +424,7 @@ public final class NpcSimulation {
             furnishingAction = NpcHomeFurnishing.prepareNextItem(profile);
             BlockPos home = new BlockPos(profile.homeX, profile.homeY, profile.homeZ);
             if (!furnishingAction && chunkLoaded && level.hasChunkAt(home)
-                    && current.distToCenterSqr(home) <= 64.0D
+                    && current.distSqr(home) <= 64.0D
                     && NpcHomeFurnishing.hasPreparedFurniture(profile)) {
                 furnishingAction = NpcHomeFurnishing.placeNext(level, profile);
             }
