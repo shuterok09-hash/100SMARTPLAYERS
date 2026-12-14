@@ -516,4 +516,4 @@ public final class NpcProfile {
                 || itemId.endsWith(":sweet_berries")
                 || itemId.endsWith(":glow_berries");
     }
-}}
+}
