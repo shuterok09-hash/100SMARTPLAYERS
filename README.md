@@ -59,6 +59,8 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
   /sp npc guard <name>
   /sp npc stay <name>
   /sp npc release <name>
+  /sp group list
+  /sp group info <id>  # use -1 for solo NPCs
   /sp clan list
   /sp clan create "<name>"
   /sp clan members

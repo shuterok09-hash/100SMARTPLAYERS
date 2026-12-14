@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.event;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import dev.shuterok.smartplayers.data.NpcClan;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
@@ -21,6 +22,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 public final class SmartPlayersCommands {
@@ -58,6 +61,12 @@ public final class SmartPlayersCommands {
                         .then(Commands.literal("release")
                                 .then(Commands.argument("name", StringArgumentType.word())
                                         .executes(context -> commandNpc(context.getSource(), StringArgumentType.getString(context, "name"), "autonomous")))))
+                .then(Commands.literal("group")
+                        .then(Commands.literal("list")
+                                .executes(context -> listGroups(context.getSource())))
+                        .then(Commands.literal("info")
+                                .then(Commands.argument("id", IntegerArgumentType.integer(-1))
+                                        .executes(context -> groupInfo(context.getSource(), IntegerArgumentType.getInteger(context, "id"))))))
                 .then(Commands.literal("clan")
                         .then(Commands.literal("list")
                                 .executes(context -> listClans(context.getSource())))
@@ -334,6 +343,50 @@ public final class SmartPlayersCommands {
         data.changed();
         source.sendSuccess(() -> Component.literal(npc.name + ": " + npc.lastAction + "."), false);
         return 1;
+    }
+
+
+    private static int listGroups(CommandSourceStack source) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(source.getServer());
+        Map<Integer, Long> counts = new TreeMap<>();
+        for (NpcProfile npc : data.profiles.values()) {
+            counts.merge(npc.groupId, 1L, Long::sum);
+        }
+        source.sendSuccess(() -> Component.literal("=== Random starter groups (independent of clans) ==="), false);
+        for (Map.Entry<Integer, Long> entry : counts.entrySet()) {
+            if (entry.getKey() == -1) continue;
+            int id = entry.getKey();
+            long count = entry.getValue();
+            source.sendSuccess(() -> Component.literal("Group " + id + " | " + count + " NPCs"), false);
+        }
+        long solo = counts.getOrDefault(-1, 0L);
+        source.sendSuccess(() -> Component.literal("Solo NPCs | " + solo), false);
+        return counts.size();
+    }
+
+    private static int groupInfo(CommandSourceStack source, int groupId) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(source.getServer());
+        List<NpcProfile> members = data.profiles.values().stream()
+                .filter(npc -> npc.groupId == groupId)
+                .sorted(Comparator.comparing(npc -> npc.name, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+        if (members.isEmpty()) {
+            source.sendFailure(Component.literal(groupId == -1
+                    ? "Список одиночных NPC пуст."
+                    : "Стартовая группа " + groupId + " не найдена."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(
+                (groupId == -1 ? "=== Solo NPCs ===" : "=== Starter Group " + groupId + " ===")
+                        + " | " + members.size() + " members"), false);
+        for (NpcProfile npc : members) {
+            NpcClan clan = data.clan(npc.clanId);
+            source.sendSuccess(() -> Component.literal(npc.name + " | "
+                    + (npc.alive ? "alive" : "dead")
+                    + " | clan: " + (clan == null ? "none" : clan.name)
+                    + " | " + npc.x + " " + npc.y + " " + npc.z), false);
+        }
+        return members.size();
     }
 
     private static int listClans(CommandSourceStack source) {
