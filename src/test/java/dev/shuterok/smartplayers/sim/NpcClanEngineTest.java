@@ -11,6 +11,47 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NpcClanEngineTest {
+
+    @Test
+    void npcNeverAttacksPlayerInItsOwnClanAfterPersonalFeud() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        java.util.UUID playerId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000201");
+        NpcProfile npc = new NpcProfile("npc-own-clan", "Guard", -1, 0, 64, 0);
+        data.profiles.put(npc.uuid, npc);
+        var clan = data.createPlayerClan("Shared Banner", playerId, 0, 64, 0, 0L);
+        assertTrue(data.addNpcToClan(npc.uuid, clan.id));
+        data.adjustRelationship(npc.uuid, playerId.toString(), -100);
+
+        assertFalse(NpcClanEngine.isHostileToPlayer(data, npc, playerId));
+    }
+
+    @Test
+    void npcAttacksPlayerFromClanThatDeclaredWar() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        java.util.UUID playerId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000202");
+        NpcProfile npc = new NpcProfile("npc-war-member", "Raider", -1, 0, 64, 0);
+        data.profiles.put(npc.uuid, npc);
+        var playerClan = data.createPlayerClan("Defenders", playerId, 0, 64, 0, 0L);
+        var npcClan = data.createNpcClan("Raiders", npc.uuid, 0, 64, 0, 0L);
+        data.setClanRelation(npcClan.id, playerClan.id, -80);
+
+        assertTrue(NpcClanEngine.isHostileToPlayer(data, npc, playerId));
+    }
+
+    @Test
+    void personalFeudCanOverrideAllianceWithAnotherClan() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        java.util.UUID playerId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000203");
+        NpcProfile npc = new NpcProfile("npc-personal-feud", "Rival", -1, 0, 64, 0);
+        data.profiles.put(npc.uuid, npc);
+        var playerClan = data.createPlayerClan("Allies", playerId, 0, 64, 0, 0L);
+        var npcClan = data.createNpcClan("Other Allies", npc.uuid, 0, 64, 0, 0L);
+        data.setClanRelation(npcClan.id, playerClan.id, 80);
+        data.adjustRelationship(npc.uuid, playerId.toString(), -70);
+
+        assertTrue(NpcClanEngine.isHostileToPlayer(data, npc, playerId));
+    }
+
     @Test
     void seedsIndependentClansWithoutChangingStartingGroups() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();

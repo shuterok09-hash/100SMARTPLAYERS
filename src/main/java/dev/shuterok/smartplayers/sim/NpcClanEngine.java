@@ -180,9 +180,14 @@ public final class NpcClanEngine {
     }
 
     public static boolean isHostileToPlayer(SmartPlayersSavedData data, NpcProfile npc, UUID playerUuid) {
-        if (npc == null) return false;
-        if (data.relationship(npc.uuid, playerUuid.toString()) <= -55) return true;
+        if (npc == null || playerUuid == null) return false;
         NpcClan playerClan = data.playerClan(playerUuid);
+
+        // A member never attacks their own clan's players, even after a personal dispute.
+        if (playerClan != null && !npc.clanId.isBlank()
+                && playerClan.id.equals(npc.clanId)) return false;
+
+        if (data.relationship(npc.uuid, playerUuid.toString()) <= -55) return true;
         return playerClan != null && !npc.clanId.isBlank()
                 && data.clanRelation(npc.clanId, playerClan.id) <= -55;
     }
