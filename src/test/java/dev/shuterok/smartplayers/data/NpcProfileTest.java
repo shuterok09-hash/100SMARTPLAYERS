@@ -31,8 +31,26 @@ class NpcProfileTest {
         NpcProfile profile = new NpcProfile("npc-3", "Berry", -1, 0, 64, 0);
         profile.addItem("minecraft:sweet_berries", 3);
         profile.addItem("minecraft:crimson_stem", 2);
+        profile.addItem("minecraft:beef", 1);
 
-        assertEquals(3, profile.totalFood());
+        assertEquals(4, profile.totalFood());
         assertEquals(2, profile.totalLogs());
+        assertTrue(NpcProfile.isFood("minecraft:cooked_beef"));
+        assertFalse(NpcProfile.isFood("minecraft:stone"));
+    }
+
+    @Test
+    void professionsAndPersistentCommandDefaultsAreValid() {
+        NpcProfile profile = new NpcProfile("npc-4", "Worker", 1, 0, 64, 0);
+
+        assertTrue(NpcProfile.isProfession("lumberjack"));
+        assertTrue(NpcProfile.isProfession("miner"));
+        assertTrue(NpcProfile.isProfession("farmer"));
+        assertTrue(NpcProfile.isProfession("hunter"));
+        assertTrue(NpcProfile.isProfession("builder"));
+        assertTrue(NpcProfile.isProfession("trader"));
+        assertFalse(NpcProfile.isProfession("wanderer"));
+        assertEquals("autonomous", profile.commandMode);
+        assertEquals("", profile.equippedTool);
     }
 }

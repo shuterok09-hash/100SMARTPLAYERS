@@ -63,4 +63,11 @@ class ClanDiplomacyTest {
         assertFalse(data.areFriendly(unaligned, clanMember));
         assertFalse(data.areHostile(unaligned, clanMember));
     }
+
+    @Test
+    void clanNamesSupportRussianAndAreLengthLimited() {
+        assertEquals("Волки Севера", SmartPlayersSavedData.normalizeClanName("Волки Севера"));
+        assertEquals(24, SmartPlayersSavedData.normalizeClanName("VeryLongClanName_ThatIsLongerThan24").length());
+        assertEquals("Unnamed", SmartPlayersSavedData.normalizeClanName("%%%"));
+    }
 }
