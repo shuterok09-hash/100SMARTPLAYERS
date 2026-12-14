@@ -79,9 +79,9 @@ public final class SmartPlayersSavedData extends SavedData {
     }
 
     public void addBalance(UUID playerId, long amount) {
-        if (amount <= 0L) return;
+        if (playerId == null || amount <= 0L) return;
         String key = playerId.toString();
-        wallets.put(key, Math.min(Long.MAX_VALUE / 2L, getBalance(playerId) + amount));
+        wallets.put(key, saturatingAdd(getBalance(playerId), amount, Long.MAX_VALUE / 2L));
         setDirty();
     }
 
@@ -95,7 +95,7 @@ public final class SmartPlayersSavedData extends SavedData {
     public void addNpcCoins(String npcUuid, long amount) {
         NpcProfile profile = profiles.get(npcUuid);
         if (profile == null || amount <= 0L) return;
-        profile.coins = Math.max(0L, profile.coins + amount);
+        profile.coins = saturatingAdd(profile.coins, amount, Long.MAX_VALUE / 2L);
         setDirty();
     }
 
@@ -321,14 +321,20 @@ public final class SmartPlayersSavedData extends SavedData {
 
     public boolean areFriendly(NpcProfile first, NpcProfile second) {
         if (first == null || second == null) return false;
-        if (first.groupId >= 0 && first.groupId == second.groupId) return true;
         if (!first.clanId.isBlank() && first.clanId.equals(second.clanId)) return true;
+
+        // A declared war or a severe personal feud overrides the old starter-group friendship.
+        if (clanRelation(first.clanId, second.clanId) <= -55
+                || relationship(first.uuid, second.uuid) <= -60) return false;
+
+        if (first.groupId >= 0 && first.groupId == second.groupId) return true;
         if (clanRelation(first.clanId, second.clanId) >= 35) return true;
         return relationship(first.uuid, second.uuid) >= 40;
     }
 
     public boolean areHostile(NpcProfile first, NpcProfile second) {
-        if (first == null || second == null || areFriendly(first, second)) return false;
+        if (first == null || second == null) return false;
+        if (!first.clanId.isBlank() && first.clanId.equals(second.clanId)) return false;
         return clanRelation(first.clanId, second.clanId) <= -55
                 || relationship(first.uuid, second.uuid) <= -60;
     }

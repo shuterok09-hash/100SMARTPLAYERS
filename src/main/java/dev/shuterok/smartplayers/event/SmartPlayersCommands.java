@@ -9,7 +9,10 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.core.registries.BuiltInRegistries;
 
@@ -168,6 +171,97 @@ public final class SmartPlayersCommands {
                         + " | last action: " + profile.lastAction
         ), false);
         return 1;
+    }
+
+
+    private static int lootNpc(CommandSourceStack source, String name)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcProfile npc = data.findProfile(name);
+        if (npc == null) {
+            source.sendFailure(Component.literal("NPC не найден: " + name));
+            return 0;
+        }
+        if (npc.alive) {
+            source.sendFailure(Component.literal("Нельзя обыскать живого NPC."));
+            return 0;
+        }
+        if (!player.level().dimension().identifier().toString().equals("minecraft:overworld")) {
+            source.sendFailure(Component.literal("Офлайн-корпуса NPC доступны для обыска в обычном мире."));
+            return 0;
+        }
+        if (!isNear(player, npc, 16)) {
+            source.sendFailure(Component.literal("Подойди к месту гибели NPC ближе чем на 16 блоков."));
+            return 0;
+        }
+
+        int deliveredStacks = 0;
+        int deliveredItems = 0;
+        for (var entry : new ArrayList<>(npc.inventory.entrySet())) {
+            String itemId = entry.getKey();
+            Integer amount = entry.getValue();
+            if (itemId == null || amount == null || amount <= 0) continue;
+
+            Item item;
+            try {
+                item = BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId));
+            } catch (RuntimeException exception) {
+                continue;
+            }
+            if (item == net.minecraft.world.item.Items.AIR) continue;
+
+            int remaining = amount;
+            while (remaining > 0) {
+                int count = Math.min(64, remaining);
+                ItemStack stack = new ItemStack(item, count);
+                if (!player.getInventory().add(stack)) {
+                    player.level().addFreshEntity(new ItemEntity(
+                            player.level(), player.getX(), player.getY(), player.getZ(), stack));
+                }
+                deliveredStacks++;
+                deliveredItems += count;
+                remaining -= count;
+            }
+            npc.inventory.remove(itemId);
+        }
+
+        if (npc.equippedTool != null && !npc.equippedTool.isBlank()) {
+            try {
+                Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(npc.equippedTool));
+                if (item != net.minecraft.world.item.Items.AIR) {
+                    ItemStack stack = new ItemStack(item);
+                    if (!player.getInventory().add(stack)) {
+                        player.level().addFreshEntity(new ItemEntity(
+                                player.level(), player.getX(), player.getY(), player.getZ(), stack));
+                    }
+                    deliveredStacks++;
+                    deliveredItems++;
+                }
+                npc.equippedTool = "";
+            } catch (RuntimeException exception) {
+                // Keep an unrecognized equipment ID so it can be recovered after a mod/API update.
+            }
+        }
+
+        long coins = Math.max(0L, npc.coins);
+        if (coins > 0L) {
+            data.addBalance(player.getUUID(), coins);
+            npc.coins = 0L;
+        }
+        data.changed();
+
+        if (deliveredStacks == 0 && coins == 0L) {
+            source.sendFailure(Component.literal("В профиле погибшего NPC больше не осталось добычи. Его физические предметы могли выпасть на землю при смерти."));
+            return 0;
+        }
+        final int itemsFound = deliveredItems;
+        final int stacksFound = deliveredStacks;
+        final long coinsFound = coins;
+        source.sendSuccess(() -> Component.literal("Обыск " + npc.name + " завершён: "
+                + itemsFound + " предметов в " + stacksFound
+                + " стеках, " + coinsFound + " coins. Предметы, не поместившиеся в инвентарь, выброшены рядом."), false);
+        return deliveredStacks + (coins > 0L ? 1 : 0);
     }
 
     private static int giftNpc(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
