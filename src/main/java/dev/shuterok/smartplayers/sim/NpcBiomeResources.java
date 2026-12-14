@@ -150,4 +150,49 @@ public final class NpcBiomeResources {
         if (roll < 93) return "minecraft:raw_copper";
         return "minecraft:raw_gold";
     }
+
+    /** Capacity of one 64x64 off-screen region. Zero means the biome cannot supply the resource. */
+    public static int resourceCapacity(String biomeId, String resource) {
+        String biome = path(biomeId);
+        return switch (resource == null ? "" : resource) {
+            case "wood" -> logForBiome(biomeId).isBlank() ? 0
+                    : (biome.contains("forest") || biome.contains("taiga")
+                    || biome.contains("jungle") || biome.contains("wooded") ? 64 : 32);
+            case "ore" -> biome.contains("badlands") || biome.contains("mountain")
+                    || biome.contains("peaks") ? 36 : 20;
+            case "food" -> biome.contains("desert") || biome.contains("badlands") ? 10
+                    : biome.contains("ocean") || biome.equals("river") ? 20 : 32;
+            case "stone" -> biome.contains("mountain") || biome.contains("peaks")
+                    || biome.contains("dripstone") || biome.contains("deep_dark") ? 80 : 40;
+            case "wool" -> sheepWoolForBiome(biomeId).isBlank() ? 0 : 20;
+            case "farm" -> 48;
+            default -> 0;
+        };
+    }
+
+    /** Number of in-game ticks between gradual natural replenishment events. */
+    public static long resourceRegrowthInterval(String resource) {
+        return switch (resource == null ? "" : resource) {
+            case "wood" -> 24_000L;
+            case "ore" -> 240_000L;
+            case "food" -> 6_000L;
+            case "stone" -> 48_000L;
+            case "wool" -> 12_000L;
+            case "farm" -> 4_000L;
+            default -> Long.MAX_VALUE;
+        };
+    }
+
+    /** Amount returned to a depleted regional pool per regrowth interval. */
+    public static int resourceRegrowthAmount(String resource) {
+        return switch (resource == null ? "" : resource) {
+            case "wood" -> 8;
+            case "ore" -> 1;
+            case "food" -> 8;
+            case "stone" -> 4;
+            case "wool" -> 4;
+            case "farm" -> 12;
+            default -> 0;
+        };
+    }
 }

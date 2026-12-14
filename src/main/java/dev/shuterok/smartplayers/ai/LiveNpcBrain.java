@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.ai;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
 import dev.shuterok.smartplayers.sim.NpcLootTable;
@@ -67,19 +68,52 @@ public final class LiveNpcBrain {
             NpcFarming.workFarm(level, profile);
         }
         maintainHunger(level, npc, profile);
-        if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) return;
-        if (npc.getTarget() != null) return;
-        if (obeyPlayerCommand(level, npc, profile)) return;
-        if (handleGroundPickup(level, npc, profile, data)) return;
+        long now = level.getGameTime();
+        if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) {
+            NpcTaskPlanner.activate(profile, "combat", now);
+            return;
+        }
+        if (npc.getTarget() != null) {
+            NpcTaskPlanner.activate(profile, "combat", now);
+            return;
+        }
+        if (obeyPlayerCommand(level, npc, profile)) {
+            NpcTaskPlanner.activate(profile, "command", now);
+            return;
+        }
+        if (handleGroundPickup(level, npc, profile, data)) {
+            NpcTaskPlanner.activate(profile, "pickup", now);
+            return;
+        }
 
-        if (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile)) {
+        int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
+        int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
+        boolean needsFood = profile.hunger < foodThreshold && profile.totalFood() < foodReserve;
+        boolean needsFurnishing = profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished;
+        boolean needsHouseUpgrade = profile.homeFurnished && !profile.virtualHomePending
+                && NpcHouseBuilder.nextAffordableTier(profile) > 0;
+        boolean needsFacility = profile.homeFurnished && !profile.virtualHomePending
+                && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
+        String selectedTask = NpcTaskPlanner.select(profile, now,
+                new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
+                new NpcTaskPlanner.Candidate("construction",
+                        NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile) ? 86 : -1),
+                new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
+                new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
+                new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
+                new NpcTaskPlanner.Candidate("resource_gather", 34),
+                new NpcTaskPlanner.Candidate("explore", 1));
+
+        if ("construction".equals(selectedTask)
+                && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile))) {
             handleConstructionWork(level, npc, profile, data);
             return;
         }
 
         // A completed house is not considered livable until the NPC has crafted and
         // installed its bed, storage, workbench, furnace and lighting from real materials.
-        if (profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished) {
+        if ("home_furnishing".equals(selectedTask)
+                && profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished) {
             if (NpcHomeFurnishing.prepareNextItem(profile)) data.changed();
 
             if (NpcHomeFurnishing.needsWool(profile)
@@ -112,7 +146,7 @@ public final class LiveNpcBrain {
             }
         }
 
-        if (profile.homeFurnished && !profile.virtualHomePending
+        if ("house_upgrade".equals(selectedTask) && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
             NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
             if (NpcHouseBuilder.isConstructing(profile)) {
@@ -121,7 +155,7 @@ public final class LiveNpcBrain {
             }
         }
 
-        if (profile.homeFurnished && !profile.virtualHomePending
+        if ("facility_build".equals(selectedTask) && profile.homeFurnished && !profile.virtualHomePending
                 && !NpcSettlementBuilder.nextFacilityId(profile).isBlank()) {
             NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
             if (NpcSettlementBuilder.isConstructing(profile)) {
@@ -130,9 +164,7 @@ public final class LiveNpcBrain {
             }
         }
 
-        int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
-        int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
-        if (profile.hunger < foodThreshold && profile.totalFood() < foodReserve) {
+        if ("food".equals(selectedTask) && needsFood) {
             BlockPos foodSource = findNearestFoodSource(level, npc, npc.blockPosition());
             if (foodSource != null) {
                 double foodDistance = npc.distanceToSqr(
@@ -144,6 +176,7 @@ public final class LiveNpcBrain {
                         npc.getNavigation().stop();
                         npc.resetNavigationProgress();
                         profile.lastAction = "changed task after an unreachable food source";
+                        NpcTaskPlanner.fail(profile, level.getGameTime());
                     } else {
                         return;
                     }
@@ -151,8 +184,11 @@ public final class LiveNpcBrain {
                     npc.resetNavigationProgress();
                     npc.getNavigation().stop();
                     gatherFoodSource(level, foodSource, profile, data);
+                    NpcTaskPlanner.complete(profile);
                     return;
                 }
+            } else {
+                NpcTaskPlanner.fail(profile, level.getGameTime());
             }
         }
 
@@ -207,6 +243,7 @@ public final class LiveNpcBrain {
                 npc.setTargetLog(null);
                 npc.setNextResourceSearch(level.getGameTime() + 10L);
                 profile.lastAction = "changed task after a blocked route";
+                NpcTaskPlanner.fail(profile, level.getGameTime());
                 data.changed();
             }
             return;

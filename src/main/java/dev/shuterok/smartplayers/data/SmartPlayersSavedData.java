@@ -89,6 +89,8 @@ public final class SmartPlayersSavedData extends SavedData {
     public final Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
     public final Map<String, Integer> relationships = new LinkedHashMap<>();
     public final Map<String, Integer> clanRelations = new LinkedHashMap<>();
+    /** Shared finite natural-resource pools for virtual work in unloaded 64x64 regions. */
+    public final Map<String, NpcResourcePool> resourcePools = new LinkedHashMap<>();
     /** Positions placed by entities, used to prevent mining rewards from being farmed by re-breaking builds. */
     public final Set<String> placedRewardBlocks = new LinkedHashSet<>();
     public long nextListingId = 1L;
@@ -547,6 +549,7 @@ public final class SmartPlayersSavedData extends SavedData {
         snapshot.pendingPlayerInvites = pendingPlayerInvites;
         snapshot.relationships = relationships;
         snapshot.clanRelations = clanRelations;
+        snapshot.resourcePools = resourcePools;
         snapshot.placedRewardBlocks = placedRewardBlocks;
         snapshot.nextListingId = nextListingId;
         snapshot.populationCreated = populationCreated;
@@ -576,6 +579,7 @@ public final class SmartPlayersSavedData extends SavedData {
                 if (snapshot.pendingPlayerInvites != null) data.pendingPlayerInvites.putAll(snapshot.pendingPlayerInvites);
                 if (snapshot.relationships != null) data.relationships.putAll(snapshot.relationships);
                 if (snapshot.clanRelations != null) data.clanRelations.putAll(snapshot.clanRelations);
+                if (snapshot.resourcePools != null) data.resourcePools.putAll(snapshot.resourcePools);
                 if (snapshot.placedRewardBlocks != null) data.placedRewardBlocks.addAll(snapshot.placedRewardBlocks);
                 data.nextListingId = Math.max(1L, snapshot.nextListingId);
                 data.populationCreated = snapshot.populationCreated;
@@ -599,6 +603,14 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
             if (profile.structureSites == null) profile.structureSites = new LinkedHashMap<>();
             if (profile.pendingDeathInventory == null) profile.pendingDeathInventory = new LinkedHashMap<>();
+            if (profile.taskCooldowns == null) profile.taskCooldowns = new LinkedHashMap<>();
+            if (profile.taskFailures == null) profile.taskFailures = new LinkedHashMap<>();
+            if (profile.activeTask == null || profile.activeTask.isBlank()) profile.activeTask = "idle";
+            profile.taskCooldowns.entrySet().removeIf(task -> task.getKey() == null || task.getKey().isBlank()
+                    || task.getValue() == null || task.getValue() <= 0L);
+            profile.taskFailures.entrySet().removeIf(task -> task.getKey() == null || task.getKey().isBlank()
+                    || task.getValue() == null || task.getValue() <= 0);
+            profile.taskFailures.replaceAll((task, failures) -> Math.min(10, failures));
             Map<String, Integer> sanitizedDeathInventory = new LinkedHashMap<>();
             for (Map.Entry<String, Integer> item : profile.pendingDeathInventory.entrySet()) {
                 if (item.getKey() == null || item.getKey().isBlank()
@@ -761,6 +773,19 @@ public final class SmartPlayersSavedData extends SavedData {
             entry.setValue(clamp(entry.getValue(), -100, 100));
         }
 
+        resourcePools.entrySet().removeIf(entry -> entry.getKey() == null || entry.getKey().isBlank()
+                || entry.getValue() == null);
+        for (NpcResourcePool pool : resourcePools.values()) {
+            pool.stock = Math.max(0, Math.min(4096, pool.stock));
+            pool.lastRegrowTick = Math.max(0L, pool.lastRegrowTick);
+        }
+        while (resourcePools.size() > 100_000) {
+            var iterator = resourcePools.keySet().iterator();
+            if (!iterator.hasNext()) break;
+            iterator.next();
+            iterator.remove();
+        }
+
         placedRewardBlocks.removeIf(key -> key == null || key.isBlank());
         while (placedRewardBlocks.size() > 100_000) {
             var iterator = placedRewardBlocks.iterator();
@@ -828,6 +853,7 @@ public final class SmartPlayersSavedData extends SavedData {
         Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
         Map<String, Integer> relationships = new LinkedHashMap<>();
         Map<String, Integer> clanRelations = new LinkedHashMap<>();
+        Map<String, NpcResourcePool> resourcePools = new LinkedHashMap<>();
         Set<String> placedRewardBlocks = new LinkedHashSet<>();
         long nextListingId = 1L;
         boolean populationCreated;

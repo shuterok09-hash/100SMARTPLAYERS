@@ -44,6 +44,14 @@ public final class NpcProfile {
     public long lastStarvationTick = -1L;
     public long lastSocialTick;
     public int decisions;
+    /** Current autonomous task; persisted so navigation does not oscillate between goals. */
+    public String activeTask = "idle";
+    public long activeTaskSince;
+    public long activeTaskDeadline;
+    public int taskSwitches;
+    /** Per-task exponential backoff after repeated unreachable or failed objectives. */
+    public Map<String, Long> taskCooldowns = new HashMap<>();
+    public Map<String, Integer> taskFailures = new HashMap<>();
     public int kills;
     public int deaths;
     public int respawnCount;

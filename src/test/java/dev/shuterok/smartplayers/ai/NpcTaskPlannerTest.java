@@ -1,0 +1,53 @@
+package dev.shuterok.smartplayers.ai;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class NpcTaskPlannerTest {
+    private static NpcTaskPlanner.Candidate task(String id, int priority) {
+        return new NpcTaskPlanner.Candidate(id, priority);
+    }
+
+    @Test
+    void keepsCurrentObjectiveUntilAnotherTaskIsMeaningfullyMoreUrgent() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        assertEquals("gather", NpcTaskPlanner.select(profile, 100,
+                task("gather", 55), task("build", 45)));
+        long started = profile.activeTaskSince;
+
+        assertEquals("gather", NpcTaskPlanner.select(profile, 120,
+                task("gather", 55), task("build", 70)));
+        assertEquals(started, profile.activeTaskSince);
+
+        assertEquals("eat", NpcTaskPlanner.select(profile, 121,
+                task("gather", 55), task("eat", 100)));
+        assertEquals(2, profile.taskSwitches);
+    }
+
+    @Test
+    void invalidObjectivesAreReplacedAndFailedOnesReceiveBackoff() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        assertEquals("build", NpcTaskPlanner.select(profile, 100, task("build", 70)));
+        NpcTaskPlanner.fail(profile, 110);
+
+        assertEquals("gather", NpcTaskPlanner.select(profile, 111,
+                task("build", 70), task("gather", 45)));
+        assertEquals("build", NpcTaskPlanner.select(profile, 151,
+                task("build", 70), task("gather", 45)));
+    }
+
+    @Test
+    void completionClearsFailureStreakAndAllowsImmediateRetry() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        assertEquals("mine", NpcTaskPlanner.select(profile, 1, task("mine", 60)));
+        NpcTaskPlanner.fail(profile, 2);
+        assertEquals(1, profile.taskFailures.get("mine"));
+
+        NpcTaskPlanner.activate(profile, "trade", 3);
+        NpcTaskPlanner.complete(profile);
+        assertEquals("idle", profile.activeTask);
+        assertFalse(profile.taskFailures.containsKey("trade"));
+    }
+}
