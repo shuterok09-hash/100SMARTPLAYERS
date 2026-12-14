@@ -9,21 +9,40 @@ public final class NpcCombatTaskWatchdog {
     private NpcCombatTaskWatchdog() {
     }
 
-    /** Returns true when the target changed or its health was reduced. */
+    /** Backward-compatible health-only observation for callers without an entity position. */
     public static boolean observe(NpcProfile profile, String targetId, float health, long now) {
+        return observe(profile, targetId, health, Double.NaN, now);
+    }
+
+    /**
+     * Returns true when the target changes, takes damage, or gets materially closer.
+     * Distance progress prevents a reachable but distant target from timing out while
+     * the NPC is still navigating toward it.
+     */
+    public static boolean observe(NpcProfile profile, String targetId, float health,
+                                  double distanceSquared, long now) {
         if (profile == null || targetId == null || targetId.isBlank() || !Float.isFinite(health)) return false;
+        boolean hasDistance = Double.isFinite(distanceSquared) && distanceSquared >= 0.0D;
         if (!targetId.equals(profile.combatTargetId) || now < profile.combatLastProgressTick) {
             profile.combatTargetId = targetId;
             profile.combatTargetHealth = health;
+            profile.combatTargetDistanceSquared = hasDistance ? distanceSquared : -1.0D;
             profile.combatLastProgressTick = now;
             return true;
         }
-        if (health < profile.combatTargetHealth - 0.01F) {
-            profile.combatTargetHealth = health;
-            profile.combatLastProgressTick = now;
-            return true;
-        }
+
+        boolean healthProgress = health < profile.combatTargetHealth - 0.01F;
         if (health > profile.combatTargetHealth) profile.combatTargetHealth = health;
+
+        boolean distanceProgress = hasDistance && profile.combatTargetDistanceSquared >= 0.0D
+                && distanceSquared <= profile.combatTargetDistanceSquared - 1.0D;
+        if (hasDistance) profile.combatTargetDistanceSquared = distanceSquared;
+
+        if (healthProgress || distanceProgress) {
+            profile.combatTargetHealth = Math.min(profile.combatTargetHealth, health);
+            profile.combatLastProgressTick = now;
+            return true;
+        }
         return false;
     }
 
@@ -55,6 +74,7 @@ public final class NpcCombatTaskWatchdog {
         if (profile == null) return;
         profile.combatTargetId = "";
         profile.combatTargetHealth = -1.0F;
+        profile.combatTargetDistanceSquared = -1.0D;
         profile.combatLastProgressTick = 0L;
     }
 }

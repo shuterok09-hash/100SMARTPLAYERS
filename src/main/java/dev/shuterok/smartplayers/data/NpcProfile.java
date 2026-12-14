@@ -76,6 +76,8 @@ public final class NpcProfile {
     /** Last live combat target and health snapshot for the combat-progress watchdog. */
     public String combatTargetId = "";
     public float combatTargetHealth = -1.0F;
+    /** Last observed squared distance to the active hostile target; used to detect approach progress. */
+    public double combatTargetDistanceSquared = -1.0D;
     public long combatLastProgressTick;
     /** Last off-screen hostile encounter check, persisted to avoid repeated rolls. */
     public long lastThreatTick;

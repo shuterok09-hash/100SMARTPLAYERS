@@ -75,6 +75,7 @@ public final class NpcRespawnManager {
         profile.activeTaskSince = 0L;
         profile.combatTargetId = "";
         profile.combatTargetHealth = -1.0F;
+        profile.combatTargetDistanceSquared = -1.0D;
         profile.combatLastProgressTick = 0L;
         profile.lastThreatTick = now;
         profile.activeTaskDeadline = 0L;

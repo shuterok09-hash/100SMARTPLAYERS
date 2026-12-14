@@ -31,6 +31,25 @@ class NpcCombatTaskWatchdogTest {
     }
 
     @Test
+    void closingDistanceCountsAsProgressBeforeTheFirstHit() {
+        NpcProfile profile = new NpcProfile("fighter", "Fighter", -1, 0, 64, 0);
+        assertTrue(NpcCombatTaskWatchdog.observe(profile, "zombie-a", 20.0F, 100.0D, 100));
+        assertFalse(NpcCombatTaskWatchdog.timedOut(profile, 1_299, 1_200));
+
+        assertTrue(NpcCombatTaskWatchdog.observe(profile, "zombie-a", 20.0F, 64.0D, 1_000));
+        assertFalse(NpcCombatTaskWatchdog.timedOut(profile, 2_199, 1_200));
+        assertTrue(NpcCombatTaskWatchdog.timedOut(profile, 2_200, 1_200));
+    }
+
+    @Test
+    void aTargetThatKeepsMovingAwayDoesNotFakeProgress() {
+        NpcProfile profile = new NpcProfile("fighter", "Fighter", -1, 0, 64, 0);
+        assertTrue(NpcCombatTaskWatchdog.observe(profile, "zombie-a", 20.0F, 25.0D, 100));
+        assertFalse(NpcCombatTaskWatchdog.observe(profile, "zombie-a", 20.0F, 40.0D, 200));
+        assertTrue(NpcCombatTaskWatchdog.timedOut(profile, 1_300, 1_200));
+    }
+
+    @Test
     void targetHealingDoesNotCountAsCombatProgress() {
         NpcProfile profile = new NpcProfile("fighter", "Fighter", -1, 0, 64, 0);
         assertTrue(NpcCombatTaskWatchdog.observe(profile, "zombie-a", 15.0F, 100));

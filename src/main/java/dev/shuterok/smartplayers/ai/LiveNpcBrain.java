@@ -92,7 +92,8 @@ public final class LiveNpcBrain {
             }
             NpcTaskPlanner.activate(profile, "combat", now);
             boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
-                    currentTarget.getUUID().toString(), currentTarget.getHealth(), now);
+                    currentTarget.getUUID().toString(), currentTarget.getHealth(),
+                    npc.distanceToSqr(currentTarget), now);
             if (NpcCombatTaskWatchdog.timedOut(profile, now, 1_200L)) {
                 NpcCombatTaskWatchdog.reject(profile, currentTarget.getUUID().toString(), now + 1_200L);
                 npc.setTarget(null);
