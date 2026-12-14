@@ -25,6 +25,25 @@ class NpcDeathLootTest {
     }
 
     @Test
+    void legacyDeadNpcMigrationPreservesItsLastSavedCoordinatesEvenWithoutDrops() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile npc = new NpcProfile("npc-legacy-dead", "Legacy", -1, 123, 67, -45);
+        npc.alive = false;
+        npc.health = 0;
+        npc.deaths = 1;
+        data.profiles.put(npc.uuid, npc);
+
+        data.repairIndexes();
+
+        assertEquals(123, npc.deathX);
+        assertEquals(67, npc.deathY);
+        assertEquals(-45, npc.deathZ);
+        assertTrue(npc.deathPositionSaved);
+        assertTrue(npc.respawnAtTick > 0L);
+        assertFalse(npc.pendingDeathDrops);
+    }
+
+    @Test
     void emptyOffscreenDeathDoesNotCreateAnUnnecessaryDropJob() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
         NpcProfile npc = new NpcProfile("npc-empty", "Empty", -1, 0, 64, 0);
