@@ -279,8 +279,9 @@ public final class NpcHouseBuilder {
                 maxY = Math.max(maxY, groundY);
             }
         }
-        if (maxY - minY > 1) return null;
-        int baseY = maxY;
+        // Cut back up to three blocks of natural slope, using the lowest point as the finished floor.
+        if (maxY - minY > 3) return null;
+        int baseY = minY;
         int maxBuildHeight = wallHeight(tier) + roofHeight(tier) + 2;
         for (int dx = -extent; dx <= extent; dx++) {
             for (int dz = -extent; dz <= extent; dz++) {
