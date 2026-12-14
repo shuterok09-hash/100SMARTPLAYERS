@@ -175,7 +175,7 @@ public final class NpcSimulation {
                 level.getSeed() ^ profile.uuid.hashCode() ^ level.getGameTime()
         );
 
-        if (!profile.homeBuilt && profile.totalLogs() >= 8 && buildSmallShelter(level, profile)) {
+        if (!profile.homeBuilt && profile.totalLogs() >= 9 && buildSmallShelter(level, profile)) {
             profile.lastAction = "built a shelter";
         } else {
             BlockPos log = findNearbyLog(level, profile, 7);
@@ -229,29 +229,31 @@ public final class NpcSimulation {
     }
 
     private static boolean buildSmallShelter(ServerLevel level, NpcProfile profile) {
-        int baseY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.x, profile.z) - 1;
+        int baseY = profile.y - 1;
         int x = profile.x;
         int z = profile.z;
+        BlockPos floor = new BlockPos(x, baseY, z);
 
+        if (!level.hasChunkAt(floor) || level.getBlockState(floor).isAir()) return false;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                for (int dy = 1; dy <= 4; dy++) {
+                for (int dy = 1; dy <= 3; dy++) {
                     BlockPos check = new BlockPos(x + dx, baseY + dy, z + dz);
                     if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) return false;
                 }
             }
         }
 
-        if (!takeAnyLogs(profile, 8)) return false;
+        if (!takeAnyLogs(profile, 9)) return false;
 
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                level.setBlock(new BlockPos(x + dx, baseY + 1, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
-                level.setBlock(new BlockPos(x + dx, baseY + 4, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
-                for (int dy = 2; dy <= 3; dy++) {
+                level.setBlock(new BlockPos(x + dx, baseY, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x + dx, baseY + 3, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                for (int dy = 1; dy <= 2; dy++) {
                     boolean perimeter = Math.abs(dx) == 1 || Math.abs(dz) == 1;
-                    boolean doorway = dz == 1 && dx == 0;
-                    if (perimeter && !(doorway && dy == 2)) {
+                    boolean doorway = dz == 1 && dx == 0 && dy == 1;
+                    if (perimeter && !doorway) {
                         level.setBlock(new BlockPos(x + dx, baseY + dy, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
                     }
                 }
@@ -259,6 +261,9 @@ public final class NpcSimulation {
         }
 
         profile.homeBuilt = true;
+        profile.homeX = x;
+        profile.homeY = baseY;
+        profile.homeZ = z;
         return true;
     }
 

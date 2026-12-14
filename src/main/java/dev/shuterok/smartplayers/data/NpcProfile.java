@@ -15,6 +15,9 @@ public final class NpcProfile {
     public int decisions;
     public boolean alive = true;
     public boolean homeBuilt;
+    public int homeX;
+    public int homeY;
+    public int homeZ;
     public String lastAction = "spawned";
     public Map<String, Integer> inventory = new HashMap<>();
 

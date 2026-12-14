@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.entity;
 
-import net.minecraft.nbt.CompoundTag;
+import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -23,6 +24,10 @@ import net.minecraft.world.level.storage.ValueOutput;
 public class SmartPlayerEntity extends PathfinderMob {
     private int groupId = -1;
     private String npcName = "Player";
+    private BlockPos targetLog;
+    private int choppingTicks;
+    private long nextResourceSearch;
+    private int brainTicker;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -50,6 +55,15 @@ public class SmartPlayerEntity extends PathfinderMob {
         this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Monster.class, true));
     }
 
+    @Override
+    public void tick() {
+        super.tick();
+        if (!this.level().isClientSide() && ++this.brainTicker >= 10) {
+            this.brainTicker = 0;
+            LiveNpcBrain.tick(this);
+        }
+    }
+
     public void initializeProfile(String name, int groupId) {
         this.npcName = name;
         this.groupId = groupId;
@@ -64,6 +78,31 @@ public class SmartPlayerEntity extends PathfinderMob {
 
     public String getNpcName() {
         return npcName;
+    }
+
+    public BlockPos getTargetLog() {
+        return targetLog;
+    }
+
+    public void setTargetLog(BlockPos targetLog) {
+        this.targetLog = targetLog;
+        this.choppingTicks = 0;
+    }
+
+    public int getChoppingTicks() {
+        return choppingTicks;
+    }
+
+    public int incrementChoppingTicks() {
+        return ++this.choppingTicks;
+    }
+
+    public long getNextResourceSearch() {
+        return nextResourceSearch;
+    }
+
+    public void setNextResourceSearch(long nextResourceSearch) {
+        this.nextResourceSearch = nextResourceSearch;
     }
 
     @Override
