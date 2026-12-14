@@ -418,7 +418,7 @@ public final class NpcMarketplace {
                                                ItemStack stack, String itemId, int count,
                                                long price, SmartPlayersSavedData data) {
         if (count <= 0 || count > stack.getCount() || price <= 0L || buyer.coins < price) return false;
-        if ((long) buyer.totalItems() + count > NpcItemPickupPolicy.INVENTORY_CAPACITY) {
+        if (!NpcMarketDemand.canStore(buyer.totalItems(), count)) {
             // Refuse the transaction rather than charging the NPC for an item its profile cannot hold.
             return false;
         }
