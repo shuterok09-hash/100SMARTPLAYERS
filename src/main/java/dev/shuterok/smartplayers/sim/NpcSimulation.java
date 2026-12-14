@@ -5,6 +5,7 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
+import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
@@ -221,6 +222,7 @@ public final class NpcSimulation {
             entity.initializeProfile(profile.name, profile.groupId);
             entity.snapTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
             entity.setHealth(Math.max(1.0F, Math.min(20.0F, profile.health)));
+            LiveNpcBrain.restoreEquipment(entity, profile);
             level.addFreshEntity(entity);
         }
     }

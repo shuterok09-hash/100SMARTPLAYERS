@@ -29,6 +29,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     private int choppingTicks;
     private long nextResourceSearch;
     private int brainTicker;
+    private boolean smartPlayersEquipmentInitialized;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -81,6 +82,14 @@ public class SmartPlayerEntity extends PathfinderMob {
         this.setCustomName(Component.literal(name));
         this.setCustomNameVisible(true);
         this.setPersistenceRequired();
+    }
+
+    public boolean isSmartPlayersEquipmentInitialized() {
+        return smartPlayersEquipmentInitialized;
+    }
+
+    public void setSmartPlayersEquipmentInitialized(boolean initialized) {
+        this.smartPlayersEquipmentInitialized = initialized;
     }
 
     public int getGroupId() {

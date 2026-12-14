@@ -42,6 +42,7 @@ public final class LiveNpcBrain {
         profile.z = npc.blockPosition().getZ();
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
+        if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         craftFood(profile);
         NpcFarming.plantNearby(level, npc.blockPosition(), profile);
         NpcFarming.createFarmPlot(level, profile);
@@ -49,6 +50,7 @@ public final class LiveNpcBrain {
         equipTool(npc, profile);
         NpcArmorCrafting.craftBestArmor(profile);
         equipArmor(npc, profile);
+        npc.setSmartPlayersEquipmentInitialized(true);
         maintainHunger(level, npc, profile);
         if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) return;
         if (npc.getTarget() != null) return;
@@ -310,12 +312,25 @@ public final class LiveNpcBrain {
         data.changed();
     }
 
+    /** Restores saved equipment before a materialized NPC can be attacked. */
+    public static void restoreEquipment(SmartPlayerEntity npc, NpcProfile profile) {
+        if (npc == null || profile == null) return;
+        equipTool(npc, profile);
+        equipArmor(npc, profile);
+        npc.setSmartPlayersEquipmentInitialized(true);
+    }
+
     /** Syncs armor only after vanilla has applied damage and durability loss. */
     public static void onDamaged(SmartPlayerEntity npc) {
         if (!(npc.level() instanceof ServerLevel level)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = data.profile(npc.getUUID().toString());
         if (profile == null) return;
+        if (!npc.isSmartPlayersEquipmentInitialized()) {
+            restoreEquipment(npc, profile);
+            data.changed();
+            return;
+        }
         syncArmorSlot(npc, profile, EquipmentSlot.HEAD, "helmet");
         syncArmorSlot(npc, profile, EquipmentSlot.CHEST, "chestplate");
         syncArmorSlot(npc, profile, EquipmentSlot.LEGS, "leggings");
