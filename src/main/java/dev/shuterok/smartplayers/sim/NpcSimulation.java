@@ -5,6 +5,7 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
+import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
@@ -114,6 +115,9 @@ public final class NpcSimulation {
         if (tick % 20L == 0L) {
             materializeNearby(level, data);
         }
+        if (tick % 1200L == 0L) {
+            NpcMarketplace.tick(level, data);
+        }
 
         if (data.profiles.isEmpty() || tick % 5L != 0L) return;
 
@@ -205,6 +209,8 @@ public final class NpcSimulation {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
                 if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+                // Never generate/load a neighbouring chunk just to search it for resources.
+                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
                 for (int dy = 0; dy <= 7; dy++) {
                     BlockPos candidate = new BlockPos(x, groundY + dy, z);

@@ -5,6 +5,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.data.AuctionListing;
+import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -48,11 +49,23 @@ public final class AuctionCommands {
         data.auction.values().stream()
                 .sorted(Comparator.comparingLong(listing -> listing.id))
                 .limit(30)
-                .forEach(listing -> source.sendSuccess(() -> Component.literal(
-                        "#" + listing.id + " | " + listing.sellerName + " | " + listing.price + " coins"
-                ), false));
+                .forEach(listing -> {
+                    String itemLabel = describeStack(listing.stackData);
+                    source.sendSuccess(() -> Component.literal(
+                            "#" + listing.id + " | " + itemLabel + " | " + listing.sellerName + " | " + listing.price + " coins"
+                    ), false);
+                });
         if (data.auction.isEmpty()) source.sendSuccess(() -> Component.literal("Лотов пока нет."), false);
         return data.auction.size();
+    }
+
+    private static String describeStack(String serialized) {
+        try {
+            ItemStack stack = ItemStack.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(serialized)).getOrThrow();
+            return stack.getCount() + "x " + stack.getHoverName().getString();
+        } catch (RuntimeException exception) {
+            return "повреждённый предмет";
+        }
     }
 
     private static int sell(CommandSourceStack source, long price) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -106,10 +119,16 @@ public final class AuctionCommands {
 
         if (!data.withdraw(buyer.getUUID(), listing.price)) return 0;
         data.removeListing(id);
-        try {
-            UUID sellerId = UUID.fromString(listing.sellerUuid);
-            data.addBalance(sellerId, listing.price);
-        } catch (IllegalArgumentException ignored) {
+        NpcProfile npcSeller = data.profile(listing.sellerUuid);
+        if (npcSeller != null) {
+            npcSeller.coins = Math.max(0L, npcSeller.coins + listing.price);
+            data.changed();
+        } else {
+            try {
+                UUID sellerId = UUID.fromString(listing.sellerUuid);
+                data.addBalance(sellerId, listing.price);
+            } catch (IllegalArgumentException ignored) {
+            }
         }
 
         if (!buyer.getInventory().add(stack)) {
