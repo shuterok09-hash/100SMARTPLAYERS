@@ -208,12 +208,14 @@ public final class NpcSimulation {
                 data.changed();
             }
 
+            UUID npcUuid = UUID.fromString(profile.uuid);
+            // Existing live entities own their coordinates; only materialize missing entities.
+            if (level.getEntity(npcUuid) != null) continue;
             BlockPos pos = findSafeSpawnPosition(level, profile.x, profile.y, profile.z);
             if (pos == null) continue;
             profile.x = pos.getX();
             profile.y = pos.getY();
             profile.z = pos.getZ();
-            if (level.getEntity(UUID.fromString(profile.uuid)) != null) continue;
 
             boolean nearPlayer = level.players().stream().anyMatch(player ->
                     player.blockPosition().distSqr(pos) <= 64.0D * 64.0D);
@@ -221,7 +223,7 @@ public final class NpcSimulation {
 
             SmartPlayerEntity entity = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
             if (entity == null) continue;
-            entity.setUUID(UUID.fromString(profile.uuid));
+            entity.setUUID(npcUuid);
             entity.initializeProfile(profile.name, profile.groupId);
             entity.snapTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
             entity.setHealth(Math.max(1.0F, Math.min(20.0F, profile.health)));
