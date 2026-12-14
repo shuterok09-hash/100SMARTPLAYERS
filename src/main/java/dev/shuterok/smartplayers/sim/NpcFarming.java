@@ -103,7 +103,7 @@ public final class NpcFarming {
                     BlockState ground = level.getBlockState(soil);
                     if (!ground.is(Blocks.DIRT) && !ground.is(Blocks.GRASS_BLOCK)
                             && !ground.is(Blocks.COARSE_DIRT)) continue;
-                    if (!hasNearbyWater(level, soil)) continue;
+                    if (!hasNearbySourceWater(level, soil)) continue;
 
                     level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
                     NpcToolCrafting.damageTool(profile);
@@ -218,14 +218,15 @@ public final class NpcFarming {
                 || profile.countItem("minecraft:potato") > 0;
     }
 
-    private static boolean hasNearbyWater(ServerLevel level, BlockPos soil) {
+    public static boolean hasNearbySourceWater(ServerLevel level, BlockPos soil) {
+        if (level == null || soil == null) return false;
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 for (int dy = -1; dy <= 1; dy++) {
                     BlockPos water = soil.offset(dx, dy, dz);
                     if (!level.hasChunkAt(water)) continue;
-                    BlockState state = level.getBlockState(water);
-                    if (state.is(Blocks.WATER) && state.getFluidState().isSource()) return true;
+                    var fluid = level.getFluidState(water);
+                    if (!fluid.isEmpty() && fluid.isSource()) return true;
                 }
             }
         }
