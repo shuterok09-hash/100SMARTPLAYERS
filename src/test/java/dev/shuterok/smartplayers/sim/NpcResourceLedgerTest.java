@@ -26,6 +26,19 @@ class NpcResourceLedgerTest {
     }
 
     @Test
+    void resourceRegrowthSaturatesInsteadOfOverflowingAfterAnExtremeOfflinePeriod() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile profile = new NpcProfile("long-offline", "Long Offline", -1, 0, 64, 0);
+        profile.biomeId = "minecraft:forest";
+
+        assertTrue(NpcResourceLedger.harvest(data, profile, "wood", 64, 100L));
+        assertEquals(0, NpcResourceLedger.available(data, profile, "wood", 101L));
+        assertEquals(64, NpcResourceLedger.available(data, profile, "wood", Long.MAX_VALUE));
+        assertTrue(NpcResourceLedger.harvest(data, profile, "wood", 64, Long.MAX_VALUE));
+        assertEquals(0, NpcResourceLedger.available(data, profile, "wood", Long.MAX_VALUE));
+    }
+
+    @Test
     void depletedResourcesRegrowGraduallyAndRespectBiomeAvailability() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
         NpcProfile profile = new NpcProfile("a", "A", -1, 0, 64, 0);

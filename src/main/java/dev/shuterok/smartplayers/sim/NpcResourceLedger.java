@@ -39,9 +39,8 @@ public final class NpcResourceLedger {
             } else {
                 long periods = (now - pool.lastRegrowTick) / interval;
                 if (periods > 0L) {
-                    long restored = Math.min((long) capacity,
-                            (long) pool.stock + Math.min((long) capacity, periods * (long) regrowth));
-                    pool.stock = (int) restored;
+                    int regenerated = regrowthUnits(periods, regrowth, capacity);
+                    pool.stock = Math.min(capacity, pool.stock + regenerated);
                     pool.lastRegrowTick += periods * interval;
                 }
             }
@@ -72,8 +71,14 @@ public final class NpcResourceLedger {
             return Math.max(0, Math.min(capacity, pool.stock));
         }
         long periods = (now - pool.lastRegrowTick) / interval;
-        long restored = Math.min((long) capacity,
-                (long) Math.max(0, pool.stock) + Math.min((long) capacity, periods * (long) regrowth));
-        return (int) restored;
+        int regenerated = regrowthUnits(periods, regrowth, capacity);
+        return Math.min(capacity, Math.max(0, pool.stock) + regenerated);
+    }
+
+    /** Saturates before multiplication so very long worlds cannot overflow a long. */
+    private static int regrowthUnits(long periods, int perPeriod, int capacity) {
+        if (periods <= 0L || perPeriod <= 0 || capacity <= 0) return 0;
+        long periodsToFill = ((long) capacity + perPeriod - 1L) / perPeriod;
+        return periods >= periodsToFill ? capacity : (int) (periods * (long) perPeriod);
     }
 }

@@ -24,7 +24,7 @@ public final class NpcTaskPlanner {
         if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
         if (profile.taskFailures == null) profile.taskFailures = new java.util.HashMap<>();
         profile.taskCooldowns.entrySet().removeIf(entry -> entry.getKey() == null
-                || entry.getValue() == null || entry.getValue() <= now);
+                || entry.getKey().isBlank() || entry.getValue() == null || entry.getValue() <= now);
 
         if (profile.activeTask != null && !"idle".equals(profile.activeTask)
                 && profile.activeTaskDeadline > 0L && now >= profile.activeTaskDeadline) {
