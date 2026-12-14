@@ -43,7 +43,7 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 - Persistent player wallets and NPC wallets.
 - Rewards for mining natural ores, logs and common stone blocks, plus combat; blocks placed by entities do not pay out again when mined.
 - Player commands: /money, /ah, /ah sell <price>, /ah buy <id>, and /ah cancel <id>.
-- NPCs list surplus resources and can buy logs or food when required. Partial purchases preserve the remainder of an auction listing.
+- NPCs list only surplus resources after reserving food, shelter materials and crafting ingredients. They can buy logs, food, tool-upgrade materials and armor materials from other NPCs or players; partial purchases preserve the remainder of an auction listing.
 
 ### Map integration
 - /sp map sync sends clan home markers and currently loaded NPC positions to the client; unloaded NPCs are not shown as if physically present.
