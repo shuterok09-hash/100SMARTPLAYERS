@@ -68,11 +68,14 @@ public final class NpcHouseBuilder {
         if (nextTier > MAX_TIER || !hasMaterials(profile, nextTier)) return false;
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? chooseWoodStyle(profile) : profile.homeStyle;
+        String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
+                ? chooseStoneStyle(profile) : profile.homeStoneStyle;
         if (!consumeMaterials(profile, nextTier)) return false;
 
         BlockPos planned = virtualSite(profile, previousTier, nextTier);
         profile.homeTier = nextTier;
         profile.homeStyle = woodStyle;
+        profile.homeStoneStyle = stoneStyle;
         profile.homeBuilt = true;
         profile.virtualHomePending = true;
         profile.homeX = planned.getX();
@@ -111,9 +114,11 @@ public final class NpcHouseBuilder {
 
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? chooseWoodStyle(profile) : profile.homeStyle;
+        String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
+                ? chooseStoneStyle(profile) : profile.homeStoneStyle;
         if (!consumeMaterials(profile, nextTier)) return false;
-        placeHouse(level, site, nextTier, woodStyle, profile);
-        saveBuiltHome(profile, site, nextTier, woodStyle);
+        placeHouse(level, site, nextTier, woodStyle, stoneStyle, profile);
+        saveBuiltHome(profile, site, nextTier, woodStyle, stoneStyle);
         profile.lastAction = "built " + tierName(nextTier);
         profile.nextHomeBuildAttempt = now + 1200L;
         return true;
@@ -128,18 +133,22 @@ public final class NpcHouseBuilder {
         if (site == null) return false;
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? "oak" : profile.homeStyle;
-        placeHouse(level, site, tier, woodStyle, profile);
-        saveBuiltHome(profile, site, tier, woodStyle);
+        String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
+                ? "cobblestone" : profile.homeStoneStyle;
+        placeHouse(level, site, tier, woodStyle, stoneStyle, profile);
+        saveBuiltHome(profile, site, tier, woodStyle, stoneStyle);
         profile.virtualHomePending = false;
         profile.lastAction = "completed a virtual plan: " + tierName(tier);
         return true;
     }
 
-    private static void saveBuiltHome(NpcProfile profile, BlockPos site, int tier, String woodStyle) {
+    private static void saveBuiltHome(NpcProfile profile, BlockPos site, int tier,
+                                      String woodStyle, String stoneStyle) {
         profile.homeBuilt = true;
         profile.virtualHomePending = false;
         profile.homeTier = tier;
         profile.homeStyle = woodStyle;
+        profile.homeStoneStyle = stoneStyle;
         profile.homeX = site.getX();
         profile.homeY = site.getY();
         profile.homeZ = site.getZ();
@@ -223,7 +232,7 @@ public final class NpcHouseBuilder {
     }
 
     private static void placeHouse(ServerLevel level, BlockPos base, int tier,
-                                   String woodStyle, NpcProfile profile) {
+                                   String woodStyle, String stoneStyle, NpcProfile profile) {
         int radius = footprintRadius(tier);
         int height = wallHeight(tier);
         Block log = block("minecraft:" + woodStyle + "_log", Blocks.OAK_LOG);
@@ -232,8 +241,8 @@ public final class NpcHouseBuilder {
         Block fence = block("minecraft:" + woodStyle + "_fence", Blocks.OAK_FENCE);
         Block door = block("minecraft:" + woodStyle + "_door", Blocks.OAK_DOOR);
         BlockState wall = planks.defaultBlockState();
-        BlockState stone = stonePalette(profile, tier);
-        BlockState foundation = foundationPalette(profile, tier);
+        BlockState stoneState = stonePalette(stoneStyle);
+        BlockState foundation = foundationPalette(stoneStyle, tier);
         boolean useGlass = takeOptionalWindows(profile, tier);
 
         // Raised foundation and visible exterior walls.
@@ -253,7 +262,7 @@ public final class NpcHouseBuilder {
                         if (corner && (dy == 1 || dy == height)) {
                             level.setBlock(base.offset(dx, dy, dz), log.defaultBlockState(), 3);
                         } else if (tier >= 3 && dy <= stoneWallLayers(tier)) {
-                            level.setBlock(base.offset(dx, dy, dz), stone, 3);
+                            level.setBlock(base.offset(dx, dy, dz), stoneState, 3);
                         } else {
                             level.setBlock(base.offset(dx, dy, dz), wall, 3);
                         }
@@ -280,7 +289,7 @@ public final class NpcHouseBuilder {
             // A compact chimney and corner buttresses make stone tiers visually distinct.
             int back = -radius + 1;
             for (int dy = height + 1; dy <= height + 3; dy++) {
-                level.setBlock(base.offset(radius - 1, dy, back), stone, 3);
+                level.setBlock(base.offset(radius - 1, dy, back), stoneState, 3);
             }
             level.setBlock(base.offset(radius - 1, height + 3, back), Blocks.CAMPFIRE.defaultBlockState(), 3);
         }
@@ -352,24 +361,24 @@ public final class NpcHouseBuilder {
         return false;
     }
 
-    private static BlockState foundationPalette(NpcProfile profile, int tier) {
-        if (tier >= 3 && profile.countItem("minecraft:stone_bricks") >= 1) {
-            return Blocks.STONE_BRICKS.defaultBlockState();
-        }
-        if (tier >= 2 && totalStone(profile) > 0) {
-            return Blocks.COBBLESTONE.defaultBlockState();
-        }
+    private static BlockState foundationPalette(String stoneStyle, int tier) {
+        if (tier >= 3) return block("minecraft:" + stoneStyle, Blocks.STONE_BRICKS).defaultBlockState();
+        if (tier >= 2) return Blocks.COBBLESTONE.defaultBlockState();
         return Blocks.OAK_PLANKS.defaultBlockState();
     }
 
-    private static BlockState stonePalette(NpcProfile profile, int tier) {
-        if (profile.countItem("minecraft:stone_bricks") > 0 || tier >= 3) {
-            return Blocks.STONE_BRICKS.defaultBlockState();
+    private static BlockState stonePalette(String stoneStyle) {
+        return block("minecraft:" + stoneStyle, Blocks.COBBLESTONE).defaultBlockState();
+    }
+
+    private static String chooseStoneStyle(NpcProfile profile) {
+        if (profile.countItem("minecraft:stone_bricks") > 0 || profile.countItem("minecraft:stone") > 0) {
+            return "stone_bricks";
         }
-        if (profile.countItem("minecraft:deepslate") > 0) {
-            return Blocks.DEEPSLATE_BRICKS.defaultBlockState();
+        if (profile.countItem("minecraft:deepslate_bricks") > 0 || profile.countItem("minecraft:deepslate") > 0) {
+            return "deepslate_bricks";
         }
-        return Blocks.COBBLESTONE.defaultBlockState();
+        return "cobblestone";
     }
 
     private static boolean consumeMaterials(NpcProfile profile, int tier) {
