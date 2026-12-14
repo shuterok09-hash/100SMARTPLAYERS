@@ -35,6 +35,9 @@ public class SmartPlayerEntity extends PathfinderMob {
     private long rejectedTargetLogUntil;
     private ItemEntity pickupTarget;
     private long nextItemPickupSearch;
+    private BlockPos monitoredNavigationTarget;
+    private BlockPos lastNavigationPosition;
+    private long lastNavigationProgressTick;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -110,7 +113,10 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public void setTargetLog(BlockPos targetLog) {
-        this.targetLog = targetLog;
+        if (this.targetLog == null ? targetLog != null : !this.targetLog.equals(targetLog)) {
+            resetNavigationProgress();
+        }
+        this.targetLog = targetLog == null ? null : targetLog.immutable();
         this.choppingTicks = 0;
     }
 
@@ -162,6 +168,33 @@ public class SmartPlayerEntity extends PathfinderMob {
 
     public void setNextItemPickupSearch(long nextItemPickupSearch) {
         this.nextItemPickupSearch = nextItemPickupSearch;
+    }
+
+    public boolean isNavigationStuck(BlockPos target, long gameTime) {
+        if (target == null) {
+            resetNavigationProgress();
+            return false;
+        }
+        BlockPos watched = target.immutable();
+        if (monitoredNavigationTarget == null || !monitoredNavigationTarget.equals(watched)) {
+            monitoredNavigationTarget = watched;
+            lastNavigationPosition = blockPosition();
+            lastNavigationProgressTick = gameTime;
+            return false;
+        }
+        BlockPos current = blockPosition();
+        if (lastNavigationPosition == null || current.distSqr(lastNavigationPosition) >= 1L) {
+            lastNavigationPosition = current;
+            lastNavigationProgressTick = gameTime;
+            return false;
+        }
+        return gameTime - lastNavigationProgressTick >= 100L;
+    }
+
+    public void resetNavigationProgress() {
+        monitoredNavigationTarget = null;
+        lastNavigationPosition = null;
+        lastNavigationProgressTick = 0L;
     }
 
     public boolean canPickUpLoot() {
