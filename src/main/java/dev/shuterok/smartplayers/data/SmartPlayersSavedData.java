@@ -125,10 +125,16 @@ public final class SmartPlayersSavedData extends SavedData {
     }
 
     public NpcClan createPlayerClan(String name, UUID playerId, int x, int y, int z, long tick) {
+        return createPlayerClan(name, playerId, x, y, z, tick, "minecraft:overworld");
+    }
+
+    public NpcClan createPlayerClan(String name, UUID playerId, int x, int y, int z,
+                                    long tick, String dimension) {
         if (playerClans.containsKey(playerId.toString())) return null;
         String id = UUID.randomUUID().toString();
         NpcClan clan = new NpcClan(id, normalizeClanName(name), "player:" + playerId,
                 false, x, y, z, tick);
+        clan.dimension = dimension == null || dimension.isBlank() ? "minecraft:overworld" : dimension;
         clan.playerMembers.add(playerId.toString());
         clans.put(id, clan);
         playerClans.put(playerId.toString(), id);
@@ -310,6 +316,8 @@ public final class SmartPlayersSavedData extends SavedData {
             profile.hunger = clamp(profile.hunger, 0, 100);
         }
         for (NpcClan clan : clans.values()) {
+            if (clan.dimension == null || clan.dimension.isBlank()) clan.dimension = "minecraft:overworld";
+            if (clan.territoryRadius < 16) clan.territoryRadius = 96;
             if (clan.npcMembers == null) clan.npcMembers = new LinkedHashSet<>();
             if (clan.playerMembers == null) clan.playerMembers = new LinkedHashSet<>();
             clan.npcMembers.removeIf(uuid -> !profiles.containsKey(uuid));

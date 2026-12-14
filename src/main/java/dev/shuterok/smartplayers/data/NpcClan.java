@@ -7,6 +7,7 @@ public final class NpcClan {
     public String id = "";
     public String name = "New Clan";
     public String leaderId = "";
+    public String dimension = "minecraft:overworld";
     public boolean npcFounded;
     public int homeX;
     public int homeY;

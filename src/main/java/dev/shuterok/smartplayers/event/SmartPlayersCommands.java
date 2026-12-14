@@ -265,7 +265,7 @@ public final class SmartPlayersCommands {
         if (!data.withdraw(player.getUUID(), CLAN_CREATION_COST)) return 0;
         NpcClan clan = data.createPlayerClan(clanName, player.getUUID(),
                 player.blockPosition().getX(), player.blockPosition().getY(), player.blockPosition().getZ(),
-                player.level().getGameTime());
+                player.level().getGameTime(), player.level().dimension().identifier().toString());
         if (clan == null) {
             data.addBalance(player.getUUID(), CLAN_CREATION_COST);
             source.sendFailure(Component.literal("Не удалось создать клан."));
@@ -417,6 +417,7 @@ public final class SmartPlayersCommands {
         clan.homeX = player.blockPosition().getX();
         clan.homeY = player.blockPosition().getY();
         clan.homeZ = player.blockPosition().getZ();
+        clan.dimension = player.level().dimension().identifier().toString();
         data.changed();
         source.sendSuccess(() -> Component.literal("База клана " + clan.name + " перенесена на "
                 + clan.homeX + " " + clan.homeY + " " + clan.homeZ + "."), false);
