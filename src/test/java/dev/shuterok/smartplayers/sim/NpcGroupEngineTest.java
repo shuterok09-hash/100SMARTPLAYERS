@@ -42,7 +42,7 @@ class NpcGroupEngineTest {
     void lowSociabilityNpcCanRemainSoloAfterMeetingGroup() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
         NpcProfile member = new NpcProfile("group-member", "Member", 4, 20, 64, 20);
-        NpcProfile solo = new NpcProfile("99", "Loner", -1, 21, 64, 20);
+        NpcProfile solo = new NpcProfile("F", "Loner", -1, 21, 64, 20);
         data.profiles.put(member.uuid, member);
         data.profiles.put(solo.uuid, solo);
         data.adjustRelationship(solo.uuid, member.uuid, 45);
