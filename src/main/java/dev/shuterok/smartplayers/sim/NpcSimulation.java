@@ -173,7 +173,10 @@ public final class NpcSimulation {
         NpcClanEngine.buildRelationships(data, tick);
         NpcGroupEngine.tick(data, tick);
 
-        if (tick % 20L == 0L) materializeNearby(level, data);
+        if (tick % 20L == 0L) {
+            NpcRespawnManager.tick(data, tick);
+            materializeNearby(level, data);
+        }
         if (tick % 1200L == 0L) NpcMarketplace.tick(level, data);
         if (tick % 20L == 0L) NpcAchievements.tick(server, data);
         NpcCombatSimulator.tick(level, data, tick);
@@ -192,10 +195,7 @@ public final class NpcSimulation {
 
     private static void materializeNearby(ServerLevel level, SmartPlayersSavedData data) {
         for (NpcProfile profile : data.profiles.values()) {
-            if (profile.pendingDeathDrops) {
-                materializePendingDeathLoot(level, data, profile);
-                continue;
-            }
+            if (profile.pendingDeathDrops) materializePendingDeathLoot(level, data, profile);
             if (!profile.alive) continue;
 
             if (profile.virtualHomePending) {
@@ -208,11 +208,11 @@ public final class NpcSimulation {
                 data.changed();
             }
 
-            BlockPos probe = new BlockPos(profile.x, profile.y, profile.z);
-            if (!level.hasChunkAt(probe)) continue;
-
-            profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.x, profile.z);
-            BlockPos pos = new BlockPos(profile.x, profile.y, profile.z);
+            BlockPos pos = findSafeSpawnPosition(level, profile.x, profile.y, profile.z);
+            if (pos == null) continue;
+            profile.x = pos.getX();
+            profile.y = pos.getY();
+            profile.z = pos.getZ();
             if (level.getEntity(UUID.fromString(profile.uuid)) != null) continue;
 
             boolean nearPlayer = level.players().stream().anyMatch(player ->
@@ -230,25 +230,55 @@ public final class NpcSimulation {
         }
     }
 
+    /** Finds a safe spawn only in chunks which are already naturally loaded. */
+    private static BlockPos findSafeSpawnPosition(ServerLevel level, int centerX, int referenceY, int centerZ) {
+        int[][] offsets = {
+                {0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+                {1, 1}, {-1, 1}, {1, -1}, {-1, -1},
+                {2, 0}, {-2, 0}, {0, 2}, {0, -2},
+                {2, 1}, {-2, 1}, {2, -1}, {-2, -1},
+                {1, 2}, {-1, 2}, {1, -2}, {-1, -2}
+        };
+        for (int[] offset : offsets) {
+            int x = centerX + offset[0];
+            int z = centerZ + offset[1];
+            BlockPos probe = new BlockPos(x, referenceY, z);
+            if (!level.getWorldBorder().isWithinBounds(probe) || !level.hasChunkAt(probe)) continue;
+            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            BlockPos feet = new BlockPos(x, y, z);
+            BlockPos head = feet.above();
+            BlockPos floor = feet.below();
+            if (!level.hasChunkAt(head) || !level.hasChunkAt(floor)) continue;
+            if (!level.getBlockState(feet).isAir() || !level.getBlockState(head).isAir()) continue;
+            BlockState ground = level.getBlockState(floor);
+            if (ground.isAir() || !ground.getFluidState().isEmpty()
+                    || ground.is(Blocks.MAGMA_BLOCK) || ground.is(Blocks.CAMPFIRE)
+                    || ground.is(Blocks.SOUL_CAMPFIRE) || ground.is(Blocks.CACTUS)
+                    || !level.getFluidState(feet).isEmpty()) continue;
+            return feet;
+        }
+        return null;
+    }
+
     private static void materializePendingDeathLoot(ServerLevel level, SmartPlayersSavedData data,
                                                       NpcProfile profile) {
-        BlockPos savedPosition = new BlockPos(profile.x, profile.y, profile.z);
-        // Only use a chunk that is already loaded for ordinary gameplay. Never request one here.
+        BlockPos savedPosition = new BlockPos(profile.deathX, profile.deathY, profile.deathZ);
+        // Keep the old-life drop queue independent from the respawned NPC's new inventory.
         if (!level.hasChunkAt(savedPosition)) return;
 
-        int dropY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.x, profile.z);
-        double dropX = profile.x + 0.5D;
-        double dropZ = profile.z + 0.5D;
-        for (var entry : new ArrayList<>(profile.inventory.entrySet())) {
+        int dropY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.deathX, profile.deathZ);
+        double dropX = profile.deathX + 0.5D;
+        double dropZ = profile.deathZ + 0.5D;
+        for (var entry : new ArrayList<>(profile.pendingDeathInventory.entrySet())) {
             Item item;
             try {
                 item = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(entry.getKey()));
             } catch (RuntimeException exception) {
-                profile.inventory.remove(entry.getKey());
+                profile.pendingDeathInventory.remove(entry.getKey());
                 continue;
             }
             if (item == net.minecraft.world.item.Items.AIR) {
-                profile.inventory.remove(entry.getKey());
+                profile.pendingDeathInventory.remove(entry.getKey());
                 continue;
             }
             int remaining = Math.max(0, entry.getValue());
@@ -260,18 +290,18 @@ public final class NpcSimulation {
                         new net.minecraft.world.item.ItemStack(item, count)));
                 remaining -= count;
             }
-            profile.inventory.remove(entry.getKey());
+            profile.pendingDeathInventory.remove(entry.getKey());
         }
 
-        if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
+        if (profile.pendingDeathTool != null && !profile.pendingDeathTool.isBlank()) {
             try {
                 Item item = BuiltInRegistries.ITEM.getValue(
-                        net.minecraft.resources.Identifier.parse(profile.equippedTool));
+                        net.minecraft.resources.Identifier.parse(profile.pendingDeathTool));
                 if (item != net.minecraft.world.item.Items.AIR) {
                     net.minecraft.world.item.ItemStack toolStack = new net.minecraft.world.item.ItemStack(item);
                     if (toolStack.getMaxDamage() > 0) {
                         toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
-                                Math.max(0, profile.equippedToolDamage)));
+                                Math.max(0, profile.pendingDeathToolDamage)));
                     }
                     level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
                             level, dropX, dropY + 0.25D, dropZ, toolStack));
@@ -279,8 +309,8 @@ public final class NpcSimulation {
             } catch (RuntimeException ignored) {
                 // Invalid legacy equipment is discarded rather than keeping the death queue stuck forever.
             }
-            profile.equippedTool = "";
-            profile.equippedToolDamage = 0;
+            profile.pendingDeathTool = "";
+            profile.pendingDeathToolDamage = 0;
         }
         dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "helmet");
         dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "chestplate");
@@ -288,15 +318,28 @@ public final class NpcSimulation {
         dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "boots");
 
         profile.pendingDeathDrops = false;
-        profile.y = dropY;
+        profile.pendingDeathInventory.clear();
         profile.lastAction = "dropped inventory at death location";
         data.changed();
     }
 
     private static void dropPendingArmor(ServerLevel level, double x, double y, double z,
                                           NpcProfile profile, String slot) {
-        String itemId = NpcArmorCrafting.item(profile, slot);
-        if (itemId.isBlank()) return;
+        String itemId = switch (slot) {
+            case "helmet" -> profile.pendingDeathHelmet;
+            case "chestplate" -> profile.pendingDeathChestplate;
+            case "leggings" -> profile.pendingDeathLeggings;
+            case "boots" -> profile.pendingDeathBoots;
+            default -> "";
+        };
+        if (itemId == null || itemId.isBlank()) return;
+        int damage = switch (slot) {
+            case "helmet" -> profile.pendingDeathHelmetDamage;
+            case "chestplate" -> profile.pendingDeathChestplateDamage;
+            case "leggings" -> profile.pendingDeathLeggingsDamage;
+            case "boots" -> profile.pendingDeathBootsDamage;
+            default -> 0;
+        };
         try {
             net.minecraft.world.item.Item item = BuiltInRegistries.ITEM.getValue(
                     net.minecraft.resources.Identifier.parse(itemId));
@@ -304,14 +347,19 @@ public final class NpcSimulation {
                 net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(item);
                 if (stack.getMaxDamage() > 0) {
                     stack.setDamageValue(Math.min(stack.getMaxDamage() - 1,
-                            Math.max(0, NpcArmorCrafting.damage(profile, slot))));
+                            Math.max(0, damage)));
                 }
                 level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level, x, y, z, stack));
             }
         } catch (RuntimeException ignored) {
         }
-        NpcArmorCrafting.setItem(profile, slot, "");
-        NpcArmorCrafting.setDamage(profile, slot, 0);
+        switch (slot) {
+            case "helmet" -> { profile.pendingDeathHelmet = ""; profile.pendingDeathHelmetDamage = 0; }
+            case "chestplate" -> { profile.pendingDeathChestplate = ""; profile.pendingDeathChestplateDamage = 0; }
+            case "leggings" -> { profile.pendingDeathLeggings = ""; profile.pendingDeathLeggingsDamage = 0; }
+            case "boots" -> { profile.pendingDeathBoots = ""; profile.pendingDeathBootsDamage = 0; }
+            default -> { }
+        }
     }
 
     private static void advance(ServerLevel level, SmartPlayersSavedData data, NpcProfile profile) {
@@ -320,7 +368,7 @@ public final class NpcSimulation {
             var found = level.getEntity(UUID.fromString(profile.uuid));
             if (found instanceof SmartPlayerEntity smartPlayer) live = smartPlayer;
         } catch (IllegalArgumentException ignored) {
-            data.markNpcDead(profile.uuid, "invalid UUID");
+            data.markNpcDead(profile.uuid, "invalid UUID", level.getGameTime());
             return;
         }
 
@@ -737,7 +785,7 @@ public final class NpcSimulation {
         if (starvationDamage > 0) {
             profile.health = Math.max(0, profile.health - starvationDamage);
             if (profile.health == 0) {
-                data.markNpcDead(profile.uuid, "starvation");
+                data.markNpcDead(profile.uuid, "starvation", now);
                 profile.lastAction = "died from starvation";
                 data.changed();
             }
