@@ -159,17 +159,52 @@ public final class ModGameTests {
         ChunkPos east = new ChunkPos(WorldBoundaryWalls.MAX_WALL_CHUNK, 0);
         ChunkPos north = new ChunkPos(0, WorldBoundaryWalls.MIN_WALL_CHUNK);
         ChunkPos south = new ChunkPos(0, WorldBoundaryWalls.MAX_WALL_CHUNK);
+        ChunkPos northWest = new ChunkPos(WorldBoundaryWalls.MIN_WALL_CHUNK,
+                WorldBoundaryWalls.MIN_WALL_CHUNK);
+        ChunkPos northEast = new ChunkPos(WorldBoundaryWalls.MAX_WALL_CHUNK,
+                WorldBoundaryWalls.MIN_WALL_CHUNK);
+        ChunkPos southWest = new ChunkPos(WorldBoundaryWalls.MIN_WALL_CHUNK,
+                WorldBoundaryWalls.MAX_WALL_CHUNK);
+        ChunkPos southEast = new ChunkPos(WorldBoundaryWalls.MAX_WALL_CHUNK,
+                WorldBoundaryWalls.MAX_WALL_CHUNK);
 
-        // These are the four actual perimeter chunks. Loading them in this GameTest is
-        // deliberate; production never force-loads them and only builds on natural load.
-        level.getChunkAt(new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, middleY, 0));
-        level.getChunkAt(new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, 0));
-        level.getChunkAt(new BlockPos(0, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK));
-        level.getChunkAt(new BlockPos(0, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK));
-        WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, west);
-        WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, east);
-        WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, north);
-        WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, south);
+        // These are actual perimeter chunks. Loading them in this GameTest is deliberate;
+        // production never force-loads them and only builds when players load the chunks.
+        for (BlockPos boundary : List.of(
+                new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, middleY, 0),
+                new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, 0),
+                new BlockPos(0, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK),
+                new BlockPos(0, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK),
+                new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK),
+                new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK),
+                new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK),
+                new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK))) {
+            level.getChunkAt(boundary);
+        }
+        for (ChunkPos edgeChunk : List.of(west, east, north, south,
+                northWest, northEast, southWest, southEast)) {
+            WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, edgeChunk);
+        }
+
+        // Test an old inner wall from the former 500-block radius. The natural terrain
+        // next to the wall must be restored; non-natural/player-built blocks are not copied.
+        ChunkPos legacyWest = new ChunkPos(-32, 0);
+        level.getChunkAt(new BlockPos(-500, middleY, 0));
+        BlockPos oldBedrock = new BlockPos(-500, middleY, 0);
+        level.setBlock(oldBedrock, Blocks.BEDROCK.defaultBlockState(), 3);
+        level.setBlock(oldBedrock.west(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(oldBedrock.east(), Blocks.AIR.defaultBlockState(), 3);
+        WorldBoundaryWalls.clearLegacyInnerWalls(level, legacyWest);
+        require(level.getBlockState(oldBedrock).is(Blocks.STONE),
+                "legacy 500-radius bedrock wall was not replaced with adjacent natural terrain");
+
+        BlockPos oldBedrockBesideBuild = new BlockPos(-500, middleY + 1, 0);
+        level.setBlock(oldBedrockBesideBuild, Blocks.BEDROCK.defaultBlockState(), 3);
+        level.setBlock(oldBedrockBesideBuild.west(), Blocks.CHEST.defaultBlockState(), 3);
+        level.setBlock(oldBedrockBesideBuild.east(), Blocks.AIR.defaultBlockState(), 3);
+        WorldBoundaryWalls.clearLegacyInnerWalls(level, legacyWest);
+        require(level.getBlockState(oldBedrockBesideBuild).isAir(),
+                "legacy wall migration copied a player-built chest into the terrain");
 
         int[] heights = {minY + 1, middleY, maxY - 1};
         for (int y : heights) {
@@ -185,6 +220,27 @@ public final class ModGameTests {
             require(level.getBlockState(new BlockPos(0, y, WorldBoundaryWalls.MAX_WALL_BLOCK))
                             .is(Blocks.BEDROCK),
                     "south wall is missing bedrock at y=" + y);
+        }
+
+        for (int offset = 0; offset < 16; offset++) {
+            require(level.getBlockState(new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK,
+                            middleY, offset)).is(Blocks.BEDROCK),
+                    "west wall has a horizontal gap at z offset " + offset);
+            require(level.getBlockState(new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK,
+                            middleY, offset)).is(Blocks.BEDROCK),
+                    "east wall has a horizontal gap at z offset " + offset);
+            require(level.getBlockState(new BlockPos(offset, middleY,
+                            WorldBoundaryWalls.MIN_WALL_BLOCK)).is(Blocks.BEDROCK),
+                    "north wall has a horizontal gap at x offset " + offset);
+            require(level.getBlockState(new BlockPos(offset, middleY,
+                            WorldBoundaryWalls.MAX_WALL_BLOCK)).is(Blocks.BEDROCK),
+                    "south wall has a horizontal gap at x offset " + offset);
+        }
+        for (int x : new int[]{WorldBoundaryWalls.MIN_WALL_BLOCK, WorldBoundaryWalls.MAX_WALL_BLOCK}) {
+            for (int z : new int[]{WorldBoundaryWalls.MIN_WALL_BLOCK, WorldBoundaryWalls.MAX_WALL_BLOCK}) {
+                require(level.getBlockState(new BlockPos(x, middleY, z)).is(Blocks.BEDROCK),
+                        "bedrock walls do not meet at corner " + x + "," + z);
+            }
         }
 
         require(!level.getBlockState(new BlockPos(WorldBoundaryWalls.MIN_TRAVEL_BLOCK,
