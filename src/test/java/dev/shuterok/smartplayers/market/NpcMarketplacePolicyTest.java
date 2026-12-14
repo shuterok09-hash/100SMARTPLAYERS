@@ -151,7 +151,7 @@ class NpcMarketplacePolicyTest {
         npc.addItem("minecraft:stone", 8);
 
         assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 64));
-        assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:cobblestone", 48));
+        assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:cobblestone", 56));
         assertEquals(2, NpcMarketplace.reserveFor(npc, "minecraft:stone", 8),
                 "other stone types already cover the house budget, so only the safety reserve remains");
     }
