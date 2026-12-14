@@ -1,6 +1,8 @@
 package dev.shuterok.smartplayers.market;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
