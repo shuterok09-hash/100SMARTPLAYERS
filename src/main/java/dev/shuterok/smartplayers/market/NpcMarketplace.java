@@ -141,64 +141,129 @@ public final class NpcMarketplace {
 
     private static void buyNeededToolMaterial(NpcProfile buyer, SmartPlayersSavedData data) {
         if (buyer.coins <= 5L) return;
-        String suffix = switch (buyer.profession == null ? "" : buyer.profession) {
-            case "miner" -> "pickaxe";
-            case "farmer" -> "hoe";
-            case "hunter" -> "sword";
-            case "lumberjack", "builder", "trader", "wanderer" -> "axe";
-            default -> "";
-        };
-        if (suffix.isBlank()) return;
-
-        int currentTier = dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(buyer.equippedTool);
-        String ingredient = switch (currentTier) {
-            case 1 -> "minecraft:cobblestone";
-            case 2 -> "minecraft:iron_ingot";
-            case 3 -> "minecraft:diamond";
-            case 4 -> "minecraft:netherite_ingot";
-            default -> "";
-        };
+        String ingredient = nextToolIngredient(buyer);
         if (ingredient.isBlank()) return;
-
-        int required = ("pickaxe".equals(suffix) || "axe".equals(suffix)) ? 3 : 2;
-        if (currentTier == 4) required = 1;
+        int required = "minecraft:netherite_ingot".equals(ingredient) ? 1
+                : ("miner".equals(buyer.profession) || "lumberjack".equals(buyer.profession)
+                || "builder".equals(buyer.profession) || "trader".equals(buyer.profession)
+                || "wanderer".equals(buyer.profession)) ? 3 : 2;
         int missing = required - buyer.countItem(ingredient);
         if (missing > 0) buyIngredient(buyer, data, ingredient, missing, "tool upgrade");
     }
 
+    static String nextToolIngredient(NpcProfile buyer) {
+        if (buyer == null) return "";
+        String profession = buyer.profession == null ? "" : buyer.profession;
+        if (!List.of("miner", "farmer", "hunter", "lumberjack", "builder", "trader", "wanderer")
+                .contains(profession)) return "";
+        int currentTier = dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(buyer.equippedTool);
+        int required = ("miner".equals(profession) || "lumberjack".equals(profession)
+                || "builder".equals(profession) || "trader".equals(profession)
+                || "wanderer".equals(profession)) ? 3 : 2;
+
+        return switch (currentTier) {
+            case 1 -> {
+                if (buyer.countItem("minecraft:diamond") >= required
+                        || buyer.countItem("minecraft:iron_ingot") >= required
+                        || buyer.countItem("minecraft:cobblestone") >= required) yield "";
+                yield "minecraft:cobblestone";
+            }
+            case 2 -> {
+                if (buyer.countItem("minecraft:diamond") >= required
+                        || buyer.countItem("minecraft:iron_ingot") >= required) yield "";
+                yield "minecraft:iron_ingot";
+            }
+            case 3 -> buyer.countItem("minecraft:diamond") >= required ? "" : "minecraft:diamond";
+            case 4 -> buyer.countItem("minecraft:netherite_ingot") >= 1
+                    ? "" : "minecraft:netherite_ingot";
+            default -> "";
+        };
+    }
+
     private static void buyNeededArmorMaterial(NpcProfile buyer, SmartPlayersSavedData data) {
         if (buyer.coins <= 5L) return;
-        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
-            String current = switch (slot) {
-                case "helmet" -> buyer.helmet;
-                case "chestplate" -> buyer.chestplate;
-                case "leggings" -> buyer.leggings;
-                default -> buyer.boots;
-            };
-            int tier = armorTier(current);
-            String ingredient = switch (tier) {
-                case 0 -> "minecraft:leather";
-                case 1 -> "minecraft:iron_ingot";
-                case 2 -> "minecraft:diamond";
-                case 3 -> "minecraft:netherite_ingot";
-                default -> "";
-            };
-            if (ingredient.isBlank()) continue;
+        String ingredient = nextArmorIngredient(buyer);
+        if (ingredient.isBlank()) return;
+        int missing = nextArmorIngredientCount(buyer, ingredient);
+        if (missing > 0) buyIngredient(buyer, data, ingredient, missing, "armor upgrade");
+    }
 
-            int required = switch (slot) {
-                case "helmet" -> 5;
-                case "chestplate" -> 8;
-                case "leggings" -> 7;
-                case "boots" -> 4;
-                default -> 0;
+    static String nextArmorIngredient(NpcProfile buyer) {
+        if (buyer == null) return "";
+        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
+            String current = armorItem(buyer, slot);
+            int tier = armorTier(current);
+            int required = armorMaterialCount(slot, tier);
+            if (required <= 0) continue;
+
+            String[] candidates = switch (tier) {
+                case 0 -> new String[]{"minecraft:diamond", "minecraft:iron_ingot", "minecraft:leather"};
+                case 1 -> new String[]{"minecraft:diamond", "minecraft:iron_ingot"};
+                case 2 -> new String[]{"minecraft:diamond"};
+                case 3 -> new String[]{"minecraft:netherite_ingot"};
+                default -> new String[0];
             };
-            if (tier == 3) required = 1;
-            int missing = required - buyer.countItem(ingredient);
-            if (missing > 0) {
-                buyIngredient(buyer, data, ingredient, missing, "armor upgrade");
-                return;
+            String fallback = candidates.length == 0 ? "" : candidates[candidates.length - 1];
+            for (String candidate : candidates) {
+                int available = buyer.countItem(candidate);
+                if (available >= required) {
+                    fallback = "";
+                    break;
+                }
+                if (available > 0) {
+                    fallback = candidate;
+                    break;
+                }
+            }
+            if (!fallback.isBlank()) return fallback;
+        }
+        return "";
+    }
+
+    static int nextArmorIngredientCount(NpcProfile buyer, String ingredient) {
+        if (buyer == null || ingredient == null || ingredient.isBlank()) return 0;
+        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
+            String current = armorItem(buyer, slot);
+            int tier = armorTier(current);
+            int required = armorMaterialCount(slot, tier);
+            if (required <= 0) continue;
+            if (isCandidateForTier(ingredient, tier)) {
+                return Math.max(0, required - buyer.countItem(ingredient));
             }
         }
+        return 0;
+    }
+
+    private static boolean isCandidateForTier(String ingredient, int tier) {
+        return switch (tier) {
+            case 0 -> ingredient.equals("minecraft:diamond") || ingredient.equals("minecraft:iron_ingot")
+                    || ingredient.equals("minecraft:leather");
+            case 1 -> ingredient.equals("minecraft:diamond") || ingredient.equals("minecraft:iron_ingot");
+            case 2 -> ingredient.equals("minecraft:diamond");
+            case 3 -> ingredient.equals("minecraft:netherite_ingot");
+            default -> false;
+        };
+    }
+
+    private static int armorMaterialCount(String slot, int tier) {
+        if (tier >= 3) return tier == 3 ? 1 : 0;
+        return switch (slot) {
+            case "helmet" -> 5;
+            case "chestplate" -> 8;
+            case "leggings" -> 7;
+            case "boots" -> 4;
+            default -> 0;
+        };
+    }
+
+    private static String armorItem(NpcProfile buyer, String slot) {
+        return switch (slot) {
+            case "helmet" -> buyer.helmet;
+            case "chestplate" -> buyer.chestplate;
+            case "leggings" -> buyer.leggings;
+            case "boots" -> buyer.boots;
+            default -> "";
+        };
     }
 
     private static int armorTier(String itemId) {
