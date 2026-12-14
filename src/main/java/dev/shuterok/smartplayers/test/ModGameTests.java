@@ -37,6 +37,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -175,14 +176,18 @@ public final class ModGameTests {
         npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D,
                 floor.getZ() + 0.5D, 0.0F, 0.0F);
 
-        NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "Pickup Test NPC",
-                -1, floor.getX(), floor.getY() + 1, floor.getZ());
-        data.profiles.put(profile.uuid, profile);
-        data.changed();
+        NpcProfile profile = data.profiles.values().stream().skip(1).findFirst()
+                .orElseThrow(() -> new IllegalStateException("no existing NPC profile available for pickup test"));
+        java.util.UUID npcId = UUID.fromString(profile.uuid);
+        npc.setUUID(npcId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        Map<String, Integer> previousInventory = new java.util.HashMap<>(profile.inventory);
+        profile.inventory.clear();
+        profile.commandMode = "autonomous";
         require(level.addFreshEntity(npc), "server rejected pickup-test NPC");
 
         ItemEntity diamondBlock = new ItemEntity(level,
-                npc.getX() + 1.0D, npc.getY(), npc.getZ(),
+                npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D,
                 new ItemStack(Items.DIAMOND_BLOCK));
         ItemEntity gravel = new ItemEntity(level,
                 npc.getX(), npc.getY(), npc.getZ() + 1.0D,
@@ -200,7 +205,8 @@ public final class ModGameTests {
             npc.discard();
             diamondBlock.discard();
             gravel.discard();
-            data.profiles.remove(profile.uuid);
+            profile.inventory.clear();
+            profile.inventory.putAll(previousInventory);
             data.changed();
             helper.succeed();
         });
