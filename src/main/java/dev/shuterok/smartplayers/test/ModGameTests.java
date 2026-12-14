@@ -10,6 +10,8 @@ import com.mojang.brigadier.tree.RootCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.gametest.framework.FunctionGameTestInstance;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
@@ -187,6 +189,21 @@ public final class ModGameTests {
         require(restoredProfile.equippedToolDamage == 9, "tool durability was not persisted");
         require(restored.getBalance(playerId) == 321L, "player wallet was not persisted");
         require(restored.auction.containsKey(listingId), "auction listing was not persisted");
+
+        var encodedNbt = SmartPlayersSavedData.CODEC.encodeStart(NbtOps.INSTANCE, data).result()
+                .orElseThrow(() -> new IllegalStateException("SavedData codec failed to encode as NBT"));
+        require(encodedNbt instanceof CompoundTag,
+                "SavedData must encode to a structured NBT compound, not a single UTF string");
+        SmartPlayersSavedData restoredFromNbt = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, encodedNbt).result()
+                .orElseThrow(() -> new IllegalStateException("SavedData codec failed to decode from NBT"));
+        require(restoredFromNbt.profiles.size() == data.profiles.size(),
+                "NPC profiles were lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.profile(profile.uuid).countItem("minecraft:oak_log") == 12,
+                "NPC inventory was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.getBalance(playerId) == 321L,
+                "wallet was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.auction.containsKey(listingId),
+                "auction listing was lost in the actual NBT codec round-trip");
         helper.succeed();
     }
 
