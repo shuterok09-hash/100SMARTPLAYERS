@@ -9,6 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -74,7 +75,8 @@ public final class CommonEvents {
 
         if (victim instanceof ServerPlayer player && attacker instanceof SmartPlayerEntity npc) {
             SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
-            data.profile(npc.getUUID().toString());
+            NpcProfile npcProfile = data.profile(npc.getUUID().toString());
+            if (npcProfile != null) npcProfile.lastAction = "was attacked by " + player.getName().getString();
             data.adjustRelationship(npc.getUUID().toString(), player.getUUID().toString(), -20);
             data.changed();
         }
@@ -120,7 +122,9 @@ public final class CommonEvents {
             if (profile != null) {
                 profile.coins += killReward(victim);
                 profile.kills++;
-                profile.lastAction = "won a fight";
+                String meat = meatFor(victim);
+                if (!meat.isBlank()) profile.addItem("minecraft:" + meat, 1 + (int) (profile.kills % 2));
+                profile.lastAction = meat.isBlank() ? "won a fight" : "hunted " + meat;
                 if (victim instanceof SmartPlayerEntity victimNpc) {
                     NpcProfile victimProfile = data.profile(victimNpc.getUUID().toString());
                     if (victimProfile != null) {
@@ -150,7 +154,21 @@ public final class CommonEvents {
         if (victim instanceof Player) return 25L;
         if (victim instanceof SmartPlayerEntity) return 15L;
         if (victim instanceof Monster) return 3L;
+        if (victim instanceof Animal) return 2L;
         return 0L;
+    }
+
+    private static String meatFor(Entity victim) {
+        if (!(victim instanceof Animal)) return "";
+        String id = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType()).getPath();
+        return switch (id) {
+            case "cow", "mooshroom" -> "beef";
+            case "pig" -> "porkchop";
+            case "sheep" -> "mutton";
+            case "chicken" -> "chicken";
+            case "rabbit" -> "rabbit";
+            default -> "";
+        };
     }
 
     private static long oreReward(BlockState state) {
