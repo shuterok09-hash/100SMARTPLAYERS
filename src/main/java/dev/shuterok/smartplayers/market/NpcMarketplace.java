@@ -350,7 +350,11 @@ public final class NpcMarketplace {
             int required = NpcHouseBuilder.requiredStoneForNextTier(profile);
             int alreadyHeldElsewhere = Math.max(0,
                     NpcHouseBuilder.totalStone(profile) - profile.countItem(itemId));
-            return Math.max(2, required - alreadyHeldElsewhere);
+            int survivalReserve = "minecraft:cobblestone".equals(itemId)
+                    && "miner".equals(profile.profession)
+                    && dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 1
+                    ? 3 : 2;
+            return Math.max(survivalReserve, required - alreadyHeldElsewhere);
         }
         if (NpcProfile.isFood(itemId)) return profile.hunger <= 40 ? 5 : 3;
         if (itemId.equals("minecraft:stick")) return 2;
