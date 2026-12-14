@@ -2,12 +2,16 @@ package dev.shuterok.smartplayers.data;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 /** A component-preserving inventory stack encoded with the same vanilla codec as auction listings. */
 public final class NpcStoredStack {
     public String itemId = "";
     public int count;
+    /** Damage for legacy/recipe-created tools which have no extra component payload. */
+    public int damage;
     /** Encoded single-item ItemStack (count is stored separately so stacks can be merged safely). */
     public String stackData = "";
 
@@ -15,9 +19,14 @@ public final class NpcStoredStack {
     }
 
     public NpcStoredStack(String itemId, int count, String stackData) {
+        this(itemId, count, stackData, 0);
+    }
+
+    public NpcStoredStack(String itemId, int count, String stackData, int damage) {
         this.itemId = itemId == null ? "" : itemId;
         this.count = Math.max(0, count);
         this.stackData = stackData == null ? "" : stackData;
+        this.damage = Math.max(0, damage);
     }
 
     public static String encodeSingle(ItemStack source) {
@@ -32,20 +41,29 @@ public final class NpcStoredStack {
     }
 
     public boolean isValid() {
-        return itemId != null && !itemId.isBlank() && count > 0
-                && stackData != null && !stackData.isBlank();
+        return itemId != null && !itemId.isBlank() && count > 0 && stackData != null;
     }
 
     public NpcStoredStack copy() {
-        return new NpcStoredStack(itemId, count, stackData);
+        return new NpcStoredStack(itemId, count, stackData, damage);
     }
 
     public ItemStack toItemStack() {
         if (!isValid()) return ItemStack.EMPTY;
         try {
-            ItemStack stack = ItemStack.CODEC.parse(JsonOps.INSTANCE,
-                    JsonParser.parseString(stackData)).getOrThrow();
-            if (stack.isEmpty() || !itemId.equals(net.minecraft.core.registries.BuiltInRegistries.ITEM
+            ItemStack stack;
+            if (stackData.isBlank()) {
+                var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId));
+                if (item == net.minecraft.world.item.Items.AIR) return ItemStack.EMPTY;
+                stack = new ItemStack(item);
+                if (stack.getMaxDamage() > 0) {
+                    stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, damage));
+                }
+            } else {
+                stack = ItemStack.CODEC.parse(JsonOps.INSTANCE,
+                        JsonParser.parseString(stackData)).getOrThrow();
+            }
+            if (stack.isEmpty() || !itemId.equals(BuiltInRegistries.ITEM
                     .getKey(stack.getItem()).toString())) return ItemStack.EMPTY;
             stack.setCount(Math.min(Math.max(1, stack.getMaxStackSize()), count));
             return stack;

@@ -77,12 +77,14 @@ class NpcToolCraftingTest {
         assertTrue(NpcToolCrafting.craftBestTool(miner));
         assertEquals("minecraft:stone_pickaxe", miner.equippedTool);
         assertEquals(1, miner.countItem("minecraft:wooden_pickaxe"));
+        assertEquals(1, miner.richInventory.size());
 
         miner.addItem("minecraft:iron_ingot", 3);
         miner.addItem("minecraft:stick", 2);
         assertTrue(NpcToolCrafting.craftBestTool(miner));
         assertEquals("minecraft:iron_pickaxe", miner.equippedTool);
         assertEquals(1, miner.countItem("minecraft:stone_pickaxe"));
+        assertEquals(2, miner.richInventory.size());
     }
 
     @Test

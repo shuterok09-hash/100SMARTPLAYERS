@@ -70,16 +70,16 @@ public final class NpcToolCrafting {
         for (int index = 0; index < profile.richInventory.size(); index++) {
             NpcStoredStack stored = profile.richInventory.get(index);
             if (stored == null || !stored.isValid() || !stored.itemId.endsWith("_" + preferredSuffix)) continue;
-            ItemStack candidate = stored.toItemStack();
-            if (candidate.isEmpty()) continue;
             int candidateTier = tier(stored.itemId);
-            boolean meaningfulComponentData = !candidate.isComponentsPatchEmpty();
             boolean currentMatchesToolRole = profile.equippedTool != null
                     && profile.equippedTool.endsWith("_" + preferredSuffix);
             int effectiveCurrentTier = currentMatchesToolRole ? currentTier : 0;
-            if (candidateTier < effectiveCurrentTier
-                    || (candidateTier == effectiveCurrentTier && (profile.equippedToolData != null
-                    && !profile.equippedToolData.isBlank() || !meaningfulComponentData))) continue;
+            // Same-tier loot is left alone here; enchantment-aware comparison is part of
+            // the dedicated equipment-progression update. Never replace a pristine tool
+            // with a merely more-damaged copy of the same tier.
+            if (candidateTier <= effectiveCurrentTier) continue;
+            ItemStack candidate = stored.toItemStack();
+            if (candidate.isEmpty()) continue;
             if (profile.equippedTool != null && !profile.equippedTool.isBlank()
                     && profile.totalItems() >= NpcProfile.MAX_INVENTORY_ITEMS) return false;
 
@@ -97,9 +97,10 @@ public final class NpcToolCrafting {
     private static void returnEquippedTool(NpcProfile profile) {
         if (profile.equippedTool == null || profile.equippedTool.isBlank()) return;
         if (profile.equippedToolData == null || profile.equippedToolData.isBlank()) {
-            // Legacy and recipe-crafted tools have only an ID plus numeric durability.
-            // Keep the legacy ID representation unless component data actually exists.
-            profile.addItem(profile.equippedTool, 1);
+            // Preserve recipe-crafted tool wear without requiring a registry lookup here.
+            if (profile.richInventory == null) profile.richInventory = new ArrayList<>();
+            profile.richInventory.add(new NpcStoredStack(
+                    profile.equippedTool, 1, "", profile.equippedToolDamage));
             return;
         }
         ItemStack previous = new NpcStoredStack(
