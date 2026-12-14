@@ -7,19 +7,20 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.registries.DependentDeferredRegister;
 
 @Mod(value = SmartPlayersMod.MOD_ID, dist = Dist.CLIENT)
 public final class SmartPlayersClient {
+    private static final DependentDeferredRegister.EntityRenderers ENTITY_RENDERERS =
+            DependentDeferredRegister.createEntityRenderers(SmartPlayersMod.MOD_ID);
+
     public SmartPlayersClient(IEventBus modEventBus) {
+        ENTITY_RENDERERS.register(modEventBus);
+        ENTITY_RENDERERS.registerRenderer(ModEntities.SMART_PLAYER, SmartPlayerRenderer::new);
         modEventBus.addListener(this::registerLayers);
-        modEventBus.addListener(this::registerRenderers);
     }
 
     private void registerLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
-        event.add(SmartPlayerModel.LAYER, SmartPlayerModel::createLayer);
-    }
-
-    private void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerEntityRenderer(ModEntities.SMART_PLAYER.get(), SmartPlayerRenderer::new);
+        event.registerLayerDefinition(SmartPlayerModel.LAYER, SmartPlayerModel::createLayer);
     }
 }
