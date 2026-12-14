@@ -30,7 +30,7 @@ class NpcDeathLootTest {
         NpcProfile npc = new NpcProfile("npc-rich-armor", "Armor", -1, 0, 64, 0);
         npc.helmet = "minecraft:diamond_helmet";
         npc.helmetDamage = 44;
-        String expectedData = "{\\"item\\":\\"minecraft:diamond_helmet\\",\\"components\\":{\\"minecraft:damage\\":44}}";
+        String expectedData = "preserved-component-payload";
         npc.helmetData = expectedData;
         data.profiles.put(npc.uuid, npc);
 
