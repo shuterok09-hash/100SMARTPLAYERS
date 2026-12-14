@@ -228,7 +228,7 @@ public final class NpcSettlementBuilder {
         int distance = 10 + Math.floorMod(id.hashCode(), 4);
         int dx = direction == 0 ? distance : direction == 2 ? -distance : 0;
         int dz = direction == 1 ? distance : direction == 3 ? -distance : 0;
-        return new BlockPos(clamp(profile.homeX + dx), profile.homeY, clamp(profile.homeZ + dz));
+        return new BlockPos(profile.homeX + dx, profile.homeY, profile.homeZ + dz);
     }
 
     private static BlockPos findSite(ServerLevel level, int centerX, int referenceY, int centerZ,
@@ -258,7 +258,6 @@ public final class NpcSettlementBuilder {
         int radius = spec.radius();
         for (int[] offset : offsets) {
             int x = centerX + offset[0], z = centerZ + offset[1];
-            if (Math.abs(x) > 498 || Math.abs(z) > 498) continue;
             var border = level.getWorldBorder();
             if (!border.isWithinBounds(new BlockPos(x - radius, referenceY, z - radius))
                     || !border.isWithinBounds(new BlockPos(x + radius, referenceY, z + radius))) continue;
@@ -508,7 +507,4 @@ public final class NpcSettlementBuilder {
         }
     }
 
-    private static int clamp(int value) {
-        return Math.max(-498, Math.min(498, value));
-    }
 }
