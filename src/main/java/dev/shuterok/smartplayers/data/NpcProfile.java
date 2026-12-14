@@ -96,6 +96,17 @@ public final class NpcProfile {
                 || itemId.endsWith(":apple")
                 || itemId.endsWith(":carrot")
                 || itemId.endsWith(":potato")
-                || itemId.endsWith(":beetroot");
+                || itemId.endsWith(":beetroot")
+                || itemId.endsWith(":beef")
+                || itemId.endsWith(":porkchop")
+                || itemId.endsWith(":mutton")
+                || itemId.endsWith(":chicken")
+                || itemId.endsWith(":rabbit")
+                || itemId.endsWith(":cod")
+                || itemId.endsWith(":salmon")
+                || itemId.endsWith(":melon_slice")
+                || itemId.endsWith(":pumpkin_pie")
+                || itemId.endsWith(":cookie")
+                || itemId.endsWith(":rotten_flesh");
     }
 }

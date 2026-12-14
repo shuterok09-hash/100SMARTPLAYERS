@@ -53,6 +53,7 @@ public final class NpcSimulation {
                 NpcClanEngine.seedInitialClans(data,
                         RandomSource.create(overworld.getSeed() ^ 0xC1A4L), overworld.getGameTime());
             }
+            migrateProfessions(data);
             materializeNearby(overworld, data);
             return;
         }
@@ -71,7 +72,8 @@ public final class NpcSimulation {
             NpcProfile profile = new NpcProfile(
                     uuid.toString(), name, groups.get(i), x, 64, z
             );
-            profile.lastAction = "spawned";
+            profile.profession = chooseProfession(random);
+            profile.lastAction = "spawned as " + profile.profession;
             data.profiles.put(profile.uuid, profile);
         }
 
@@ -81,6 +83,31 @@ public final class NpcSimulation {
         data.changed();
         SmartPlayersMod.LOGGER.info("Created {} independent Smart Players at random seed-based locations.", NPC_COUNT);
         materializeNearby(overworld, data);
+    }
+
+    private static String chooseProfession(RandomSource random) {
+        int value = random.nextInt(100);
+        if (value < 25) return "lumberjack";
+        if (value < 45) return "miner";
+        if (value < 65) return "farmer";
+        if (value < 80) return "hunter";
+        if (value < 90) return "builder";
+        return "trader";
+    }
+
+    private static void migrateProfessions(SmartPlayersSavedData data) {
+        boolean changed = false;
+        for (NpcProfile profile : data.profiles.values()) {
+            if (NpcProfile.isProfession(profile.profession)) continue;
+            int value = Math.floorMod(profile.uuid.hashCode(), 100);
+            profile.profession = value < 25 ? "lumberjack"
+                    : value < 45 ? "miner"
+                    : value < 65 ? "farmer"
+                    : value < 80 ? "hunter"
+                    : value < 90 ? "builder" : "trader";
+            changed = true;
+        }
+        if (changed) data.changed();
     }
 
     private static List<Integer> createRandomGroups(RandomSource random) {
@@ -192,18 +219,26 @@ public final class NpcSimulation {
             current = new BlockPos(profile.x, profile.y, profile.z);
         }
 
+        craftBasicTools(profile);
         if (!profile.homeBuilt && profile.totalLogs() >= 9 && chunkLoaded
                 && buildSmallShelter(level, profile)) {
             profile.lastAction = "built a shelter";
         } else {
-            BlockPos log = chunkLoaded ? findNearbyLog(level, profile, 7) : null;
-            if (log != null) {
-                BlockState state = level.getBlockState(log);
-                String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
-                if (level.destroyBlock(log, false)) {
-                    profile.addItem(itemId, 1);
-                    profile.coins += 1L;
-                    profile.lastAction = "gathered " + itemId;
+            BlockPos resource = chunkLoaded ? findProfessionResource(level, profile) : null;
+            if (resource != null) {
+                BlockState state = level.getBlockState(resource);
+                if ("farmer".equals(profile.profession) && state.is(Blocks.SWEET_BERRY_BUSH)) {
+                    int berries = state.getValue(SweetBerryBushBlock.AGE) == 3 ? 2 : 1;
+                    level.setBlock(resource, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
+                    profile.addItem("minecraft:sweet_berries", berries);
+                    profile.lastAction = "foraged sweet berries";
+                } else {
+                    String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
+                    if (level.destroyBlock(resource, false)) {
+                        profile.addItem(itemId, 1);
+                        profile.coins += oreReward(itemId);
+                        profile.lastAction = "gathered " + itemId;
+                    }
                 }
             } else {
                 int nextX = clamp(profile.x + random.nextInt(7) - 3);
@@ -220,6 +255,92 @@ public final class NpcSimulation {
 
         profile.decisions++;
         profile.lastSimTick = now;
+    }
+
+    private static void craftBasicTools(NpcProfile profile) {
+        int protectedLogs = profile.homeBuilt ? 0 : 9;
+        String toolId = switch (profile.profession) {
+            case "miner" -> "minecraft:wooden_pickaxe";
+            case "farmer" -> "minecraft:wooden_hoe";
+            case "hunter" -> "minecraft:wooden_sword";
+            case "lumberjack", "builder" -> "minecraft:wooden_axe";
+            default -> "";
+        };
+        if (toolId.isBlank() || profile.countItem(toolId) > 0) return;
+
+        while (profile.countItem("minecraft:oak_planks") < 5
+                && profile.totalLogs() > protectedLogs) {
+            String logId = profile.inventory.keySet().stream()
+                    .filter(key -> key.endsWith("_log") || key.endsWith("_stem"))
+                    .findFirst().orElse(null);
+            if (logId == null || !profile.takeItem(logId, 1)) return;
+            profile.addItem("minecraft:oak_planks", 4);
+        }
+        if (profile.countItem("minecraft:oak_planks") < 5) return;
+        profile.takeItem("minecraft:oak_planks", 2);
+        profile.addItem("minecraft:stick", 4);
+        if (profile.takeItem("minecraft:oak_planks", 3)
+                && profile.takeItem("minecraft:stick", 2)) {
+            profile.addItem(toolId, 1);
+            profile.lastAction = "crafted " + toolId;
+        }
+    }
+
+    private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {
+        if ("miner".equals(profile.profession)) return findNearbyOre(level, profile);
+        if ("farmer".equals(profile.profession)) return findNearbyBerry(level, profile);
+        if ("trader".equals(profile.profession) || "hunter".equals(profile.profession)) return null;
+        return findNearbyLog(level, profile, 7);
+    }
+
+    private static BlockPos findNearbyBerry(ServerLevel level, NpcProfile profile) {
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                int x = profile.x + dx;
+                int z = profile.z + dz;
+                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                for (int dy = -2; dy <= 4; dy++) {
+                    BlockPos candidate = new BlockPos(x, profile.y + dy, z);
+                    BlockState state = level.getBlockState(candidate);
+                    if (state.is(Blocks.SWEET_BERRY_BUSH)
+                            && state.getValue(SweetBerryBushBlock.AGE) >= 2) return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static BlockPos findNearbyOre(ServerLevel level, NpcProfile profile) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                int x = profile.x + dx;
+                int z = profile.z + dz;
+                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                for (int dy = -8; dy <= 3; dy++) {
+                    BlockPos candidate = new BlockPos(x, profile.y + dy, z);
+                    String path = BuiltInRegistries.BLOCK.getKey(level.getBlockState(candidate).getBlock()).getPath();
+                    if (!path.endsWith("_ore")) continue;
+                    double distance = candidate.distToCenterSqr(profile.x + 0.5D,
+                            profile.y, profile.z + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static int oreReward(String itemId) {
+        if (itemId.contains("diamond")) return 20;
+        if (itemId.contains("emerald")) return 18;
+        if (itemId.contains("gold")) return 8;
+        if (itemId.contains("iron")) return 5;
+        if (itemId.contains("coal") || itemId.contains("copper")) return 2;
+        return 1;
     }
 
     private static void simulateNeeds(ServerLevel level, SmartPlayersSavedData data,

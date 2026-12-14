@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -36,6 +37,8 @@ public final class LiveNpcBrain {
         profile.z = npc.blockPosition().getZ();
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
+        craftTools(profile);
+        equipTool(npc, profile);
         maintainHunger(level, npc, profile);
         if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) return;
         if (npc.getTarget() != null) return;
@@ -47,7 +50,7 @@ public final class LiveNpcBrain {
             return;
         }
 
-        if (profile.hunger < 65 && profile.totalFood() < 2) {
+        if ("farmer".equals(profile.profession) && profile.hunger < 80 && profile.totalFood() < 4) {
             BlockPos berries = findNearestBerryBush(level, npc.blockPosition());
             if (berries != null) {
                 gatherBerries(level, berries, profile, data);
@@ -55,14 +58,20 @@ public final class LiveNpcBrain {
             }
         }
 
+        if ("trader".equals(profile.profession) || "farmer".equals(profile.profession)
+                || "hunter".equals(profile.profession)) return;
+
         BlockPos target = npc.getTargetLog();
-        if (target != null && (!level.hasChunkAt(target) || !level.getBlockState(target).is(BlockTags.LOGS))) {
+        if (target != null && (!level.hasChunkAt(target)
+                || !isTargetResource(level.getBlockState(target), profile.profession))) {
             npc.setTargetLog(null);
             target = null;
         }
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
-            target = findNearestLog(level, npc.blockPosition());
+            target = "miner".equals(profile.profession)
+                    ? findNearestOre(level, npc.blockPosition())
+                    : findNearestLog(level, npc.blockPosition());
             npc.setNextResourceSearch(level.getGameTime() + 100L);
             npc.setTargetLog(target);
         }
@@ -82,8 +91,9 @@ public final class LiveNpcBrain {
         String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
         if (level.destroyBlock(target, false)) {
             profile.addItem(itemId, 1);
-            profile.coins += 1L;
+            profile.coins += "miner".equals(profile.profession) ? oreReward(itemId) : 1L;
             profile.lastAction = "gathered " + itemId;
+            craftTools(profile);
             equipTool(npc, profile);
             data.changed();
         }
@@ -92,6 +102,15 @@ public final class LiveNpcBrain {
 
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
+        if ("hunter".equals(profile.profession)) {
+            for (Animal animal : level.getEntitiesOfClass(Animal.class, npc.getBoundingBox().inflate(14.0D),
+                    candidate -> candidate.isAlive() && !candidate.isBaby())) {
+                npc.setTarget(animal);
+                profile.lastAction = "hunting";
+                return true;
+            }
+        }
+
         for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
                 npc.getBoundingBox().inflate(16.0D),
                 candidate -> candidate != npc && candidate.isAlive())) {
@@ -144,10 +163,93 @@ public final class LiveNpcBrain {
         return 12;
     }
 
-    private static void equipTool(SmartPlayerEntity npc, NpcProfile profile) {
-        if (profile.totalLogs() >= 3 && npc.getMainHandItem().isEmpty()) {
-            npc.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.WOODEN_AXE));
+    private static void craftTools(NpcProfile profile) {
+        int protectedLogs = profile.homeBuilt ? 0 : 9;
+        String toolId = switch (profile.profession) {
+            case "miner" -> "minecraft:wooden_pickaxe";
+            case "farmer" -> "minecraft:wooden_hoe";
+            case "hunter" -> "minecraft:wooden_sword";
+            case "lumberjack", "builder" -> "minecraft:wooden_axe";
+            default -> "";
+        };
+        if (toolId.isBlank() || profile.countItem(toolId) > 0) return;
+        while (profile.countItem("minecraft:oak_planks") < 5
+                && profile.totalLogs() > protectedLogs) {
+            String logId = profile.inventory.keySet().stream()
+                    .filter(key -> key.endsWith("_log") || key.endsWith("_stem"))
+                    .findFirst().orElse(null);
+            if (logId == null || !profile.takeItem(logId, 1)) return;
+            profile.addItem("minecraft:oak_planks", 4);
         }
+        if (profile.countItem("minecraft:oak_planks") < 5) return;
+        profile.takeItem("minecraft:oak_planks", 2);
+        profile.addItem("minecraft:stick", 4);
+        if (profile.takeItem("minecraft:oak_planks", 3)
+                && profile.takeItem("minecraft:stick", 2)) {
+            profile.addItem(toolId, 1);
+            profile.lastAction = "crafted " + toolId;
+        }
+    }
+
+    private static void equipTool(SmartPlayerEntity npc, NpcProfile profile) {
+        if (!npc.getMainHandItem().isEmpty()) return;
+        String toolId = switch (profile.profession) {
+            case "miner" -> "minecraft:wooden_pickaxe";
+            case "farmer" -> "minecraft:wooden_hoe";
+            case "hunter" -> "minecraft:wooden_sword";
+            case "lumberjack", "builder" -> "minecraft:wooden_axe";
+            default -> "";
+        };
+        if (toolId.isBlank() || !profile.takeItem(toolId, 1)) return;
+        ItemStack tool = switch (profile.profession) {
+            case "miner" -> new ItemStack(Items.WOODEN_PICKAXE);
+            case "farmer" -> new ItemStack(Items.WOODEN_HOE);
+            case "hunter" -> new ItemStack(Items.WOODEN_SWORD);
+            case "lumberjack", "builder" -> new ItemStack(Items.WOODEN_AXE);
+            default -> ItemStack.EMPTY;
+        };
+        if (!tool.isEmpty()) npc.setItemSlot(EquipmentSlot.MAINHAND, tool);
+    }
+
+    private static boolean isTargetResource(BlockState state, String profession) {
+        if ("miner".equals(profession)) {
+            String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+            return path.endsWith("_ore");
+        }
+        return state.is(BlockTags.LOGS);
+    }
+
+    private static BlockPos findNearestOre(ServerLevel level, BlockPos origin) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int dy = -8; dy <= 3; dy++) {
+                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                    String path = BuiltInRegistries.BLOCK.getKey(level.getBlockState(candidate).getBlock()).getPath();
+                    if (!path.endsWith("_ore")) continue;
+                    double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
+                            origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static int oreReward(String itemId) {
+        if (itemId.contains("diamond")) return 20;
+        if (itemId.contains("emerald")) return 18;
+        if (itemId.contains("gold")) return 8;
+        if (itemId.contains("iron")) return 5;
+        if (itemId.contains("coal") || itemId.contains("copper")) return 2;
+        return 1;
     }
 
     private static BlockPos findNearestBerryBush(ServerLevel level, BlockPos origin) {
