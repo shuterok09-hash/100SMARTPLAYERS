@@ -127,10 +127,15 @@ public final class NpcHouseBuilder {
     /** Materializes a previously paid-for virtual plan without charging the NPC twice. */
     public static boolean materializeVirtualHome(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null || !profile.virtualHomePending) return false;
+        long now = level.getGameTime();
+        if (now < profile.nextHomeBuildAttempt) return false;
         int tier = Math.max(1, Math.min(MAX_TIER, effectiveTier(profile)));
         BlockPos site = findSite(level, profile.homeX, profile.homeY, profile.homeZ,
                 tier, 0, 8, profile.uuid);
-        if (site == null) return false;
+        if (site == null) {
+            profile.nextHomeBuildAttempt = now + 600L;
+            return false;
+        }
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? "oak" : profile.homeStyle;
         String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
@@ -138,6 +143,7 @@ public final class NpcHouseBuilder {
         placeHouse(level, site, tier, woodStyle, stoneStyle, profile);
         saveBuiltHome(profile, site, tier, woodStyle, stoneStyle);
         profile.virtualHomePending = false;
+        profile.nextHomeBuildAttempt = now + 1200L;
         profile.lastAction = "completed a virtual plan: " + tierName(tier);
         return true;
     }
