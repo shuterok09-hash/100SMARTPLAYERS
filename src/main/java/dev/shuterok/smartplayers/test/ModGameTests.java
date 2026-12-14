@@ -313,6 +313,13 @@ public final class ModGameTests {
         profile.addItem("minecraft:oak_log", 12);
         profile.equippedTool = "minecraft:wooden_pickaxe";
         profile.equippedToolDamage = 9;
+        profile.homeBuilt = true;
+        profile.homeTier = 3;
+        profile.homeStyle = "spruce";
+        profile.homeStoneStyle = "stone_bricks";
+        profile.homeX = 120;
+        profile.homeY = 64;
+        profile.homeZ = -80;
 
         UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000000123");
         data.ensureStartingBalance(playerId, 321L);
@@ -332,6 +339,9 @@ public final class ModGameTests {
         require(restoredProfile != null, "NPC profile was lost during save/load");
         require(restoredProfile.countItem("minecraft:oak_log") == 12, "NPC inventory was not persisted");
         require(restoredProfile.equippedToolDamage == 9, "tool durability was not persisted");
+        require(restoredProfile.homeTier == 3 && restoredProfile.homeStyle.equals("spruce")
+                        && restoredProfile.homeStoneStyle.equals("stone_bricks"),
+                "NPC house progression and material palettes were not persisted");
         require(restored.getBalance(playerId) == 321L, "player wallet was not persisted");
         require(restored.auction.containsKey(listingId), "auction listing was not persisted");
 
@@ -345,6 +355,10 @@ public final class ModGameTests {
                 "NPC profiles were lost in the actual NBT codec round-trip");
         require(restoredFromNbt.profile(profile.uuid).countItem("minecraft:oak_log") == 12,
                 "NPC inventory was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.profile(profile.uuid).homeTier == 3
+                        && restoredFromNbt.profile(profile.uuid).homeStyle.equals("spruce")
+                        && restoredFromNbt.profile(profile.uuid).homeStoneStyle.equals("stone_bricks"),
+                "house tier or style was lost in the actual NBT codec round-trip");
         require(restoredFromNbt.getBalance(playerId) == 321L,
                 "wallet was lost in the actual NBT codec round-trip");
         require(restoredFromNbt.auction.containsKey(listingId),
