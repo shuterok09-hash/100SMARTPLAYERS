@@ -13,7 +13,6 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
-import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
@@ -30,6 +29,9 @@ public class SmartPlayerEntity extends PathfinderMob {
     private long nextResourceSearch;
     private int brainTicker;
     private boolean smartPlayersEquipmentInitialized;
+    private long nextAmbientAction;
+    private BlockPos rejectedTargetLog;
+    private long rejectedTargetLogUntil;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -58,7 +60,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.15D, false));
-        this.goalSelector.addGoal(2, new RandomStrollGoal(this, 0.85D));
+        // Autonomous movement is scheduled by LiveNpcBrain so it cannot fight task navigation.
         this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 12.0F));
         this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
 
@@ -126,6 +128,24 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     @Override
+    public long getNextAmbientAction() {
+        return nextAmbientAction;
+    }
+
+    public void setNextAmbientAction(long nextAmbientAction) {
+        this.nextAmbientAction = nextAmbientAction;
+    }
+
+    public boolean isRejectedTargetLog(BlockPos position, long gameTime) {
+        return rejectedTargetLog != null && rejectedTargetLog.equals(position)
+                && gameTime < rejectedTargetLogUntil;
+    }
+
+    public void rejectTargetLog(BlockPos position, long retryAt) {
+        this.rejectedTargetLog = position == null ? null : position.immutable();
+        this.rejectedTargetLogUntil = Math.max(0L, retryAt);
+    }
+
     public boolean canPickUpLoot() {
         return true;
     }
