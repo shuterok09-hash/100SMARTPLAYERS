@@ -291,6 +291,7 @@ public final class SmartPlayersSavedData extends SavedData {
         profile.deathX = profile.x;
         profile.deathY = profile.y;
         profile.deathZ = profile.z;
+        profile.deathPositionSaved = true;
         profile.deathClanId = profile.clanId == null ? "" : profile.clanId;
 
         // Snapshot the old life before clearing its inventory. New-life items must never
@@ -600,6 +601,14 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.achievements == null) profile.achievements = new LinkedHashSet<>();
             if (profile.deathClanId == null) profile.deathClanId = "";
             if (profile.respawnAtTick < 0L) profile.respawnAtTick = 0L;
+            // Old dead profiles had no separate death-coordinate fields. Their last saved
+            // profile coordinates are the best available return point, even when inventory is empty.
+            if (!profile.alive && !profile.deathPositionSaved) {
+                profile.deathX = profile.x;
+                profile.deathY = profile.y;
+                profile.deathZ = profile.z;
+                profile.deathPositionSaved = true;
+            }
             if (profile.pendingDeathTool == null) profile.pendingDeathTool = "";
             if (profile.pendingDeathHelmet == null) profile.pendingDeathHelmet = "";
             if (profile.pendingDeathChestplate == null) profile.pendingDeathChestplate = "";
