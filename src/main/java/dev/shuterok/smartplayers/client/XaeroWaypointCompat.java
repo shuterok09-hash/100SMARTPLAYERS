@@ -1,7 +1,6 @@
 package dev.shuterok.smartplayers.client;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 
 import java.lang.reflect.Constructor;
@@ -15,7 +14,6 @@ import java.util.List;
 public final class XaeroWaypointCompat {
     private static final String PREFIX = "100SP_MAP_V1:";
     private static final String WAYPOINT_PREFIX = "100SP/";
-    private static boolean warnedAboutMissingXaero;
 
     private XaeroWaypointCompat() {
     }
@@ -27,25 +25,16 @@ public final class XaeroWaypointCompat {
         String encoded = message.substring(PREFIX.length()).trim();
         try {
             String payload = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
-            int added = sync(payload);
-            Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft.player != null) {
-                minecraft.gui.getChat().addMessage(Component.literal(
-                        added >= 0 ? "100 Smart Players: Xaero-маркеры обновлены (" + added + ")."
-                                : "100 Smart Players: Xaero's Minimap не обнаружен или его API несовместим."
-                ));
-            }
-        } catch (RuntimeException exception) {
-            Minecraft.getInstance().execute(() -> {
-                if (Minecraft.getInstance().player != null) {
-                    Minecraft.getInstance().gui.getChat().addMessage(
-                            Component.literal("100 Smart Players: не удалось прочитать данные маркеров."));
-                }
-            });
+            sync(payload);
+        } catch (RuntimeException ignored) {
+            // The marker transport is optional; malformed data must never interrupt the client.
         }
     }
 
     private static int sync(String payload) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.level == null) return -1;
+
         try {
             Class<?> modules = Class.forName("xaero.hud.minimap.BuiltInHudModules");
             Object minimap = modules.getField("MINIMAP").get(null);
@@ -94,24 +83,20 @@ public final class XaeroWaypointCompat {
             invokeOptional(worldManager, "save");
             invokeOptional(session, "save");
             return added;
-        } catch (ClassNotFoundException exception) {
-            if (!warnedAboutMissingXaero) warnedAboutMissingXaero = true;
-            return -1;
-        } catch (ReflectiveOperationException | LinkageError exception) {
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
             return -1;
         }
     }
 
     private static boolean isOurWaypoint(Object waypoint) {
         try {
-            Class<?> type = waypoint.getClass();
-            for (Field field : allFields(type)) {
+            for (Field field : allFields(waypoint.getClass())) {
                 if (field.getType() != String.class) continue;
                 field.setAccessible(true);
                 Object value = field.get(waypoint);
                 if (value instanceof String text && text.startsWith(WAYPOINT_PREFIX)) return true;
             }
-        } catch (ReflectiveOperationException ignored) {
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
         return false;
     }
@@ -126,7 +111,7 @@ public final class XaeroWaypointCompat {
         if (target == null) return;
         try {
             invoke(target, methodName);
-        } catch (ReflectiveOperationException ignored) {
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
     }
 
