@@ -168,6 +168,12 @@ public final class SmartPlayersSavedData extends SavedData {
         setDirty();
     }
 
+    /** True when a player placed this block in the current world save. */
+    public boolean isPlayerPlacedBlock(String dimension, BlockPos position) {
+        if (dimension == null || dimension.isBlank() || position == null) return false;
+        return placedRewardBlocks.contains(placedBlockKey(dimension, position));
+    }
+
     /** Returns true once when a tracked placed block is broken, then removes the marker. */
     public boolean consumePlacedRewardBlock(String dimension, BlockPos position) {
         if (dimension == null || dimension.isBlank() || position == null) return false;
