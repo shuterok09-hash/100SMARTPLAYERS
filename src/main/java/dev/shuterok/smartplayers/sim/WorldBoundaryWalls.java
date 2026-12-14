@@ -94,30 +94,47 @@ public final class WorldBoundaryWalls {
             }
 
             int endY = Math.min(maxY, job.nextY + WALL_HEIGHT_PER_TICK);
-            for (int y = job.nextY; y < endY; y++) {
-                if (job.xEdge) {
-                    int wallX = job.chunkPos.x() == MIN_WALL_CHUNK
-                            ? MIN_WALL_BLOCK : MAX_WALL_BLOCK;
-                    int minZ = Math.max(MIN_WALL_BLOCK, job.chunkPos.getMinBlockZ());
-                    int maxZ = Math.min(MAX_WALL_BLOCK, job.chunkPos.getMinBlockZ() + 15);
-                    for (int z = minZ; z <= maxZ; z++) {
-                        placeBedrock(level, new BlockPos(wallX, y, z));
-                    }
-                }
-                if (job.zEdge) {
-                    int wallZ = job.chunkPos.z() == MIN_WALL_CHUNK
-                            ? MIN_WALL_BLOCK : MAX_WALL_BLOCK;
-                    int minX = Math.max(MIN_WALL_BLOCK, job.chunkPos.getMinBlockX());
-                    int maxX = Math.min(MAX_WALL_BLOCK, job.chunkPos.getMinBlockX() + 15);
-                    for (int x = minX; x <= maxX; x++) {
-                        placeBedrock(level, new BlockPos(x, y, wallZ));
-                    }
-                }
-            }
+            placeWallSlice(level, job.chunkPos, job.xEdge, job.zEdge, job.nextY, endY);
 
             job.nextY = endY;
             if (job.nextY < maxY) PENDING.add(job);
             else SCHEDULED.remove(job.key());
+        }
+    }
+
+    /**
+     * GameTest helper that uses the same block placement routine as the live queue,
+     * but completes one already-loaded perimeter chunk synchronously.
+     */
+    public static void buildBoundaryChunkNowForTesting(ServerLevel level, ChunkPos chunkPos) {
+        if (level == null || chunkPos == null) return;
+        boolean xEdge = chunkPos.x() == MIN_WALL_CHUNK || chunkPos.x() == MAX_WALL_CHUNK;
+        boolean zEdge = chunkPos.z() == MIN_WALL_CHUNK || chunkPos.z() == MAX_WALL_CHUNK;
+        if (!xEdge && !zEdge) return;
+        BlockPos probe = new BlockPos(chunkPos.getMinBlockX(), level.getMinY(), chunkPos.getMinBlockZ());
+        if (!level.hasChunkAt(probe)) return;
+        placeWallSlice(level, chunkPos, xEdge, zEdge, level.getMinY(), level.getMaxY());
+    }
+
+    private static void placeWallSlice(ServerLevel level, ChunkPos chunkPos,
+                                       boolean xEdge, boolean zEdge, int startY, int endY) {
+        for (int y = startY; y < endY; y++) {
+            if (xEdge) {
+                int wallX = chunkPos.x() == MIN_WALL_CHUNK ? MIN_WALL_BLOCK : MAX_WALL_BLOCK;
+                int minZ = Math.max(MIN_WALL_BLOCK, chunkPos.getMinBlockZ());
+                int maxZ = Math.min(MAX_WALL_BLOCK, chunkPos.getMinBlockZ() + 15);
+                for (int z = minZ; z <= maxZ; z++) {
+                    placeBedrock(level, new BlockPos(wallX, y, z));
+                }
+            }
+            if (zEdge) {
+                int wallZ = chunkPos.z() == MIN_WALL_CHUNK ? MIN_WALL_BLOCK : MAX_WALL_BLOCK;
+                int minX = Math.max(MIN_WALL_BLOCK, chunkPos.getMinBlockX());
+                int maxX = Math.min(MAX_WALL_BLOCK, chunkPos.getMinBlockX() + 15);
+                for (int x = minX; x <= maxX; x++) {
+                    placeBedrock(level, new BlockPos(x, y, wallZ));
+                }
+            }
         }
     }
 
