@@ -7,6 +7,7 @@ import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -58,6 +59,7 @@ public final class NpcSimulation {
                         RandomSource.create(overworld.getSeed() ^ 0xC1A4L), overworld.getGameTime());
             }
             migrateProfessions(data);
+            migrateBiomeSnapshots(overworld, data);
             materializeNearby(overworld, data);
             return;
         }
@@ -76,6 +78,7 @@ public final class NpcSimulation {
             NpcProfile profile = new NpcProfile(
                     uuid.toString(), name, groups.get(i), x, 64, z
             );
+            profile.biomeId = biomeIdAt(overworld, x, 64, z);
             profile.profession = chooseProfession(random);
             profile.lastAction = "spawned as " + profile.profession;
             data.profiles.put(profile.uuid, profile);
@@ -97,6 +100,22 @@ public final class NpcSimulation {
         if (value < 80) return "hunter";
         if (value < 90) return "builder";
         return "trader";
+    }
+
+    private static void migrateBiomeSnapshots(ServerLevel level, SmartPlayersSavedData data) {
+        boolean changed = false;
+        for (NpcProfile profile : data.profiles.values()) {
+            if (profile.biomeId != null && !profile.biomeId.isBlank()) continue;
+            profile.biomeId = biomeIdAt(level, profile.x, profile.y, profile.z);
+            changed = true;
+        }
+        if (changed) data.changed();
+    }
+
+    private static String biomeIdAt(ServerLevel level, int x, int y, int z) {
+        var biome = level.getUncachedNoiseBiome(
+                QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
+        return BuiltInRegistries.BIOME.getKey(biome.value()).toString();
     }
 
     private static void migrateProfessions(SmartPlayersSavedData data) {
@@ -220,6 +239,8 @@ public final class NpcSimulation {
         }
 
         long now = level.getGameTime();
+        // The uncached biome resolver uses the world's seed and biome source without loading a chunk.
+        profile.biomeId = biomeIdAt(level, profile.x, profile.y, profile.z);
         simulateNeeds(level, data, profile, now);
         if (!profile.alive) return;
         if (simulateCommandedMovement(level, profile)) {
@@ -294,84 +315,72 @@ public final class NpcSimulation {
      * The same inventory is used by live AI and the auction house when the NPC returns.
      */
     private static void simulateVirtualWork(NpcProfile profile, RandomSource random) {
-        // Every profession must remain self-sufficient while outside loaded chunks.
+        String biome = profile.biomeId == null ? "minecraft:plains" : profile.biomeId;
+
         if (profile.hunger <= 65 && profile.totalFood() < 3 && random.nextInt(100) < 65) {
-            String food = switch (random.nextInt(5)) {
-                case 0 -> "minecraft:sweet_berries";
-                case 1 -> "minecraft:carrot";
-                case 2 -> "minecraft:potato";
-                case 3 -> "minecraft:bread";
-                default -> "minecraft:beetroot";
-            };
-            profile.addItem(food, 1);
-            profile.lastAction = "foraged " + food + " while off-screen";
-            return;
+            String food = NpcBiomeResources.forageFoodForBiome(biome, random);
+            if (!food.isBlank()) {
+                profile.addItem(food, 1);
+                profile.lastAction = "foraged " + food + " in " + biome;
+                return;
+            }
         }
 
         if (random.nextInt(100) >= 42) return;
 
-        switch (profile.profession) {
-            case "lumberjack", "builder" -> {
-                int amount = 1 + (random.nextInt(100) < 18 ? 1 : 0);
-                profile.addItem("minecraft:oak_log", amount);
-                profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, amount, Long.MAX_VALUE / 2L);
-                profile.lastAction = "gathered oak logs while travelling";
-            }
-            case "miner" -> {
-                if (profile.equippedTool == null || profile.equippedTool.isBlank()) {
-                    profile.addItem("minecraft:oak_log", 1);
-                    profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 1L, Long.MAX_VALUE / 2L);
-                    profile.lastAction = "collected wood for a mining tool";
-                } else {
-                    int roll = random.nextInt(100);
-                    String ore = roll < 45 ? "minecraft:coal"
-                            : roll < 78 ? "minecraft:raw_iron"
-                            : roll < 91 ? "minecraft:raw_copper"
-                            : roll < 98 ? "minecraft:raw_gold"
-                            : "minecraft:diamond";
-                    profile.addItem(ore, 1);
+        if ("miner".equals(profile.profession)) {
+            if (profile.equippedTool == null || !profile.equippedTool.endsWith("_pickaxe")) {
+                String log = NpcBiomeResources.logForBiome(biome);
+                if (!log.isBlank()) {
+                    profile.addItem(log, 1);
                     profile.coins = SmartPlayersSavedData.saturatingAdd(
-                            profile.coins, oreReward(ore), Long.MAX_VALUE / 2L);
-                    profile.lastAction = "mined " + ore + " while off-screen";
+                            profile.coins, NpcLootTable.coinReward(log), Long.MAX_VALUE / 2L);
+                    profile.lastAction = "gathered " + log + " while off-screen";
+                } else {
+                    String block = NpcBiomeResources.fallbackResourceForBiome(biome, random);
+                    profile.addItem(block, 1);
+                    profile.lastAction = "collected " + block + " while off-screen";
                 }
+            } else {
+                String ore = NpcBiomeResources.oreForBiome(biome, profile.y, random);
+                profile.addItem(ore, 1);
+                profile.coins = SmartPlayersSavedData.saturatingAdd(
+                        profile.coins, oreReward(ore), Long.MAX_VALUE / 2L);
+                profile.lastAction = "mined " + ore + " in " + biome;
             }
-            case "farmer" -> {
-                String food = switch (random.nextInt(4)) {
-                    case 0 -> "minecraft:carrot";
-                    case 1 -> "minecraft:potato";
-                    case 2 -> "minecraft:beetroot";
-                    default -> "minecraft:sweet_berries";
-                };
-                profile.addItem(food, 1 + (random.nextInt(100) < 25 ? 1 : 0));
-                profile.lastAction = "harvested " + food + " while off-screen";
-            }
-            case "hunter" -> {
-                String meat = switch (random.nextInt(4)) {
-                    case 0 -> "minecraft:beef";
-                    case 1 -> "minecraft:porkchop";
-                    case 2 -> "minecraft:mutton";
-                    default -> "minecraft:chicken";
-                };
-                profile.addItem(meat, 1);
-                profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
-                profile.lastAction = "hunted " + meat + " while off-screen";
-            }
-            case "trader" -> {
-                String good = switch (random.nextInt(4)) {
-                    case 0 -> "minecraft:bread";
-                    case 1 -> "minecraft:paper";
-                    case 2 -> "minecraft:string";
-                    default -> "minecraft:oak_planks";
-                };
-                profile.addItem(good, 1 + (random.nextInt(100) < 20 ? 1 : 0));
-                profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 1L, Long.MAX_VALUE / 2L);
-                profile.lastAction = "traded for " + good + " while off-screen";
-            }
-            default -> {
-                profile.addItem("minecraft:oak_log", 1);
-                profile.lastAction = "foraged while off-screen";
+            return;
+        }
+
+        if ("hunter".equals(profile.profession)) {
+            String meat = NpcBiomeResources.meatForBiome(biome, random);
+            profile.addItem(meat, 1);
+            profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
+            profile.lastAction = "hunted " + meat + " in " + biome;
+            return;
+        }
+
+        if ("farmer".equals(profile.profession) && profile.hunger <= 80) {
+            String food = NpcBiomeResources.forageFoodForBiome(biome, random);
+            if (!food.isBlank()) {
+                profile.addItem(food, 1);
+                profile.lastAction = "gathered food " + food + " in " + biome;
+                return;
             }
         }
+
+        String log = NpcBiomeResources.logForBiome(biome);
+        if (!log.isBlank()) {
+            int amount = 1 + (random.nextInt(100) < 18 ? 1 : 0);
+            profile.addItem(log, amount);
+            profile.coins = SmartPlayersSavedData.saturatingAdd(
+                    profile.coins, (long) amount * NpcLootTable.coinReward(log), Long.MAX_VALUE / 2L);
+            profile.lastAction = "gathered " + log + " in " + biome;
+            return;
+        }
+
+        String block = NpcBiomeResources.fallbackResourceForBiome(biome, random);
+        profile.addItem(block, 1);
+        profile.lastAction = "collected " + block + " in " + biome;
     }
 
     private static void craftBasicTools(NpcProfile profile) {

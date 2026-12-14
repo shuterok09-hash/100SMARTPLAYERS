@@ -10,6 +10,8 @@ public final class NpcProfile {
     public String clanId = "";
     /** Preferred activity style; never prevents the NPC from doing other survival tasks. */
     public String profession = "wanderer";
+    /** Current seed-generated biome. Used only for virtual off-screen decisions; never forces chunk generation. */
+    public String biomeId = "minecraft:plains";
     public String equippedTool = "";
     public String commandMode = "autonomous";
     public String commandPlayerId = "";
