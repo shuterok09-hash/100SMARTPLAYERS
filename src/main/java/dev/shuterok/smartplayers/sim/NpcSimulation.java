@@ -326,8 +326,9 @@ public final class NpcSimulation {
             profile.z = live.blockPosition().getZ();
             profile.health = Math.max(0, Math.min(20, Math.round(live.getHealth())));
 
+            SmartPlayerEntity activeNpc = live;
             boolean nearActivePlayer = level.players().stream().anyMatch(player ->
-                    player.distanceToSqr(live) <= 64.0D * 64.0D);
+                    player.distanceToSqr(activeNpc) <= 64.0D * 64.0D);
             if (nearActivePlayer) {
                 profile.lastSimTick = level.getGameTime();
                 return;
