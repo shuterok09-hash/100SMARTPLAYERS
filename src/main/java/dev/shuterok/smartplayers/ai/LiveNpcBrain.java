@@ -572,7 +572,7 @@ public final class LiveNpcBrain {
                     || !level.getBlockState(approach.above()).isAir()) continue;
             Path path = npc.getNavigation().createPath(approach, 0);
             if (path == null || !path.canReach()) continue;
-            double distance = approach.distToCenterSqr(npc.blockPosition());
+            double distance = approach.distToCenterSqr(npc.getX(), npc.getY(), npc.getZ());
             if (distance < bestDistance) {
                 best = approach;
                 bestDistance = distance;
