@@ -20,6 +20,8 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import com.mojang.brigadier.tree.RootCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -476,6 +478,20 @@ public final class ModGameTests {
         require(profile.addStack(bow) == 1, "rich inventory rejected the second test stack");
         require(!profile.richInventory.isEmpty(), "unequipped rich item did not remain in inventory");
 
+        ItemStack namedHelmet = new ItemStack(Items.DIAMOND_HELMET);
+        namedHelmet.set(DataComponents.CUSTOM_NAME, Component.literal("Field-tested helmet"));
+        require(profile.addStack(namedHelmet) == 1, "rich inventory rejected a named armor piece");
+        require(dev.shuterok.smartplayers.sim.NpcArmorCrafting.craftBestArmor(profile),
+                "NPC did not equip its collected diamond helmet");
+        require("minecraft:diamond_helmet".equals(profile.helmet)
+                        && !profile.helmetData.isBlank(),
+                "equipped helmet lost its full ItemStack component payload");
+        ItemStack equippedHelmet = dev.shuterok.smartplayers.sim.NpcArmorCrafting.equippedStack(profile, "helmet");
+        require(!equippedHelmet.isEmpty()
+                        && equippedHelmet.has(DataComponents.CUSTOM_NAME)
+                        && "Field-tested helmet".equals(equippedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
+                "equipped armor did not retain its custom name component");
+
         data.profiles.put(profile.uuid, profile);
         data.markNpcDead(profile.uuid, "combat");
         require(profile.richInventory.isEmpty(), "death did not detach the old-life rich inventory");
@@ -487,6 +503,15 @@ public final class ModGameTests {
                         && new dev.shuterok.smartplayers.data.NpcStoredStack(profile.pendingDeathTool, 1,
                                 profile.pendingDeathToolData).toItemStack().getDamageValue() == 137,
                 "death queue lost the equipped tool durability or components");
+        require("minecraft:diamond_helmet".equals(profile.pendingDeathHelmet)
+                        && !profile.pendingDeathHelmetData.isBlank(),
+                "death queue lost the worn helmet component payload");
+        ItemStack queuedHelmet = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.pendingDeathHelmet, 1, profile.pendingDeathHelmetData,
+                profile.pendingDeathHelmetDamage).toItemStack();
+        require(!queuedHelmet.isEmpty() && queuedHelmet.has(DataComponents.CUSTOM_NAME)
+                        && "Field-tested helmet".equals(queuedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
+                "death queue dropped or altered the worn helmet custom name");
 
         var encoded = SmartPlayersSavedData.CODEC.encodeStart(JsonOps.INSTANCE, data).result()
                 .orElseThrow(() -> new IllegalStateException("rich inventory save encoding failed"));
@@ -500,6 +525,12 @@ public final class ModGameTests {
         require(new dev.shuterok.smartplayers.data.NpcStoredStack(restoredProfile.pendingDeathTool, 1,
                 restoredProfile.pendingDeathToolData).toItemStack().getDamageValue() == 137,
                 "save/load round trip lost equipped tool component data");
+        ItemStack restoredHelmet = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                restoredProfile.pendingDeathHelmet, 1, restoredProfile.pendingDeathHelmetData,
+                restoredProfile.pendingDeathHelmetDamage).toItemStack();
+        require(!restoredHelmet.isEmpty() && restoredHelmet.has(DataComponents.CUSTOM_NAME)
+                        && "Field-tested helmet".equals(restoredHelmet.get(DataComponents.CUSTOM_NAME).getString()),
+                "save/load round trip lost the worn helmet component payload");
 
         data.profiles.remove(profile.uuid);
         data.changed();
