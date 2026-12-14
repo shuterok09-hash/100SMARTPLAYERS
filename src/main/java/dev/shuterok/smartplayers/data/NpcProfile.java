@@ -65,6 +65,18 @@ public final class NpcProfile {
     public String deathCause = "";
     /** Persisted live/virtual settlement buildings: pending|x|y|z or built|x|y|z. */
     public Map<String, String> structureSites = new HashMap<>();
+    /** Active block-by-block construction; phase and cursor survive restarts. */
+    public String constructionType = "";
+    public String constructionId = "";
+    public int constructionX;
+    public int constructionY;
+    public int constructionZ;
+    public int constructionTier;
+    public String constructionWoodStyle = "";
+    public String constructionStoneStyle = "";
+    public boolean constructionUseGlass;
+    public String constructionPhase = "";
+    public int constructionProgress;
     public Map<String, Integer> inventory = new HashMap<>();
 
     public NpcProfile() {
