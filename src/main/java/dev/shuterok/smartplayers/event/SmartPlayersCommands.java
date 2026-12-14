@@ -115,6 +115,10 @@ public final class SmartPlayersCommands {
                                                 .executes(context -> transferTreasury(context.getSource(), LongArgumentType.getLong(context, "amount"), false)))))
                         .then(Commands.literal("territory")
                                 .executes(context -> showClanTerritory(context.getSource())))
+                        .then(Commands.literal("radius")
+                                .then(Commands.argument("blocks", IntegerArgumentType.integer(16, 512))
+                                        .executes(context -> setClanRadius(context.getSource(),
+                                                IntegerArgumentType.getInteger(context, "blocks")))))
                         .then(Commands.literal("leave")
                                 .executes(context -> leaveClan(context.getSource())))
                         .then(Commands.literal("disband")
@@ -654,15 +658,19 @@ public final class SmartPlayersCommands {
     private static int syncMap(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        String dimension = player.level().dimension().identifier().toString();
         List<String> rows = new ArrayList<>();
         for (NpcClan clan : data.clans.values()) {
+            if (!dimension.equals(clan.dimension)) continue;
             rows.add("C\t" + safe(clan.id) + "\t" + safe(clan.name) + "\t"
                     + clan.homeX + "\t" + clan.homeY + "\t" + clan.homeZ);
         }
-        for (NpcProfile npc : data.profiles.values()) {
-            if (!npc.alive) continue;
-            rows.add("N\t" + safe(npc.uuid) + "\t" + safe(npc.name) + "\t"
-                    + npc.x + "\t" + npc.y + "\t" + npc.z);
+        if ("minecraft:overworld".equals(dimension)) {
+            for (NpcProfile npc : data.profiles.values()) {
+                if (!npc.alive) continue;
+                rows.add("N\t" + safe(npc.uuid) + "\t" + safe(npc.name) + "\t"
+                        + npc.x + "\t" + npc.y + "\t" + npc.z);
+            }
         }
         String payload = String.join("\n", rows);
         String encoded = Base64.getEncoder().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
@@ -738,7 +746,8 @@ public final class SmartPlayersCommands {
                 source.sendFailure(Component.literal("Недостаточно coins на личном балансе."));
                 return 0;
             }
-            clan.treasury = Math.min(Long.MAX_VALUE / 2L, clan.treasury + amount);
+            clan.treasury = SmartPlayersSavedData.saturatingAdd(
+                    clan.treasury, amount, Long.MAX_VALUE / 2L);
         } else {
             if (clan.treasury < amount) {
                 source.sendFailure(Component.literal("В казне недостаточно coins."));
@@ -753,6 +762,23 @@ public final class SmartPlayersCommands {
         return 1;
     }
 
+
+    private static int setClanRadius(CommandSourceStack source, int radius)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcClan clan = data.playerClan(player.getUUID());
+        if (clan == null || !clan.isPlayerLeader(player.getUUID().toString())) {
+            source.sendFailure(Component.literal("Только глава собственного клана может менять радиус территории."));
+            return 0;
+        }
+        clan.territoryRadius = radius;
+        data.changed();
+        source.sendSuccess(() -> Component.literal("Радиус территории клана " + clan.name
+                + " установлен на " + radius + " блоков."), false);
+        return 1;
+    }
+
     private static int showClanTerritory(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         NpcClan clan = SmartPlayersSavedData.get(player.level().getServer()).playerClan(player.getUUID());
@@ -762,7 +788,7 @@ public final class SmartPlayersCommands {
         }
         source.sendSuccess(() -> Component.literal("Территория " + clan.name + ": центр "
                 + clan.homeX + " " + clan.homeY + " " + clan.homeZ
-                + ", радиус " + clan.territoryRadius + " блоков."), false);
+                + ", радиус " + clan.territoryRadius + " блоков, измерение " + clan.dimension + "."), false);
         return 1;
     }
 
@@ -771,9 +797,11 @@ public final class SmartPlayersCommands {
         SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
         int x = player.blockPosition().getX();
         int z = player.blockPosition().getZ();
+        String dimension = player.level().dimension().identifier().toString();
         NpcClan nearest = null;
         long best = Long.MAX_VALUE;
         for (NpcClan clan : data.clans.values()) {
+            if (!dimension.equals(clan.dimension)) continue;
             long dx = (long) x - clan.homeX;
             long dz = (long) z - clan.homeZ;
             long distance = dx * dx + dz * dz;
