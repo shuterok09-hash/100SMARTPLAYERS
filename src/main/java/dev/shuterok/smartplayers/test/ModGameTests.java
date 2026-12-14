@@ -605,7 +605,8 @@ public final class ModGameTests {
     }
 
     private static void verifyRichInventory(GameTestHelper helper) {
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(helper.getLevel().getServer());
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         String id = "npc-rich-inventory-" + UUID.randomUUID();
         NpcProfile profile = new NpcProfile(id, "Rich Inventory Test", -1, 0, 64, 0);
         ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);

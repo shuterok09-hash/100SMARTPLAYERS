@@ -618,7 +618,8 @@ public final class LiveNpcBrain {
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         NpcArmorCrafting.setItem(profile, profileSlot, itemId);
         NpcArmorCrafting.setDamage(profile, profileSlot, stack.getDamageValue());
-        NpcArmorCrafting.setData(profile, profileSlot, NpcStoredStack.encodeSingle(stack, level.registryAccess()));
+        NpcArmorCrafting.setData(profile, profileSlot, NpcStoredStack.encodeSingle(stack,
+                ((ServerLevel) npc.level()).registryAccess()));
     }
 
     private static void equipArmor(SmartPlayerEntity npc, NpcProfile profile) {
