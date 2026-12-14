@@ -64,24 +64,25 @@ public final class LiveNpcBrain {
         if (obeyPlayerCommand(level, npc, profile)) return;
         if (handleGroundPickup(level, npc, profile, data)) return;
 
-        if (!profile.virtualHomePending
-                && NpcHouseBuilder.nextAffordableTier(profile) > 0
-                && NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile)) {
-            npc.getNavigation().stop();
-            npc.setTargetLog(null);
-            npc.resetNavigationProgress();
-            data.changed();
+        if (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile)) {
+            handleConstructionWork(level, npc, profile, data);
             return;
         }
 
-        if (!profile.virtualHomePending
-                && !NpcSettlementBuilder.nextFacilityId(profile).isBlank()
-                && NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile)) {
-            npc.getNavigation().stop();
-            npc.setTargetLog(null);
-            npc.resetNavigationProgress();
-            data.changed();
-            return;
+        if (!profile.virtualHomePending && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
+            NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
+            if (NpcHouseBuilder.isConstructing(profile)) {
+                handleConstructionWork(level, npc, profile, data);
+                return;
+            }
+        }
+
+        if (!profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank()) {
+            NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
+            if (NpcSettlementBuilder.isConstructing(profile)) {
+                handleConstructionWork(level, npc, profile, data);
+                return;
+            }
         }
 
         int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
@@ -186,6 +187,39 @@ public final class LiveNpcBrain {
         npc.setTargetLog(null);
     }
 
+
+    /**
+     * The NPC must physically reach the work site. It then clears a handful of natural
+     * obstacles or places a handful of blocks; it never completes a structure in one tick.
+     */
+    private static void handleConstructionWork(ServerLevel level, SmartPlayerEntity npc,
+                                                NpcProfile profile, SmartPlayersSavedData data) {
+        BlockPos work = NpcHouseBuilder.isConstructing(profile)
+                ? NpcHouseBuilder.workPosition(profile)
+                : NpcSettlementBuilder.workPosition(profile);
+        if (work == null) return;
+
+        double distance = npc.distanceToSqr(work.getX() + 0.5D, work.getY(), work.getZ() + 0.5D);
+        if (distance > 4.0D) {
+            moveToPositionIfNeeded(npc, work, 1.0D);
+            if (npc.isNavigationStuck(work, level.getGameTime())) {
+                npc.getNavigation().stop();
+                npc.resetNavigationProgress();
+                profile.lastAction = "finding another approach to the construction site";
+                data.changed();
+            }
+            return;
+        }
+
+        npc.getNavigation().stop();
+        npc.resetNavigationProgress();
+        if (NpcHouseBuilder.isConstructing(profile)) {
+            NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        } else {
+            NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        }
+        data.changed();
+    }
 
     private static boolean obeyPlayerCommand(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
         String mode = profile.commandMode == null ? "autonomous" : profile.commandMode;
