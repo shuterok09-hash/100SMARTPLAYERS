@@ -9,7 +9,7 @@ class NpcVirtualBuildingTest {
     @Test
     void offScreenShelterPlanConsumesLogsAndPersistsPlacementCoordinates() {
         NpcProfile profile = new NpcProfile("npc-builder", "Builder", -1, 123, 72, -45);
-        profile.addItem("minecraft:oak_log", 12);
+        profile.addItem("minecraft:oak_log", 14);
 
         assertTrue(NpcSimulation.planSmallShelter(profile));
         assertTrue(profile.homeBuilt);
@@ -23,7 +23,7 @@ class NpcVirtualBuildingTest {
     @Test
     void offScreenShelterPlanAcceptsHyphaeAsTimber() {
         NpcProfile profile = new NpcProfile("npc-builder", "Builder", -1, 10, 64, 10);
-        profile.addItem("minecraft:crimson_hyphae", 12);
+        profile.addItem("minecraft:crimson_hyphae", 14);
 
         assertTrue(NpcSimulation.planSmallShelter(profile));
         assertEquals(0, profile.totalLogs());
@@ -32,11 +32,11 @@ class NpcVirtualBuildingTest {
     @Test
     void offScreenShelterPlanRequiresRealInventoryMaterials() {
         NpcProfile profile = new NpcProfile("npc-builder", "Builder", -1, 10, 64, 10);
-        profile.addItem("minecraft:oak_log", 11);
+        profile.addItem("minecraft:oak_log", 13);
 
         assertFalse(NpcSimulation.planSmallShelter(profile));
         assertFalse(profile.homeBuilt);
         assertFalse(profile.virtualHomePending);
-        assertEquals(11, profile.totalLogs());
+        assertEquals(13, profile.totalLogs());
     }
 }
