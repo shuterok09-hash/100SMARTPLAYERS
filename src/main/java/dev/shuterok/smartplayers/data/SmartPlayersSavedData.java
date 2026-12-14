@@ -32,6 +32,7 @@ public final class SmartPlayersSavedData extends SavedData {
     public final Map<Long, AuctionListing> auction = new LinkedHashMap<>();
     public final Map<String, NpcClan> clans = new LinkedHashMap<>();
     public final Map<String, String> playerClans = new LinkedHashMap<>();
+    public final Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
     public final Map<String, Integer> relationships = new LinkedHashMap<>();
     public final Map<String, Integer> clanRelations = new LinkedHashMap<>();
     public long nextListingId = 1L;
@@ -205,6 +206,47 @@ public final class SmartPlayersSavedData extends SavedData {
         return true;
     }
 
+
+    public boolean createPlayerInvite(UUID inviterId, UUID inviteeId) {
+        NpcClan clan = playerClan(inviterId);
+        if (clan == null || !clan.isPlayerLeader(inviterId.toString())
+                || inviterId.equals(inviteeId) || playerClans.containsKey(inviteeId.toString())) return false;
+        pendingPlayerInvites.put(inviteeId.toString(), clan.id);
+        setDirty();
+        return true;
+    }
+
+    public NpcClan acceptPlayerInvite(UUID inviteeId) {
+        String invitee = inviteeId.toString();
+        if (playerClans.containsKey(invitee)) return null;
+        String clanId = pendingPlayerInvites.remove(invitee);
+        NpcClan clan = clans.get(clanId);
+        if (clan == null) {
+            setDirty();
+            return null;
+        }
+        clan.playerMembers.add(invitee);
+        playerClans.put(invitee, clan.id);
+        setDirty();
+        return clan;
+    }
+
+    public void declinePlayerInvite(UUID inviteeId) {
+        if (pendingPlayerInvites.remove(inviteeId.toString()) != null) setDirty();
+    }
+
+    public boolean transferClanLeadership(UUID leaderId, UUID successorId) {
+        return transferPlayerLeadership(leaderId, successorId);
+    }
+
+    public static long saturatingAdd(long value, long delta, long maximum) {
+        long max = Math.max(0L, maximum);
+        long current = Math.max(0L, Math.min(value, max));
+        if (delta <= 0L) return current;
+        if (delta >= max - current) return max;
+        return current + delta;
+    }
+
     public boolean transferPlayerLeadership(UUID leaderId, UUID successorId) {
         NpcClan clan = playerClan(leaderId);
         if (clan == null || !clan.isPlayerLeader(leaderId.toString())) return false;
@@ -313,6 +355,7 @@ public final class SmartPlayersSavedData extends SavedData {
         snapshot.auction = auction;
         snapshot.clans = clans;
         snapshot.playerClans = playerClans;
+        snapshot.pendingPlayerInvites = pendingPlayerInvites;
         snapshot.relationships = relationships;
         snapshot.clanRelations = clanRelations;
         snapshot.nextListingId = nextListingId;
@@ -333,6 +376,7 @@ public final class SmartPlayersSavedData extends SavedData {
                 if (snapshot.auction != null) data.auction.putAll(snapshot.auction);
                 if (snapshot.clans != null) data.clans.putAll(snapshot.clans);
                 if (snapshot.playerClans != null) data.playerClans.putAll(snapshot.playerClans);
+                if (snapshot.pendingPlayerInvites != null) data.pendingPlayerInvites.putAll(snapshot.pendingPlayerInvites);
                 if (snapshot.relationships != null) data.relationships.putAll(snapshot.relationships);
                 if (snapshot.clanRelations != null) data.clanRelations.putAll(snapshot.clanRelations);
                 data.nextListingId = Math.max(1L, snapshot.nextListingId);
@@ -368,6 +412,8 @@ public final class SmartPlayersSavedData extends SavedData {
             }
         }
         playerClans.entrySet().removeIf(entry -> !clans.containsKey(entry.getValue()));
+        pendingPlayerInvites.entrySet().removeIf(entry -> !clans.containsKey(entry.getValue())
+                || playerClans.containsKey(entry.getKey()));
     }
 
     public void changed() {
@@ -380,6 +426,7 @@ public final class SmartPlayersSavedData extends SavedData {
         Map<Long, AuctionListing> auction = new LinkedHashMap<>();
         Map<String, NpcClan> clans = new LinkedHashMap<>();
         Map<String, String> playerClans = new LinkedHashMap<>();
+        Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
         Map<String, Integer> relationships = new LinkedHashMap<>();
         Map<String, Integer> clanRelations = new LinkedHashMap<>();
         long nextListingId = 1L;

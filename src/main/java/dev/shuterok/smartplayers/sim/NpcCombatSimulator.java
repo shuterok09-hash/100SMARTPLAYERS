@@ -21,7 +21,7 @@ public final class NpcCombatSimulator {
         RandomSource random = RandomSource.create(level.getSeed() ^ tick ^ 0xB4771EL);
         for (int i = 0; i < profiles.size(); i++) {
             NpcProfile first = profiles.get(i);
-            if (!first.alive || isMaterialized(level, first)) continue;
+            if (!first.alive || isMaterialized(level, data, first)) continue;
             for (int j = i + 1; j < profiles.size(); j++) {
                 NpcProfile second = profiles.get(j);
                 if (!second.alive || isMaterialized(level, data, second)) continue;
@@ -36,9 +36,7 @@ public final class NpcCombatSimulator {
                 attacker.lastAction = "fighting " + victim.name;
                 victim.lastAction = "under attack by " + attacker.name;
                 if (victim.health == 0) {
-                    victim.alive = false;
-                    victim.deaths++;
-                    victim.deathCause = "combat with " + attacker.name;
+                    data.markNpcDead(victim.uuid, "combat with " + attacker.name);
                     attacker.kills++;
                     attacker.coins += 15L;
                     attacker.lastAction = "defeated " + victim.name;
