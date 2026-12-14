@@ -51,13 +51,18 @@ public final class LiveNpcBrain {
 
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         craftFood(profile);
-        NpcFarming.plantNearby(level, npc.blockPosition(), profile);
-        NpcFarming.createFarmPlot(level, profile);
         craftTools(profile);
         equipTool(npc, profile);
         NpcArmorCrafting.craftBestArmor(profile);
         equipArmor(npc, profile);
         npc.setSmartPlayersEquipmentInitialized(true);
+        NpcFarming.plantNearby(level, npc.blockPosition(), profile);
+        NpcFarming.createFarmPlot(level, profile);
+        if ("farmer".equals(profile.profession)) {
+            BlockPos farmCenter = NpcFarming.farmCenter(profile);
+            if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
+            NpcFarming.workFarm(level, profile);
+        }
         maintainHunger(level, npc, profile);
         if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) return;
         if (npc.getTarget() != null) return;
