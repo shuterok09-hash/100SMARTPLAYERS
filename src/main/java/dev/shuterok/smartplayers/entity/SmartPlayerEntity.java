@@ -130,7 +130,6 @@ public class SmartPlayerEntity extends PathfinderMob {
         this.nextResourceSearch = nextResourceSearch;
     }
 
-    @Override
     public long getNextAmbientAction() {
         return nextAmbientAction;
     }
