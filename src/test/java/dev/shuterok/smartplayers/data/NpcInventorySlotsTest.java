@@ -56,6 +56,24 @@ class NpcInventorySlotsTest {
     }
 
     @Test
+    void combinedHarvestChecksDoNotDoubleCountTheLastFreeInventorySlot() {
+        NpcProfile profile = new NpcProfile("slots-combined", "Combined", -1, 0, 64, 0);
+        profile.addItem("minecraft:oak_log", 64 * 35);
+
+        assertEquals(35, profile.usedInventorySlots());
+        assertTrue(profile.canAddItem("minecraft:diamond", 1));
+        assertTrue(profile.canAddItem("minecraft:raw_iron", 1));
+        assertFalse(profile.canAddItems(java.util.Map.of(
+                "minecraft:diamond", 1,
+                "minecraft:raw_iron", 1)));
+
+        assertFalse(profile.canAddItems(java.util.Map.of(
+                "minecraft:diamond", 1,
+                "minecraft:raw_iron", 1)));
+        assertEquals(35, profile.usedInventorySlots());
+    }
+
+    @Test
     void richStacksOccupySlotsAndTakingItemsFreesSlots() {
         NpcProfile profile = new NpcProfile("slots-rich", "Rich", -1, 0, 64, 0);
         profile.addItem("minecraft:diamond_pickaxe", 35);

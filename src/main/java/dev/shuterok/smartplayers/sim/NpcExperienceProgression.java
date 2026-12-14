@@ -72,6 +72,26 @@ public final class NpcExperienceProgression {
         return amount;
     }
 
+    /** Award the same kind of bounded mining XP to an off-screen ore drop. */
+    public static int grantForOreDrop(NpcProfile profile, String itemId, RandomSource random) {
+        if (profile == null || itemId == null || random == null) return 0;
+        String id = itemId.toLowerCase(java.util.Locale.ROOT);
+        int amount;
+        if (id.endsWith(":diamond") || id.endsWith(":emerald")) {
+            amount = 3 + random.nextInt(5);
+        } else if (id.endsWith(":lapis_lazuli") || id.endsWith(":redstone")
+                || id.endsWith(":quartz") || id.endsWith(":netherite_scrap")) {
+            amount = 2 + random.nextInt(4);
+        } else if (id.endsWith(":coal") || id.endsWith(":raw_copper")
+                || id.endsWith(":raw_iron") || id.endsWith(":raw_gold")) {
+            amount = 1 + random.nextInt(3);
+        } else {
+            return 0;
+        }
+        grant(profile, amount);
+        return amount;
+    }
+
     /** Spend levels while preserving the same fractional progress toward the next level. */
     public static boolean spendLevels(NpcProfile profile, int levels) {
         if (profile == null || levels <= 0) return false;

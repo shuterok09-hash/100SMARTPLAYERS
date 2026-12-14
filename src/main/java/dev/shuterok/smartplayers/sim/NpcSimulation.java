@@ -691,6 +691,7 @@ public final class NpcSimulation {
                 && profile.countItem("minecraft:potato") == 0
                 && profile.countItem("minecraft:beetroot_seeds") == 0
                 && random.nextInt(100) < 35
+                && profile.canAddItem("minecraft:wheat_seeds", 1)
                 && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
             profile.addItem("minecraft:wheat_seeds", 1);
             profile.lastAction = "foraged wheat seeds while off-screen";
@@ -699,19 +700,24 @@ public final class NpcSimulation {
 
         if ("farmer".equals(profile.profession)
                 && NpcSettlementBuilder.hasBuiltFacility(profile, "farmstead")
-                && random.nextInt(100) < 45
-                && NpcResourceLedger.harvest(data, profile, "farm", 1, now)) {
+                && random.nextInt(100) < 45) {
             String crop = switch (random.nextInt(4)) {
                 case 0 -> "minecraft:wheat";
                 case 1 -> "minecraft:carrot";
                 case 2 -> "minecraft:potato";
                 default -> "minecraft:beetroot";
             };
-            profile.addItem(crop, 1 + random.nextInt(2));
-            if ("minecraft:wheat".equals(crop)) profile.addItem("minecraft:wheat_seeds", 1);
-            if ("minecraft:beetroot".equals(crop)) profile.addItem("minecraft:beetroot_seeds", 1);
-            profile.lastAction = "harvested crops from the off-screen farmstead";
-            return;
+            int cropAmount = 1 + random.nextInt(2);
+            java.util.Map<String, Integer> output = new java.util.LinkedHashMap<>();
+            output.put(crop, cropAmount);
+            if ("minecraft:wheat".equals(crop)) output.put("minecraft:wheat_seeds", 1);
+            if ("minecraft:beetroot".equals(crop)) output.put("minecraft:beetroot_seeds", 1);
+            if (profile.canAddItems(output)
+                    && NpcResourceLedger.harvest(data, profile, "farm", 1, now)) {
+                output.forEach(profile::addItem);
+                profile.lastAction = "harvested crops from the off-screen farmstead";
+                return;
+            }
         }
 
         if (NpcHomeFurnishing.needsWool(profile)) {
@@ -719,7 +725,8 @@ public final class NpcSimulation {
             if (!wool.isBlank() && NpcToolCrafting.ensureShears(profile)
                     && random.nextInt(100) < 40) {
                 int amount = 1 + random.nextInt(3);
-                if (NpcResourceLedger.harvest(data, profile, "wool", amount, now)) {
+                if (profile.canAddItem(wool, amount)
+                        && NpcResourceLedger.harvest(data, profile, "wool", amount, now)) {
                     profile.addItem(wool, amount);
                     profile.shearsDamage += amount;
                     if (profile.shearsDamage >= 238) {
@@ -742,7 +749,8 @@ public final class NpcSimulation {
                 && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
                 && random.nextInt(100) < 65) {
             int stone = 1 + random.nextInt(2);
-            if (NpcResourceLedger.harvest(data, profile, "stone", stone, now)) {
+            if (profile.canAddItem("minecraft:cobblestone", stone)
+                    && NpcResourceLedger.harvest(data, profile, "stone", stone, now)) {
                 profile.addItem("minecraft:cobblestone", stone);
                 profile.lastAction = "quarried " + stone + " cobblestone for construction";
                 NpcToolCrafting.damageTool(profile);
@@ -753,7 +761,8 @@ public final class NpcSimulation {
         if ("miner".equals(profile.profession)) {
             if (profile.equippedTool == null || !profile.equippedTool.endsWith("_pickaxe")) {
                 String log = NpcBiomeResources.logForBiome(biome);
-                if (!log.isBlank() && NpcResourceLedger.harvest(data, profile, "wood", 1, now)) {
+                if (!log.isBlank() && profile.canAddItem(log, 1)
+                        && NpcResourceLedger.harvest(data, profile, "wood", 1, now)) {
                     profile.addItem(log, 1);
                     profile.coins = SmartPlayersSavedData.saturatingAdd(
                             profile.coins, NpcLootTable.coinReward(log), Long.MAX_VALUE / 2L);
@@ -763,19 +772,22 @@ public final class NpcSimulation {
                     String block = NpcBiomeResources.fallbackResourceForBiome(biome, random);
                     if (block.isBlank()) {
                         profile.lastAction = "scouting for wood in " + biome;
-                    } else if (NpcResourceLedger.harvest(data, profile, "stone", 1, now)) {
+                    } else if (profile.canAddItem(block, 1)
+                            && NpcResourceLedger.harvest(data, profile, "stone", 1, now)) {
                         profile.addItem(block, 1);
                         profile.lastAction = "collected " + block + " while off-screen";
                     } else {
-                        profile.lastAction = "regional resources depleted in " + biome;
+                        profile.lastAction = "regional resources depleted or inventory is full in " + biome;
                     }
                 }
             } else {
                 String ore = NpcBiomeResources.oreForBiome(biome, profile.y, random);
-                if (NpcResourceLedger.harvest(data, profile, "ore", 1, now)) {
+                if (profile.canAddItem(ore, 1)
+                        && NpcResourceLedger.harvest(data, profile, "ore", 1, now)) {
                     profile.addItem(ore, 1);
                     profile.coins = SmartPlayersSavedData.saturatingAdd(
                             profile.coins, oreReward(ore), Long.MAX_VALUE / 2L);
+                    NpcExperienceProgression.grantForOreDrop(profile, ore, random);
                     profile.lastAction = "mined " + ore + " in " + biome;
                     NpcToolCrafting.damageTool(profile);
                 } else {
@@ -787,7 +799,8 @@ public final class NpcSimulation {
 
         if ("hunter".equals(profile.profession)) {
             String meat = NpcBiomeResources.meatForBiome(biome, random);
-            if (NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
+            if (profile.canAddItem(meat, 1)
+                    && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
                 profile.addItem(meat, 1);
                 profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
                 profile.lastAction = "hunted " + meat + " in " + biome;
@@ -795,14 +808,15 @@ public final class NpcSimulation {
                     NpcToolCrafting.damageTool(profile);
                 }
             } else {
-                profile.lastAction = "local hunting grounds are depleted in " + biome;
+                profile.lastAction = "local hunting grounds are depleted or inventory is full in " + biome;
             }
             return;
         }
 
         if ("farmer".equals(profile.profession) && profile.hunger <= 80) {
             String food = NpcBiomeResources.forageFoodForBiome(biome, random);
-            if (!food.isBlank() && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
+            if (!food.isBlank() && profile.canAddItem(food, 1)
+                    && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
                 profile.addItem(food, 1);
                 profile.lastAction = "gathered food " + food + " in " + biome;
                 return;
@@ -812,7 +826,8 @@ public final class NpcSimulation {
         String log = NpcBiomeResources.logForBiome(biome);
         if (!log.isBlank()) {
             int amount = 1 + (random.nextInt(100) < 18 ? 1 : 0);
-            if (NpcResourceLedger.harvest(data, profile, "wood", amount, now)) {
+            if (profile.canAddItem(log, amount)
+                    && NpcResourceLedger.harvest(data, profile, "wood", amount, now)) {
                 profile.addItem(log, amount);
                 profile.coins = SmartPlayersSavedData.saturatingAdd(
                         profile.coins, (long) amount * NpcLootTable.coinReward(log), Long.MAX_VALUE / 2L);
@@ -827,11 +842,12 @@ public final class NpcSimulation {
             profile.lastAction = "scouting for resources in " + biome;
             return;
         }
-        if (NpcResourceLedger.harvest(data, profile, "stone", 1, now)) {
+        if (profile.canAddItem(block, 1)
+                && NpcResourceLedger.harvest(data, profile, "stone", 1, now)) {
             profile.addItem(block, 1);
             profile.lastAction = "collected " + block + " in " + biome;
         } else {
-            profile.lastAction = "regional resources depleted in " + biome;
+            profile.lastAction = "regional resources depleted or inventory is full in " + biome;
         }
     }
 

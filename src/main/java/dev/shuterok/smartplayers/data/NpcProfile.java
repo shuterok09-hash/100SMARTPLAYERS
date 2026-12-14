@@ -262,6 +262,31 @@ public final class NpcProfile {
         return count > 0 && inventoryRoomForItem(itemId) >= count;
     }
 
+    /**
+     * Checks a multi-item harvest against the shared inventory once. Calling canAddItem
+     * separately for each output can double-count the same last free slot.
+     */
+    public boolean canAddItems(Map<String, Integer> requestedItems) {
+        if (requestedItems == null || requestedItems.isEmpty()) return true;
+        long requestedTotal = 0L;
+        long additionalSlots = 0L;
+        for (Map.Entry<String, Integer> entry : requestedItems.entrySet()) {
+            String itemId = entry.getKey();
+            int requested = entry.getValue() == null ? 0 : entry.getValue();
+            if (requested <= 0) continue;
+            if (itemId == null || itemId.isBlank()) return false;
+            requestedTotal += requested;
+
+            int limit = stackLimitForItemId(itemId);
+            int current = inventory == null ? 0 : Math.max(0, inventory.getOrDefault(itemId, 0));
+            int existingPartialRoom = current % limit == 0 ? 0 : limit - current % limit;
+            int remaining = Math.max(0, requested - existingPartialRoom);
+            additionalSlots += (remaining + (long) limit - 1L) / limit;
+        }
+        return totalItems() + requestedTotal <= MAX_INVENTORY_ITEMS
+                && usedInventorySlots() + additionalSlots <= INVENTORY_SLOTS;
+    }
+
     public boolean canAddStack(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();

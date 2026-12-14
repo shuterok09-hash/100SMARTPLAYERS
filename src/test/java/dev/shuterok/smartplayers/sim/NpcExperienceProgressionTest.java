@@ -37,6 +37,25 @@ class NpcExperienceProgressionTest {
     }
 
     @Test
+    void offscreenOreDropsGrantTheSameCategoryOfMiningExperience() {
+        NpcProfile profile = new NpcProfile("offscreen-miner", "Miner", -1, 0, 64, 0);
+        int none = NpcExperienceProgression.grantForOreDrop(profile, "minecraft:cobblestone",
+                net.minecraft.util.RandomSource.create(10L));
+        assertEquals(0, none);
+        assertEquals(0L, profile.experiencePoints);
+
+        int diamond = NpcExperienceProgression.grantForOreDrop(profile, "minecraft:diamond",
+                net.minecraft.util.RandomSource.create(11L));
+        assertTrue(diamond >= 3 && diamond <= 7);
+        assertEquals(diamond, profile.experiencePoints);
+
+        int iron = NpcExperienceProgression.grantForOreDrop(profile, "minecraft:raw_iron",
+                net.minecraft.util.RandomSource.create(12L));
+        assertTrue(iron >= 1 && iron <= 3);
+        assertEquals(diamond + iron, profile.experiencePoints);
+    }
+
+    @Test
     void spendingLevelsPreservesProgressBarFraction() {
         NpcProfile profile = new NpcProfile("enchanter", "Enchanter", -1, 0, 64, 0);
         profile.experiencePoints = NpcExperienceProgression.pointsForLevel(30) + 10L;
