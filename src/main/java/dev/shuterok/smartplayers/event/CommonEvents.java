@@ -5,6 +5,9 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -26,11 +29,112 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Queue;
+import java.util.Set;
+
 public final class CommonEvents {
+    private static final int MIN_BORDER_CHUNK = -32;
+    private static final int MAX_BORDER_CHUNK = 31;
+    private static final int MIN_BORDER_BLOCK = -500;
+    private static final int MAX_BORDER_BLOCK = 499;
+    private static final int WALL_HEIGHT_PER_TICK = 16;
+    private static final int MAX_WALL_JOBS_PER_TICK = 4;
+
+    private final Queue<BoundaryWallJob> pendingBoundaryWalls = new ArrayDeque<>();
+    private final Set<String> scheduledBoundaryChunks = new HashSet<>();
+
+    private static final class BoundaryWallJob {
+        private final net.minecraft.server.level.ServerLevel level;
+        private final ChunkPos chunkPos;
+        private final boolean westOrEast;
+        private final boolean northOrSouth;
+        private int nextY;
+
+        private BoundaryWallJob(net.minecraft.server.level.ServerLevel level, ChunkPos chunkPos,
+                                boolean westOrEast, boolean northOrSouth) {
+            this.level = level;
+            this.chunkPos = chunkPos;
+            this.westOrEast = westOrEast;
+            this.northOrSouth = northOrSouth;
+            this.nextY = level.getMinBuildHeight();
+        }
+
+        private String key() {
+            return level.dimension().identifier() + "|" + chunkPos.x + "|" + chunkPos.z;
+        }
+    }
+
+    @SubscribeEvent
+    public void onBoundaryChunkLoad(ChunkEvent.Load event) {
+        if (!(event.getChunk().getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        ChunkPos pos = event.getChunk().getPos();
+        boolean xEdge = pos.x == MIN_BORDER_CHUNK || pos.x == MAX_BORDER_CHUNK;
+        boolean zEdge = pos.z == MIN_BORDER_CHUNK || pos.z == MAX_BORDER_CHUNK;
+        if (!xEdge && !zEdge) return;
+
+        BoundaryWallJob job = new BoundaryWallJob(level, pos, xEdge, zEdge);
+        if (scheduledBoundaryChunks.add(job.key())) pendingBoundaryWalls.add(job);
+    }
+
+    private void processBoundaryWalls() {
+        int jobs = Math.min(MAX_WALL_JOBS_PER_TICK, pendingBoundaryWalls.size());
+        for (int i = 0; i < jobs; i++) {
+            BoundaryWallJob job = pendingBoundaryWalls.poll();
+            if (job == null) break;
+
+            net.minecraft.server.level.ServerLevel level = job.level;
+            int minY = level.getMinBuildHeight();
+            int maxY = level.getMaxBuildHeight();
+            BlockPos loadedProbe = new BlockPos(job.chunkPos.getMinBlockX(), minY,
+                    job.chunkPos.getMinBlockZ());
+            if (!level.hasChunkAt(loadedProbe)) {
+                scheduledBoundaryChunks.remove(job.key());
+                continue;
+            }
+
+            int endY = Math.min(maxY, job.nextY + WALL_HEIGHT_PER_TICK);
+            for (int y = job.nextY; y < endY; y++) {
+                if (job.westOrEast) {
+                    int wallX = job.chunkPos.x == MIN_BORDER_CHUNK
+                            ? MIN_BORDER_BLOCK : MAX_BORDER_BLOCK;
+                    int minZ = Math.max(MIN_BORDER_BLOCK, job.chunkPos.getMinBlockZ());
+                    int maxZ = Math.min(MAX_BORDER_BLOCK, job.chunkPos.getMinBlockZ() + 15);
+                    for (int z = minZ; z <= maxZ; z++) {
+                        BlockPos wallPos = new BlockPos(wallX, y, z);
+                        if (!level.getBlockState(wallPos).is(Blocks.BEDROCK)) {
+                            level.setBlock(wallPos, Blocks.BEDROCK.defaultBlockState(), 2);
+                        }
+                    }
+                }
+                if (job.northOrSouth) {
+                    int wallZ = job.chunkPos.z == MIN_BORDER_CHUNK
+                            ? MIN_BORDER_BLOCK : MAX_BORDER_BLOCK;
+                    int minX = Math.max(MIN_BORDER_BLOCK, job.chunkPos.getMinBlockX());
+                    int maxX = Math.min(MAX_BORDER_BLOCK, job.chunkPos.getMinBlockX() + 15);
+                    for (int x = minX; x <= maxX; x++) {
+                        BlockPos wallPos = new BlockPos(x, y, wallZ);
+                        if (!level.getBlockState(wallPos).is(Blocks.BEDROCK)) {
+                            level.setBlock(wallPos, Blocks.BEDROCK.defaultBlockState(), 2);
+                        }
+                    }
+                }
+            }
+
+            job.nextY = endY;
+            if (job.nextY < maxY) {
+                pendingBoundaryWalls.add(job);
+            } else {
+                scheduledBoundaryChunks.remove(job.key());
+            }
+        }
+    }
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
         NpcSimulation.initializeWorld(event.getServer());
@@ -38,6 +142,7 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
+        processBoundaryWalls();
         long tick = event.getServer().overworld().getGameTime();
         NpcSimulation.tick(event.getServer(), tick);
         if (tick % 600L == 0L) {
