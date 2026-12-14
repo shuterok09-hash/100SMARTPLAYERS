@@ -9,6 +9,7 @@ public final class NpcProfile {
     public int groupId = -1;
     public String clanId = "";
     public String profession = "wanderer";
+    public String equippedTool = "";
     public int x;
     public int y;
     public int z;

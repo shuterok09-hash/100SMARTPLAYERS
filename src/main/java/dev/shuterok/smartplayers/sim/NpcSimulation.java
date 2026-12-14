@@ -258,7 +258,7 @@ public final class NpcSimulation {
     }
 
     private static void craftBasicTools(NpcProfile profile) {
-        int protectedLogs = profile.homeBuilt ? 0 : 9;
+        if (profile.equippedTool != null && !profile.equippedTool.isBlank()) return;
         String toolId = switch (profile.profession) {
             case "miner" -> "minecraft:wooden_pickaxe";
             case "farmer" -> "minecraft:wooden_hoe";
@@ -266,22 +266,24 @@ public final class NpcSimulation {
             case "lumberjack", "builder" -> "minecraft:wooden_axe";
             default -> "";
         };
-        if (toolId.isBlank() || profile.countItem(toolId) > 0) return;
+        if (toolId.isBlank()) return;
+        int protectedLogs = profile.homeBuilt ? 0 : 9;
+        int planksNeeded = Math.max(0, 5 - profile.countItem("minecraft:oak_planks"));
+        int logsNeeded = (planksNeeded + 3) / 4;
+        if (profile.totalLogs() - protectedLogs < logsNeeded) return;
 
-        while (profile.countItem("minecraft:oak_planks") < 5
-                && profile.totalLogs() > protectedLogs) {
+        while (profile.countItem("minecraft:oak_planks") < 5) {
             String logId = profile.inventory.keySet().stream()
                     .filter(key -> key.endsWith("_log") || key.endsWith("_stem"))
                     .findFirst().orElse(null);
             if (logId == null || !profile.takeItem(logId, 1)) return;
             profile.addItem("minecraft:oak_planks", 4);
         }
-        if (profile.countItem("minecraft:oak_planks") < 5) return;
-        profile.takeItem("minecraft:oak_planks", 2);
+        if (!profile.takeItem("minecraft:oak_planks", 2)) return;
         profile.addItem("minecraft:stick", 4);
         if (profile.takeItem("minecraft:oak_planks", 3)
                 && profile.takeItem("minecraft:stick", 2)) {
-            profile.addItem(toolId, 1);
+            profile.equippedTool = toolId;
             profile.lastAction = "crafted " + toolId;
         }
     }

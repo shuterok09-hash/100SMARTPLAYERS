@@ -164,7 +164,7 @@ public final class LiveNpcBrain {
     }
 
     private static void craftTools(NpcProfile profile) {
-        int protectedLogs = profile.homeBuilt ? 0 : 9;
+        if (profile.equippedTool != null && !profile.equippedTool.isBlank()) return;
         String toolId = switch (profile.profession) {
             case "miner" -> "minecraft:wooden_pickaxe";
             case "farmer" -> "minecraft:wooden_hoe";
@@ -172,40 +172,35 @@ public final class LiveNpcBrain {
             case "lumberjack", "builder" -> "minecraft:wooden_axe";
             default -> "";
         };
-        if (toolId.isBlank() || profile.countItem(toolId) > 0) return;
-        while (profile.countItem("minecraft:oak_planks") < 5
-                && profile.totalLogs() > protectedLogs) {
+        if (toolId.isBlank()) return;
+        int protectedLogs = profile.homeBuilt ? 0 : 9;
+        int planksNeeded = Math.max(0, 5 - profile.countItem("minecraft:oak_planks"));
+        int logsNeeded = (planksNeeded + 3) / 4;
+        if (profile.totalLogs() - protectedLogs < logsNeeded) return;
+
+        while (profile.countItem("minecraft:oak_planks") < 5) {
             String logId = profile.inventory.keySet().stream()
                     .filter(key -> key.endsWith("_log") || key.endsWith("_stem"))
                     .findFirst().orElse(null);
             if (logId == null || !profile.takeItem(logId, 1)) return;
             profile.addItem("minecraft:oak_planks", 4);
         }
-        if (profile.countItem("minecraft:oak_planks") < 5) return;
-        profile.takeItem("minecraft:oak_planks", 2);
+        if (!profile.takeItem("minecraft:oak_planks", 2)) return;
         profile.addItem("minecraft:stick", 4);
         if (profile.takeItem("minecraft:oak_planks", 3)
                 && profile.takeItem("minecraft:stick", 2)) {
-            profile.addItem(toolId, 1);
+            profile.equippedTool = toolId;
             profile.lastAction = "crafted " + toolId;
         }
     }
 
     private static void equipTool(SmartPlayerEntity npc, NpcProfile profile) {
-        if (!npc.getMainHandItem().isEmpty()) return;
-        String toolId = switch (profile.profession) {
-            case "miner" -> "minecraft:wooden_pickaxe";
-            case "farmer" -> "minecraft:wooden_hoe";
-            case "hunter" -> "minecraft:wooden_sword";
-            case "lumberjack", "builder" -> "minecraft:wooden_axe";
-            default -> "";
-        };
-        if (toolId.isBlank() || !profile.takeItem(toolId, 1)) return;
-        ItemStack tool = switch (profile.profession) {
-            case "miner" -> new ItemStack(Items.WOODEN_PICKAXE);
-            case "farmer" -> new ItemStack(Items.WOODEN_HOE);
-            case "hunter" -> new ItemStack(Items.WOODEN_SWORD);
-            case "lumberjack", "builder" -> new ItemStack(Items.WOODEN_AXE);
+        if (!npc.getMainHandItem().isEmpty() || profile.equippedTool == null) return;
+        ItemStack tool = switch (profile.equippedTool) {
+            case "minecraft:wooden_pickaxe" -> new ItemStack(Items.WOODEN_PICKAXE);
+            case "minecraft:wooden_hoe" -> new ItemStack(Items.WOODEN_HOE);
+            case "minecraft:wooden_sword" -> new ItemStack(Items.WOODEN_SWORD);
+            case "minecraft:wooden_axe" -> new ItemStack(Items.WOODEN_AXE);
             default -> ItemStack.EMPTY;
         };
         if (!tool.isEmpty()) npc.setItemSlot(EquipmentSlot.MAINHAND, tool);
