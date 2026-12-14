@@ -14,7 +14,7 @@ class NpcEnchantingProgressionTest {
         profile.equippedTool = "minecraft:diamond_pickaxe";
         assertTrue(NpcEnchantingProgression.hasEnchantableEquipment(profile));
 
-        profile.equippedToolData = "{\\"components\\":{\\"minecraft:enchantments\\":{}}}";
+        profile.equippedToolData = "minecraft:enchantments";
         assertFalse(NpcEnchantingProgression.hasEnchantableEquipment(profile));
 
         profile.equippedTool = "";
