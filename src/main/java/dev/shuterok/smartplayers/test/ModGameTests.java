@@ -83,6 +83,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
             TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
+            TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
             TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
 
@@ -137,6 +140,7 @@ public final class ModGameTests {
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
+        registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
         registerTest(event, "npc_shearing_for_bedding", NPC_SHEARING, data);
@@ -412,6 +416,42 @@ public final class ModGameTests {
             data.changed();
             helper.succeed();
         });
+    }
+
+    private static void verifyRichInventory(GameTestHelper helper) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(helper.getLevel().getServer());
+        String id = "npc-rich-inventory-" + UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(id, "Rich Inventory Test", -1, 0, 64, 0);
+        ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        pickaxe.setDamageValue(137);
+        require(profile.addStack(pickaxe) == 1, "rich inventory rejected a diamond pickaxe");
+        require(profile.countItem("minecraft:diamond_pickaxe") == 1,
+                "rich inventory count did not include damageable tools");
+        require(profile.richItemStacks().size() == 1
+                        && profile.richItemStacks().getFirst().getDamageValue() == 137,
+                "rich inventory did not preserve the pickaxe durability");
+
+        data.profiles.put(profile.uuid, profile);
+        data.markNpcDead(profile.uuid, "combat");
+        require(profile.richInventory.isEmpty(), "death did not detach the old-life rich inventory");
+        require(profile.pendingDeathInventoryStacks.size() == 1,
+                "death did not queue the old-life ItemStack");
+        require(profile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 137,
+                "death queue lost ItemStack durability");
+
+        var encoded = SmartPlayersSavedData.CODEC.encodeStart(JsonOps.INSTANCE, data).result()
+                .orElseThrow(() -> new IllegalStateException("rich inventory save encoding failed"));
+        SmartPlayersSavedData restored = SmartPlayersSavedData.CODEC.parse(JsonOps.INSTANCE, encoded).result()
+                .orElseThrow(() -> new IllegalStateException("rich inventory save decoding failed"));
+        NpcProfile restoredProfile = restored.profile(profile.uuid);
+        require(restoredProfile != null && restoredProfile.pendingDeathInventoryStacks.size() == 1,
+                "rich death queue was not persisted");
+        require(restoredProfile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 137,
+                "save/load round trip lost the damageable ItemStack data");
+
+        data.profiles.remove(profile.uuid);
+        data.changed();
+        helper.succeed();
     }
 
     private static void verifyHouseBuilder(GameTestHelper helper) {
