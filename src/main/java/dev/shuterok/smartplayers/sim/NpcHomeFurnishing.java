@@ -62,6 +62,47 @@ public final class NpcHomeFurnishing {
     }
 
     /** Crafts at most one furniture item per call, consuming only stored ingredients. */
+    /**
+     * True only when a furnishing step can consume available materials or actively
+     * gather the missing wool using shears that the NPC owns or can craft.
+     * Without this gate, an empty NPC would keep selecting furnishing and starve its
+     * resource-gathering task.
+     */
+    public static boolean canProgress(NpcProfile profile) {
+        if (profile == null || !profile.homeBuilt || profile.virtualHomePending || profile.homeFurnished) {
+            return false;
+        }
+        if (hasPreparedFurniture(profile)) return true;
+
+        if (!isBuilt(profile, BED) && !hasBedItem(profile)) {
+            if (findWoolColor(profile) != null && canMakePlanks(profile, 3)) return true;
+            if (needsWool(profile) && (profile.countItem("minecraft:shears") > 0
+                    || profile.countItem("minecraft:iron_ingot") >= 2)) return true;
+        }
+        if (!isBuilt(profile, CHEST) && profile.countItem("minecraft:chest") == 0
+                && canMakePlanks(profile, 8)) return true;
+        if (!isBuilt(profile, TABLE) && profile.countItem("minecraft:crafting_table") == 0
+                && canMakePlanks(profile, 4)) return true;
+        if (!isBuilt(profile, FURNACE) && profile.countItem("minecraft:furnace") == 0
+                && profile.countItem("minecraft:cobblestone") >= 8) return true;
+        return !isBuilt(profile, LIGHT) && profile.countItem("minecraft:torch") == 0
+                && profile.countItem("minecraft:coal") >= 1
+                && profile.countItem("minecraft:stick") >= 1;
+    }
+
+    private static boolean canMakePlanks(NpcProfile profile, int needed) {
+        long available = 0L;
+        for (String id : profile.itemIds()) {
+            if (id == null) continue;
+            int count = Math.max(0, profile.countItem(id));
+            if (id.endsWith("_planks")) available += count;
+            else if (id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_hyphae")) {
+                available += (long) count * 4L;
+            }
+        }
+        return available >= needed;
+    }
+
     public static boolean prepareNextItem(NpcProfile profile) {
         if (profile == null || !profile.homeBuilt || profile.virtualHomePending || profile.homeFurnished) {
             return false;

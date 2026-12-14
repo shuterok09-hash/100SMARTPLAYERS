@@ -87,6 +87,34 @@ class NpcHomeFurnishingTest {
         assertEquals(0, npc.countItem("minecraft:stick"));
     }
 
+    @Test
+    void furnishingTaskIsNotSelectedWithoutMaterialsOrMeansToAcquireWool() {
+        NpcProfile profile = builtHome();
+        assertFalse(NpcHomeFurnishing.canProgress(profile));
+
+        profile.addItem("minecraft:iron_ingot", 2);
+        assertTrue(NpcHomeFurnishing.canProgress(profile));
+    }
+
+    @Test
+    void furnishingCanProgressFromExistingPlanksOrPreparedBedMaterials() {
+        NpcProfile fromPlanks = builtHome();
+        fromPlanks.addItem("minecraft:oak_planks", 8);
+        assertTrue(NpcHomeFurnishing.canProgress(fromPlanks));
+
+        NpcProfile fromBed = builtHome();
+        fromBed.addItem("minecraft:white_wool", 3);
+        fromBed.addItem("minecraft:oak_planks", 3);
+        assertTrue(NpcHomeFurnishing.canProgress(fromBed));
+    }
+
+    @Test
+    void furnishingDoesNotStayActiveAfterEveryFurnishingPieceIsInstalled() {
+        NpcProfile profile = builtHome();
+        profile.homeFurnished = true;
+        assertFalse(NpcHomeFurnishing.canProgress(profile));
+    }
+
     private static NpcProfile builtHome() {
         NpcProfile npc = new NpcProfile("npc-home", "Home Builder", -1, 0, 64, 0);
         npc.homeBuilt = true;

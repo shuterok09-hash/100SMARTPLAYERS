@@ -456,7 +456,7 @@ public final class NpcSimulation {
         NpcArmorCrafting.craftBestArmor(profile);
 
         boolean needsFood = profile.hunger <= 65 && profile.totalFood() < 3;
-        boolean needsFurnishing = profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished;
+        boolean needsFurnishing = NpcHomeFurnishing.canProgress(profile);
         boolean needsHouseUpgrade = profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = profile.homeBuilt && profile.homeFurnished && !profile.virtualHomePending

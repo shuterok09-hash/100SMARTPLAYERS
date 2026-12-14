@@ -120,7 +120,7 @@ public final class LiveNpcBrain {
         int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
         int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
         boolean needsFood = profile.hunger < foodThreshold && profile.totalFood() < foodReserve;
-        boolean needsFurnishing = profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished;
+        boolean needsFurnishing = NpcHomeFurnishing.canProgress(profile);
         boolean needsHouseUpgrade = profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = profile.homeFurnished && !profile.virtualHomePending
