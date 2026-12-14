@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.entity;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
@@ -32,6 +33,8 @@ public class SmartPlayerEntity extends PathfinderMob {
     private long nextAmbientAction;
     private BlockPos rejectedTargetLog;
     private long rejectedTargetLogUntil;
+    private ItemEntity pickupTarget;
+    private long nextItemPickupSearch;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -144,6 +147,22 @@ public class SmartPlayerEntity extends PathfinderMob {
     public void rejectTargetLog(BlockPos position, long retryAt) {
         this.rejectedTargetLog = position == null ? null : position.immutable();
         this.rejectedTargetLogUntil = Math.max(0L, retryAt);
+    }
+
+    public ItemEntity getPickupTarget() {
+        return pickupTarget;
+    }
+
+    public void setPickupTarget(ItemEntity pickupTarget) {
+        this.pickupTarget = pickupTarget;
+    }
+
+    public long getNextItemPickupSearch() {
+        return nextItemPickupSearch;
+    }
+
+    public void setNextItemPickupSearch(long nextItemPickupSearch) {
+        this.nextItemPickupSearch = nextItemPickupSearch;
     }
 
     public boolean canPickUpLoot() {
