@@ -8,6 +8,7 @@ import dev.shuterok.smartplayers.sim.NpcLootTable;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcFarming;
+import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -15,6 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -22,6 +24,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.pathfinder.Path;
 
 public final class LiveNpcBrain {
     private static final int SEARCH_RADIUS = 12;
@@ -56,6 +60,7 @@ public final class LiveNpcBrain {
         if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) return;
         if (npc.getTarget() != null) return;
         if (obeyPlayerCommand(level, npc, profile)) return;
+        if (handleGroundPickup(level, npc, profile, data)) return;
 
         if (!profile.homeBuilt && profile.totalLogs() >= 9 && buildShelter(level, npc, profile)) {
             npc.getNavigation().stop();
@@ -93,17 +98,33 @@ public final class LiveNpcBrain {
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
             target = "miner".equals(profile.profession)
                     && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
-                    ? findNearestOre(level, npc.blockPosition())
-                    : findNearestLog(level, npc.blockPosition());
+                    ? findNearestOre(level, npc, npc.blockPosition())
+                    : findNearestLog(level, npc, npc.blockPosition());
             npc.setNextResourceSearch(level.getGameTime() + 100L);
             npc.setTargetLog(target);
         }
 
-        if (target == null) return;
+        if (target == null) {
+            wanderNearby(level, npc, profile);
+            return;
+        }
 
+        BlockPos approach = findReachableApproach(level, npc, target);
+        if (approach == null) {
+            npc.rejectTargetLog(target, level.getGameTime() + 200L);
+            npc.getNavigation().stop();
+            npc.setTargetLog(null);
+            npc.setNextResourceSearch(level.getGameTime() + 10L);
+            profile.lastAction = "looking for an accessible resource";
+            return;
+        }
+
+        double approachDistance = npc.distanceToSqr(
+                approach.getX() + 0.5D, approach.getY(), approach.getZ() + 0.5D);
         double distance = npc.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
-        if (distance > 4.0D) {
-            npc.getNavigation().moveTo(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, 1.0D);
+        if (approachDistance > 2.25D || distance > 4.0D) {
+            npc.getNavigation().moveTo(approach.getX() + 0.5D,
+                    approach.getY(), approach.getZ() + 0.5D, 1.0D);
             return;
         }
 
@@ -407,7 +428,7 @@ public final class LiveNpcBrain {
         return state.is(BlockTags.LOGS);
     }
 
-    private static BlockPos findNearestOre(ServerLevel level, BlockPos origin) {
+    private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
@@ -417,8 +438,8 @@ public final class LiveNpcBrain {
                 if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
                 for (int dy = -8; dy <= 3; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
-                    String path = BuiltInRegistries.BLOCK.getKey(level.getBlockState(candidate).getBlock()).getPath();
-                    if (!path.endsWith("_ore")) continue;
+                    if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
+                    if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
@@ -429,6 +450,11 @@ public final class LiveNpcBrain {
             }
         }
         return best;
+    }
+
+    private static boolean isOre(BlockState state) {
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return path.endsWith("_ore") || path.equals("ancient_debris");
     }
 
     private static void craftFood(NpcProfile profile) {
@@ -504,7 +530,7 @@ public final class LiveNpcBrain {
         data.changed();
     }
 
-    private static BlockPos findNearestLog(ServerLevel level, BlockPos origin) {
+    private static BlockPos findNearestLog(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
@@ -516,18 +542,137 @@ public final class LiveNpcBrain {
 
                 for (int dy = -3; dy <= 8; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
-                    if (level.getBlockState(candidate).is(BlockTags.LOGS)) {
-                        double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
-                                origin.getY(), origin.getZ() + 0.5D);
-                        if (distance < bestDistance) {
-                            best = candidate;
-                            bestDistance = distance;
-                        }
+                    if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                    // Work from the lowest connected trunk block instead of chasing leaves or the crown.
+                    BlockPos trunk = candidate;
+                    for (int depth = 0; depth < 16; depth++) {
+                        BlockPos below = trunk.below();
+                        if (!level.hasChunkAt(below) || !level.getBlockState(below).is(BlockTags.LOGS)) break;
+                        trunk = below;
+                    }
+                    if (npc.isRejectedTargetLog(trunk, level.getGameTime())) continue;
+                    double distance = trunk.distToCenterSqr(origin.getX() + 0.5D,
+                            origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = trunk;
+                        bestDistance = distance;
                     }
                 }
             }
         }
         return best;
+    }
+
+    private static BlockPos findReachableApproach(ServerLevel level, SmartPlayerEntity npc, BlockPos target) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        BlockPos[] approaches = {target.north(), target.south(), target.east(), target.west()};
+        for (BlockPos approach : approaches) {
+            if (!level.hasChunkAt(approach) || !level.getBlockState(approach).isAir()
+                    || !level.getBlockState(approach.above()).isAir()) continue;
+            Path path = npc.getNavigation().createPath(approach, 0);
+            if (path == null || !path.canReach()) continue;
+            double distance = approach.distToCenterSqr(npc.blockPosition());
+            if (distance < bestDistance) {
+                best = approach;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    private static void wanderNearby(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
+        long now = level.getGameTime();
+        if (!npc.getNavigation().isDone() || now < npc.getNextAmbientAction()) return;
+        RandomSource random = RandomSource.create(level.getSeed() ^ now ^ npc.getUUID().getLeastSignificantBits());
+        BlockPos origin = npc.blockPosition();
+        for (int attempt = 0; attempt < 8; attempt++) {
+            int x = origin.getX() + random.nextInt(17) - 8;
+            int z = origin.getZ() + random.nextInt(17) - 8;
+            if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            BlockPos destination = new BlockPos(x, y, z);
+            if (!level.hasChunkAt(destination) || !level.getBlockState(destination).isAir()
+                    || !level.getBlockState(destination.above()).isAir()
+                    || !level.getBlockState(destination.below()).blocksMotion()) continue;
+            Path path = npc.getNavigation().createPath(destination, 0);
+            if (path == null || !path.canReach()) continue;
+            npc.getNavigation().moveTo(destination.getX() + 0.5D, destination.getY(),
+                    destination.getZ() + 0.5D, 0.85D);
+            npc.setNextAmbientAction(now + 100L + random.nextInt(100));
+            profile.lastAction = "exploring nearby";
+            return;
+        }
+        npc.setNextAmbientAction(now + 40L);
+    }
+
+    private static boolean handleGroundPickup(ServerLevel level, SmartPlayerEntity npc,
+                                               NpcProfile profile, SmartPlayersSavedData data) {
+        if (NpcItemPickupPolicy.remainingCapacity(profile.totalItems()) <= 0) {
+            npc.setPickupTarget(null);
+            return false;
+        }
+
+        long now = level.getGameTime();
+        ItemEntity target = npc.getPickupTarget();
+        if (target != null && (!target.isAlive() || target.getItem().isEmpty()
+                || target.distanceToSqr(npc) > 144.0D)) {
+            npc.setPickupTarget(null);
+            target = null;
+        }
+
+        if (target == null && now >= npc.getNextItemPickupSearch()) {
+            npc.setNextItemPickupSearch(now + 20L);
+            ItemEntity best = null;
+            double bestScore = -Double.MAX_VALUE;
+            for (ItemEntity candidate : level.getEntitiesOfClass(ItemEntity.class,
+                    npc.getBoundingBox().inflate(9.0D),
+                    entity -> entity.isAlive() && !entity.getItem().isEmpty())) {
+                ItemStack stack = candidate.getItem();
+                String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                int score = NpcItemPickupPolicy.score(itemId, profile.profession,
+                        profile.hunger, profile.countItem(itemId));
+                if (score < 24) continue;
+                Path path = npc.getNavigation().createPath(candidate, 0);
+                if (path == null || !path.canReach()) continue;
+                double rank = score * 0.1D - npc.distanceToSqr(candidate);
+                if (rank > bestScore) {
+                    best = candidate;
+                    bestScore = rank;
+                }
+            }
+            npc.setPickupTarget(best);
+            target = best;
+        }
+
+        if (target == null) return false;
+        if (target.distanceToSqr(npc) > 2.25D) {
+            npc.getNavigation().moveTo(target, 1.05D);
+            profile.lastAction = "collecting dropped items";
+            return true;
+        }
+
+        ItemStack dropped = target.getItem();
+        String itemId = BuiltInRegistries.ITEM.getKey(dropped.getItem()).toString();
+        int free = NpcItemPickupPolicy.remainingCapacity(profile.totalItems());
+        int requested = Math.min(free, dropped.getCount());
+        int before = profile.countItem(itemId);
+        profile.addItem(itemId, requested);
+        int collected = Math.max(0, profile.countItem(itemId) - before);
+        if (collected <= 0) {
+            npc.setPickupTarget(null);
+            return false;
+        }
+
+        ItemStack remainder = dropped.copy();
+        remainder.shrink(collected);
+        if (remainder.isEmpty()) target.discard();
+        else target.setItem(remainder);
+        npc.setPickupTarget(null);
+        npc.setNextItemPickupSearch(now + 10L);
+        profile.lastAction = "picked up " + collected + " " + itemId;
+        data.changed();
+        return true;
     }
 
     private static boolean buildShelter(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
