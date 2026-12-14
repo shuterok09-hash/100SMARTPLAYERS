@@ -128,7 +128,7 @@ public final class NpcEnchantingProgression {
 
     private static boolean eligible(ItemStack stack) {
         return stack != null && !stack.isEmpty()
-                && EnchantmentHelper.canHaveEnchantments(stack)
+                && EnchantmentHelper.canStoreEnchantments(stack)
                 && !EnchantmentHelper.hasAnyEnchantments(stack);
     }
 

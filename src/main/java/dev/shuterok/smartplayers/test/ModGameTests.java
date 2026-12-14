@@ -94,6 +94,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FULL_INVENTORY_LOOT_OVERFLOW =
             TEST_FUNCTIONS.register("npc_full_inventory_loot_overflow", () -> ModGameTests::verifyLootOverflow);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_ENCHANTING =
+            TEST_FUNCTIONS.register("npc_enchanting_progression", () -> ModGameTests::verifyEnchantingProgression);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
             TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
 
@@ -153,6 +156,7 @@ public final class ModGameTests {
         registerTest(event, "simulation_ticks", TICK, data);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
+        registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
@@ -540,6 +544,51 @@ public final class ModGameTests {
                         || item.getItem().is(Items.WHEAT_SEEDS))).stream()
                 .mapToLong(item -> item.getItem().getCount()).sum();
         require(farmDrops >= 2L, "farm overflow was not dropped as real wheat and seed items");
+        helper.succeed();
+    }
+
+    private static void verifyEnchantingProgression(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+        level.setBlock(base.offset(0, 1, 0), Blocks.ENCHANTING_TABLE.defaultBlockState(), 3);
+        for (BlockPos offset : List.of(
+                new BlockPos(-2, 1, 0), new BlockPos(2, 1, 0),
+                new BlockPos(0, 1, -2), new BlockPos(0, 1, 2),
+                new BlockPos(-2, 1, -2), new BlockPos(2, 1, -2),
+                new BlockPos(-2, 1, 2), new BlockPos(2, 1, 2),
+                new BlockPos(-2, 1, -1), new BlockPos(-2, 1, 1),
+                new BlockPos(2, 1, -1), new BlockPos(2, 1, 1),
+                new BlockPos(-1, 1, -2), new BlockPos(1, 1, -2),
+                new BlockPos(-1, 1, 2))) {
+            level.setBlock(base.offset(offset), Blocks.BOOKSHELF.defaultBlockState(), 3);
+        }
+
+        NpcProfile profile = new NpcProfile("enchanting-test", "Enchanter", -1,
+                base.getX(), base.getY(), base.getZ());
+        profile.profession = "builder";
+        profile.structureSites.put("enchanting_hall",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.experiencePoints = dev.shuterok.smartplayers.sim.NpcExperienceProgression.pointsForLevel(30);
+        profile.addItem("minecraft:lapis_lazuli", 3);
+        ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        profile.equippedToolDamage = 0;
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(pickaxe);
+
+        require(dev.shuterok.smartplayers.sim.NpcEnchantingProgression.canEnchant(profile),
+                "NPC with XP, lapis, a real hall and an unenchanted tool was not eligible");
+        require(dev.shuterok.smartplayers.sim.NpcEnchantingProgression.enchantAtFacility(level, profile),
+                "NPC did not apply a real vanilla table enchantment");
+        ItemStack enchanted = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData,
+                profile.equippedToolDamage).toItemStack();
+        require(!enchanted.isEmpty()
+                        && net.minecraft.world.item.enchantment.EnchantmentHelper.hasAnyEnchantments(enchanted),
+                "enchantment data was not retained on the equipped ItemStack");
+        require(profile.countItem("minecraft:lapis_lazuli") == 0,
+                "enchanting did not consume the three lapis required for the top table slot");
+        require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) == 27,
+                "enchanting did not consume three XP levels");
         helper.succeed();
     }
 
