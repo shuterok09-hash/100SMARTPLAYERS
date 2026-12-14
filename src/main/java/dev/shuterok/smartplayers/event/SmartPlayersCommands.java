@@ -642,6 +642,15 @@ public final class SmartPlayersCommands {
 
     private static int syncMap(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
+        int count = sendMapMarkers(player);
+        source.sendSuccess(() -> Component.literal("Отправлено " + count
+                + " маркеров. Загруженные NPC и базы кланов синхронизируются автоматически."), false);
+        return count;
+    }
+
+    /** Sends current clan home markers and physical NPCs loaded in the player's dimension. */
+    public static int sendMapMarkers(ServerPlayer player) {
+        if (player == null) return 0;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
         String dimension = player.level().dimension().identifier().toString();
         List<String> rows = new ArrayList<>();
@@ -659,7 +668,6 @@ public final class SmartPlayersCommands {
                 } catch (IllegalArgumentException exception) {
                     continue;
                 }
-                // The map shows physical NPCs currently loaded in this dimension, not virtual profiles.
                 if (live == null) continue;
                 var position = live.blockPosition();
                 rows.add("N\t" + safe(npc.uuid) + "\t" + safe(npc.name) + "\t"
@@ -669,11 +677,8 @@ public final class SmartPlayersCommands {
         String payload = String.join("\n", rows);
         String encoded = Base64.getEncoder().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
         player.sendSystemMessage(Component.literal("100SP_MAP_V1:" + encoded));
-        int count = rows.size();
-        source.sendSuccess(() -> Component.literal("Отправлено " + count + " маркеров. Если установлен Xaero's Minimap, они появятся в текущем наборе точек."), false);
-        return count;
+        return rows.size();
     }
-
 
     private static int setClanHome(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();

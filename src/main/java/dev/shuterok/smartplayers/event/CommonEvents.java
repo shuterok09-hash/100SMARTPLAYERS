@@ -36,7 +36,13 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
-        NpcSimulation.tick(event.getServer(), event.getServer().overworld().getGameTime());
+        long tick = event.getServer().overworld().getGameTime();
+        NpcSimulation.tick(event.getServer(), tick);
+        if (tick % 600L == 0L) {
+            for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+                SmartPlayersCommands.sendMapMarkers(player);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -49,6 +55,9 @@ public final class CommonEvents {
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         SmartPlayersSavedData.get(event.getEntity().level().getServer())
                 .ensureStartingBalance(event.getEntity().getUUID(), 100L);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            SmartPlayersCommands.sendMapMarkers(player);
+        }
     }
 
     @SubscribeEvent
