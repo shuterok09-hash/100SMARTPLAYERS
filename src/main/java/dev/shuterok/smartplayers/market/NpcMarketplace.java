@@ -5,6 +5,7 @@ import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.data.AuctionListing;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -317,7 +318,8 @@ public final class NpcMarketplace {
         if (itemId.endsWith(":gravel") || itemId.endsWith(":kelp")
                 || itemId.endsWith(":sand") || itemId.endsWith(":clay_ball")) return 32;
         if (itemId.endsWith(":stone") || itemId.endsWith(":cobblestone")
-                || itemId.endsWith(":deepslate")) return 32;
+                || itemId.endsWith(":deepslate") || itemId.endsWith(":stone_bricks")
+                || itemId.endsWith(":deepslate_bricks")) return 32;
         return 0;
     }
 
@@ -339,8 +341,16 @@ public final class NpcMarketplace {
     static int reserveFor(NpcProfile profile, String itemId, int amount) {
         if (profile == null || itemId == null) return Math.max(2, amount / 2);
         if (isLog(itemId)) {
-            if (!profile.homeBuilt) return 9;
-            return dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 2 : 1;
+            int houseReserve = NpcHouseBuilder.requiredLogsForNextTier(profile);
+            int survivalReserve = !profile.homeBuilt ? 9
+                    : dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 2 : 1;
+            return Math.max(houseReserve, survivalReserve);
+        }
+        if (isHouseStone(itemId)) {
+            int required = NpcHouseBuilder.requiredStoneForNextTier(profile);
+            int alreadyHeldElsewhere = Math.max(0,
+                    NpcHouseBuilder.totalStone(profile) - profile.countItem(itemId));
+            return Math.max(2, required - alreadyHeldElsewhere);
         }
         if (NpcProfile.isFood(itemId)) return profile.hunger <= 40 ? 5 : 3;
         if (itemId.equals("minecraft:stick")) return 2;
@@ -399,6 +409,14 @@ public final class NpcMarketplace {
         } catch (IllegalArgumentException ignored) {
             // Invalid or legacy seller identity: keep the auction transaction safe.
         }
+    }
+
+    private static boolean isHouseStone(String itemId) {
+        return "minecraft:stone".equals(itemId)
+                || "minecraft:cobblestone".equals(itemId)
+                || "minecraft:deepslate".equals(itemId)
+                || "minecraft:stone_bricks".equals(itemId)
+                || "minecraft:deepslate_bricks".equals(itemId);
     }
 
     private static boolean isLog(String itemId) {
