@@ -112,6 +112,28 @@ class ClanDiplomacyTest {
         assertEquals(clan.id, npc.clanId);
     }
 
+
+    @Test
+    void npcLeaderDeathRemovesMemberAndElectsLivingSuccessor() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile leader = new NpcProfile("npc-leader", "Leader", 1, 0, 64, 0);
+        NpcProfile successor = new NpcProfile("npc-successor", "Successor", 2, 4, 64, 0);
+        data.profiles.put(leader.uuid, leader);
+        data.profiles.put(successor.uuid, successor);
+
+        NpcClan clan = data.createNpcClan("Last Guard", leader.uuid, 0, 64, 0, 0L);
+        assertTrue(data.addNpcToClan(successor.uuid, clan.id));
+        data.markNpcDead(leader.uuid, "starvation");
+
+        assertFalse(leader.alive);
+        assertEquals(1, leader.deaths);
+        assertEquals("", leader.clanId);
+        assertFalse(clan.npcMembers.contains(leader.uuid));
+        assertTrue(clan.npcMembers.contains(successor.uuid));
+        assertTrue(clan.isNpcLeader(successor.uuid));
+        assertEquals(clan.id, successor.clanId);
+    }
+
     @Test
     void relationshipsAreSymmetricAndClamped() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();

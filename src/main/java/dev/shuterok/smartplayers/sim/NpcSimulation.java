@@ -501,9 +501,7 @@ public final class NpcSimulation {
         if (profile.hunger == 0 && now % 1200L == 0L) {
             profile.health = Math.max(0, profile.health - 1);
             if (profile.health == 0) {
-                profile.alive = false;
-                profile.deaths++;
-                profile.deathCause = "starvation";
+                data.markNpcDead(profile.uuid, "starvation");
                 profile.lastAction = "died from starvation";
                 data.changed();
             }

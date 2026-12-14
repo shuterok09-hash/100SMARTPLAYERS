@@ -189,8 +189,7 @@ public final class SmartPlayersSavedData extends SavedData {
         NpcClan clan = playerClan(playerId);
         NpcProfile npc = profiles.get(npcUuid);
         if (clan == null || npc == null || !npc.alive) return false;
-        NpcClan old = this.clan(npc.clanId);
-        if (old != null && !old.id.equals(clan.id)
+        if (!npc.clanId.equals(clan.id)
                 && relationship(npc.uuid, playerId.toString()) < 30) return false;
         return addNpcToClan(npcUuid, clan.id);
     }

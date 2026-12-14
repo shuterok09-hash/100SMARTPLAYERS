@@ -34,7 +34,9 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 - NPC-to-NPC and NPC-to-player relationship scores.
 - Independent NPC-founded clans and player-founded clans, each with membership, leader, home, treasury and territory radius.
 - Clan diplomacy: alliance, war and peace relations influence hostility.
-- Player clan commands support creation, NPC recruitment, removal, leaving, disbanding, home relocation, treasury deposits/withdrawals and territory queries.
+- Player clan commands support creation, online player invitations/acceptance, leadership transfer, member removal, NPC recruitment/removal, leaving, disbanding, home relocation, treasury deposits/withdrawals and territory queries.
+- NPC clans collect a small daily contribution from wealthier members into their shared treasury and can fund low-balance members with stipends.
+- NPC death removes the NPC from its roster and elects a successor when the leader dies; offline starvation and faction combat use the same death lifecycle.
 - Random starter groups are not used as clan IDs or clan membership.
 
 ### Economy and auction
@@ -51,6 +53,7 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
   /sp status
   /sp npc list
   /sp npc info <name>
+  /sp npc loot <name>
   /sp npc gift <name>
   /sp npc follow <name>
   /sp npc guard <name>
@@ -60,6 +63,11 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
   /sp clan create "<name>"
   /sp clan members
   /sp clan invite <npc>
+  /sp clan inviteplayer <player>
+  /sp clan accept
+  /sp clan decline
+  /sp clan promote <player>
+  /sp clan kickplayer <player>
   /sp clan kick <npc>
   /sp clan sethome
   /sp clan ally "<clan>"

@@ -36,15 +36,18 @@ public final class NpcCombatSimulator {
                 attacker.lastAction = "fighting " + victim.name;
                 victim.lastAction = "under attack by " + attacker.name;
                 if (victim.health == 0) {
+                    String attackerClanId = attacker.clanId;
+                    String victimClanId = victim.clanId;
                     data.markNpcDead(victim.uuid, "combat with " + attacker.name);
                     attacker.kills++;
-                    attacker.coins += 15L;
+                    attacker.coins = SmartPlayersSavedData.saturatingAdd(
+                            attacker.coins, 15L, Long.MAX_VALUE / 2L);
                     attacker.lastAction = "defeated " + victim.name;
                     data.adjustRelationship(attacker.uuid, victim.uuid, -100);
-                    if (!attacker.clanId.isBlank() && !victim.clanId.isBlank()
-                            && !attacker.clanId.equals(victim.clanId)) {
-                        data.setClanRelation(attacker.clanId, victim.clanId,
-                                data.clanRelation(attacker.clanId, victim.clanId) - 25);
+                    if (!attackerClanId.isBlank() && !victimClanId.isBlank()
+                            && !attackerClanId.equals(victimClanId)) {
+                        data.setClanRelation(attackerClanId, victimClanId,
+                                data.clanRelation(attackerClanId, victimClanId) - 25);
                     }
                 }
                 data.changed();
