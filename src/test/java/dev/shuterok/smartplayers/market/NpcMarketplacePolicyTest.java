@@ -13,7 +13,7 @@ class NpcMarketplacePolicyTest {
         NpcProfile npc = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         npc.homeBuilt = false;
 
-        assertEquals(14, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 20));
+        assertEquals(14, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 20));
     }
 
     @Test
@@ -21,30 +21,30 @@ class NpcMarketplacePolicyTest {
         NpcProfile npc = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         npc.homeBuilt = true;
         npc.homeTier = 4; // No more house upgrades are pending.
-        assertEquals(2, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 8));
+        assertEquals(2, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 8));
 
         npc.equippedTool = "minecraft:wooden_axe";
-        assertEquals(1, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 8));
+        assertEquals(1, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 8));
     }
 
     @Test
     void lowFoodReserveGrowsWhenNpcIsVeryHungry() {
         NpcProfile npc = new NpcProfile("farmer", "Farmer", -1, 0, 64, 0);
         npc.hunger = 75;
-        assertEquals(3, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:bread", 12));
+        assertEquals(3, NpcMarketplace.reserveFor(npc, "minecraft:bread", 12));
 
         npc.hunger = 20;
-        assertEquals(5, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:bread", 12));
+        assertEquals(5, NpcMarketplace.reserveFor(npc, "minecraft:bread", 12));
     }
 
     @Test
     void craftingMaterialsAreReservedInsteadOfBeingListedAsSurplus() {
         NpcProfile npc = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
-        assertEquals(2, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:stick", 10));
-        assertEquals(8, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
-        assertEquals(4, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:diamond", 10));
-        assertEquals(8, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:leather", 20));
-        assertEquals(1, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:netherite_ingot", 5));
+        assertEquals(2, NpcMarketplace.reserveFor(npc, "minecraft:stick", 10));
+        assertEquals(8, NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
+        assertEquals(4, NpcMarketplace.reserveFor(npc, "minecraft:diamond", 10));
+        assertEquals(8, NpcMarketplace.reserveFor(npc, "minecraft:leather", 20));
+        assertEquals(1, NpcMarketplace.reserveFor(npc, "minecraft:netherite_ingot", 5));
     }
 
     @Test
@@ -96,16 +96,16 @@ class NpcMarketplacePolicyTest {
     @Test
     void surplusBeyondReserveCanStillBeListed() {
         NpcProfile npc = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
-        assertEquals(8, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
-        assertEquals(12, 20 - NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
+        assertEquals(8, NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
+        assertEquals(12, 20 - NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
     }
 
     @Test
     void lowDemandGoodsNeedRealBulkAndDoNotCreateTinyLots() {
         NpcProfile npc = new NpcProfile("trader", "Trader", -1, 0, 64, 0);
-        assertEquals(0, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:gravel", 10));
-        assertEquals(0, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:kelp", 10));
-        assertEquals(32, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:gravel", 64));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:gravel", 10));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:kelp", 10));
+        assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:gravel", 64));
     }
 
     @Test
@@ -113,9 +113,9 @@ class NpcMarketplacePolicyTest {
         NpcProfile npc = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         npc.homeBuilt = true;
         npc.homeTier = 4; // Fully upgraded NPCs can list wood beyond tool/survival reserves.
-        assertTrue(NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 20) >= 16);
-        assertEquals(1, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:diamond", 5));
-        assertEquals(0, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:unknown_item", 64));
+        assertTrue(NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 20) >= 16);
+        assertEquals(1, NpcMarketplace.listingCountFor(npc, "minecraft:diamond", 5));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:unknown_item", 64));
     }
 
     @Test
@@ -128,11 +128,11 @@ class NpcMarketplacePolicyTest {
         npc.addItem("minecraft:cobblestone", 16);
         npc.addItem("minecraft:stone", 8);
 
-        assertEquals(32, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 32));
-        assertEquals(16, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:cobblestone", 16));
-        assertEquals(8, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:stone", 8));
-        assertEquals(0, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 32));
-        assertEquals(0, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:cobblestone", 16));
+        assertEquals(32, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 32));
+        assertEquals(16, NpcMarketplace.reserveFor(npc, "minecraft:cobblestone", 16));
+        assertEquals(8, NpcMarketplace.reserveFor(npc, "minecraft:stone", 8));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 32));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:cobblestone", 16));
     }
 
     @Test
@@ -144,9 +144,9 @@ class NpcMarketplacePolicyTest {
         npc.addItem("minecraft:cobblestone", 48);
         npc.addItem("minecraft:stone", 8);
 
-        assertEquals(32, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 64));
-        assertEquals(32, NpcMarketplace.NpcMarketplace.listingCountFor(npc, "minecraft:cobblestone", 48));
-        assertEquals(2, NpcMarketplace.NpcMarketplace.reserveFor(npc, "minecraft:stone", 8),
+        assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 64));
+        assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:cobblestone", 48));
+        assertEquals(2, NpcMarketplace.reserveFor(npc, "minecraft:stone", 8),
                 "other stone types already cover the house budget, so only the safety reserve remains");
     }
 
@@ -158,7 +158,7 @@ class NpcMarketplacePolicyTest {
         miner.homeTier = 4;
         miner.equippedTool = "minecraft:wooden_pickaxe";
 
-        assertEquals(3, NpcMarketplace.NpcMarketplace.reserveFor(miner, "minecraft:cobblestone", 20));
+        assertEquals(3, NpcMarketplace.reserveFor(miner, "minecraft:cobblestone", 20));
     }
     @Test
     void marketKeepsTheMaterialsForTheNextProfessionBuilding() {
