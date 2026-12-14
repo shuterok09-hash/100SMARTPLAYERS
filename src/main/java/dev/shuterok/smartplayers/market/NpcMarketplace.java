@@ -88,8 +88,11 @@ public final class NpcMarketplace {
     }
 
     private static void buyNeededLogs(NpcProfile buyer, SmartPlayersSavedData data) {
+        int toolTier = dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(buyer.equippedTool);
+        boolean hasCraftingWood = buyer.countItem("minecraft:stick") >= 2
+                || totalPlanks(buyer) >= 2 || buyer.totalLogs() >= 1;
         int desiredLogs = buyer.homeBuilt
-                ? (dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(buyer.equippedTool) == 0 ? 2 : 0)
+                ? (toolTier == 0 ? 2 : (toolTier < 5 && !hasCraftingWood ? 1 : 0))
                 : 9;
         if (desiredLogs <= buyer.totalLogs() || buyer.coins <= 5L) return;
 
@@ -225,6 +228,13 @@ public final class NpcMarketplace {
             buyer.lastAction = "bought " + itemId + " for " + purpose;
             return;
         }
+    }
+
+    private static int totalPlanks(NpcProfile profile) {
+        return profile.inventory.entrySet().stream()
+                .filter(entry -> entry.getKey() != null && entry.getKey().endsWith("_planks"))
+                .mapToInt(Map.Entry::getValue)
+                .sum();
     }
 
     static int reserveFor(NpcProfile profile, String itemId, int amount) {
