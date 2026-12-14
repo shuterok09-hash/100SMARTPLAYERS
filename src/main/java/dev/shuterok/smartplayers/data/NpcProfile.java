@@ -76,6 +76,10 @@ public final class NpcProfile {
     public String homeStyle = "";
     /** Saved stone palette: cobblestone, stone_bricks or deepslate_bricks. */
     public String homeStoneStyle = "";
+    /** True after the home contains its bed, storage, crafting station, furnace and light. */
+    public boolean homeFurnished;
+    /** Wear on the NPC's inventory-held shears; the shears item itself remains in inventory. */
+    public int shearsDamage;
     /** Rate-limit failed live build-site searches. */
     public long nextHomeBuildAttempt;
     /** A paid-for virtual house plan awaiting safe placement in a naturally loaded chunk. */
