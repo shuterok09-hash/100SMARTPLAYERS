@@ -257,7 +257,13 @@ public final class ModGameTests {
 
     private static void verifyHouseBuilder(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos center = helper.absolutePos(BlockPos.ZERO);
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        // GameTest's invisible barrier roof is part of the harness, not terrain.
+        // Put a real stone platform on the first free layer above it.
+        int plotY = level.getHeight(
+                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                templateCenter.getX(), templateCenter.getZ());
+        BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
 
         // A naturally loaded, flat building plot. The builder must not load other chunks.
         for (int dx = -5; dx <= 5; dx++) {
