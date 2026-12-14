@@ -467,7 +467,7 @@ public final class NpcSimulation {
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 48 : -1),
-                new NpcTaskPlanner.Candidate("resource_gather", 34),
+                new NpcTaskPlanner.Candidate("resource_gather", profile.hasInventorySpace() ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
 
         boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
@@ -645,7 +645,7 @@ public final class NpcSimulation {
 
     private static void simulateVirtualWork(NpcProfile profile, RandomSource random,
                                              long now, SmartPlayersSavedData data) {
-        if (!profile.hasFreeInventorySlot()) return;
+        if (!profile.hasInventorySpace()) return;
         String biome = profile.biomeId == null ? "minecraft:plains" : profile.biomeId;
 
         if ("farmer".equals(profile.profession)

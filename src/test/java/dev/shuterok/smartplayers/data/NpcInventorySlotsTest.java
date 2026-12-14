@@ -19,6 +19,17 @@ class NpcInventorySlotsTest {
     }
 
     @Test
+    void partialStackSpaceRemainsUsableWhenAllThirtySixSlotsAreOccupied() {
+        NpcProfile profile = new NpcProfile("slots-partial", "Partial", -1, 0, 64, 0);
+        profile.addItem("minecraft:oak_log", 64 * 35 + 63);
+
+        assertEquals(36, profile.usedInventorySlots());
+        assertFalse(profile.hasFreeInventorySlot());
+        assertTrue(profile.hasInventorySpace());
+        assertEquals(1, profile.inventoryRoomForItem("minecraft:oak_log"));
+    }
+
+    @Test
     void nonStackableToolsAndSixteenStackItemsUseTheirVanillaSlotLimits() {
         NpcProfile tools = new NpcProfile("slots-tools", "Tools", -1, 0, 64, 0);
         tools.addItem("minecraft:diamond_pickaxe", 40);
