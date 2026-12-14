@@ -84,4 +84,4 @@ public final class NpcRespawnManager {
         profile.lastAction = "respawned after death #" + profile.deaths;
         return true;
     }
-}}
+}
