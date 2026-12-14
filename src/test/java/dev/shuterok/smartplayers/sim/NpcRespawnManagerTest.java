@@ -33,12 +33,18 @@ class NpcRespawnManagerTest {
         profile.health = 0;
         profile.hunger = 0;
         profile.lastStarvationTick = 900L;
+        profile.combatTargetId = "old-life-zombie";
+        profile.combatTargetHealth = 3.0F;
+        profile.combatLastProgressTick = 1_000L;
 
         assertTrue(NpcRespawnManager.respawnIfDue(profile, 1_200L));
         assertTrue(profile.alive);
         assertEquals(20, profile.health);
         assertEquals(100, profile.hunger);
         assertEquals(-1L, profile.lastStarvationTick);
+        assertEquals("", profile.combatTargetId);
+        assertEquals(-1.0F, profile.combatTargetHealth);
+        assertEquals(0L, profile.combatLastProgressTick);
         assertEquals(1, profile.respawnCount);
         assertEquals(1_200L, profile.lastFoodTick);
         assertEquals(120, profile.x);
