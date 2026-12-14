@@ -158,8 +158,14 @@ public final class CommonEvents {
         NpcProfile hunter = data.profile(npc.getUUID().toString());
         if (hunter == null || !hunter.alive) return;
 
-        // Animal meat is stored in the NPC profile by onLivingDeath; do not also spawn vanilla drops.
-        event.getDrops().clear();
+        for (ItemEntity drop : new java.util.ArrayList<>(event.getDrops())) {
+            ItemStack stack = drop.getItem();
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            hunter.addItem(itemId, stack.getCount());
+            drop.discard();
+        }
+        // The NPC owns the complete vanilla animal loot; it is recovered from the profile on NPC death.
     }
 
     @SubscribeEvent
@@ -192,7 +198,6 @@ public final class CommonEvents {
                 data.addNpcCoins(profile.uuid, killReward(victim));
                 profile.kills++;
                 String meat = meatFor(victim);
-                if (!meat.isBlank()) profile.addItem("minecraft:" + meat, 1 + (int) (profile.kills % 2));
                 profile.lastAction = meat.isBlank() ? "won a fight" : "hunted " + meat;
                 if (victim instanceof SmartPlayerEntity victimNpc) {
                     NpcProfile victimProfile = data.profile(victimNpc.getUUID().toString());
