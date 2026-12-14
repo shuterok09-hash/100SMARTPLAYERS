@@ -338,8 +338,12 @@ public final class NpcSimulation {
                     profile.lastAction = "gathered " + log + " while off-screen";
                 } else {
                     String block = NpcBiomeResources.fallbackResourceForBiome(biome, random);
-                    profile.addItem(block, 1);
-                    profile.lastAction = "collected " + block + " while off-screen";
+                    if (block.isBlank()) {
+                        profile.lastAction = "scouting for wood in " + biome;
+                    } else {
+                        profile.addItem(block, 1);
+                        profile.lastAction = "collected " + block + " while off-screen";
+                    }
                 }
             } else {
                 String ore = NpcBiomeResources.oreForBiome(biome, profile.y, random);
@@ -379,6 +383,10 @@ public final class NpcSimulation {
         }
 
         String block = NpcBiomeResources.fallbackResourceForBiome(biome, random);
+        if (block.isBlank()) {
+            profile.lastAction = "scouting for resources in " + biome;
+            return;
+        }
         profile.addItem(block, 1);
         profile.lastAction = "collected " + block + " in " + biome;
     }

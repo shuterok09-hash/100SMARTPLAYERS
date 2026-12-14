@@ -465,6 +465,7 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.commandPlayerId == null) profile.commandPlayerId = "";
             if (profile.lastAction == null) profile.lastAction = "idle";
             if (profile.deathCause == null) profile.deathCause = "";
+            if (profile.biomeId == null || profile.biomeId.isBlank()) profile.biomeId = "minecraft:plains";
             profile.commandRadius = clamp(profile.commandRadius, 2, 64);
             if (profile.lastStarvationTick <= 0L) profile.lastStarvationTick = -1L;
             profile.health = clamp(profile.health, 0, 20);

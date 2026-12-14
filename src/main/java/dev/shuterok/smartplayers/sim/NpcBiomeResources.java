@@ -23,13 +23,17 @@ public final class NpcBiomeResources {
         if (biome.contains("birch")) return "minecraft:birch_log";
         if (biome.contains("dark_forest")) return "minecraft:dark_oak_log";
         if (biome.contains("jungle")) return "minecraft:jungle_log";
-        if (biome.contains("savanna") || biome.contains("badlands")) return "minecraft:acacia_log";
+        if (biome.contains("savanna")) return "minecraft:acacia_log";
+        if (biome.contains("wooded_badlands")) return "minecraft:oak_log";
+        if (biome.equals("snowy_plains") || biome.equals("snowy_beach")
+                || biome.contains("frozen_ocean")) return "";
         if (biome.contains("taiga") || biome.equals("grove") || biome.contains("snowy_slopes")
                 || biome.contains("jagged_peaks") || biome.contains("frozen_peaks")) {
             return "minecraft:spruce_log";
         }
-        if (biome.contains("forest") || biome.contains("plains") || biome.contains("meadow")
-                || biome.contains("swamp") || biome.contains("river") || biome.contains("beach")) {
+        if (biome.contains("forest") || biome.equals("plains") || biome.equals("sunflower_plains")
+                || biome.contains("meadow") || biome.equals("swamp") || biome.equals("river")
+                || biome.equals("beach")) {
             return "minecraft:oak_log";
         }
         if (biome.equals("windswept_hills") || biome.equals("windswept_gravelly_hills")
@@ -53,9 +57,10 @@ public final class NpcBiomeResources {
         if (biome.contains("jungle")) {
             return random.nextBoolean() ? "minecraft:melon_slice" : "minecraft:chicken";
         }
-        if (biome.contains("swamp") || biome.contains("mushroom_fields")) {
-            return random.nextBoolean() ? "minecraft:chicken" : "minecraft:rotten_flesh";
+        if (biome.contains("swamp")) {
+            return random.nextBoolean() ? "minecraft:sweet_berries" : "";
         }
+        if (biome.contains("mushroom_fields")) return "";
         if (biome.contains("ocean") || biome.equals("river") || biome.contains("beach")) {
             return random.nextBoolean() ? "minecraft:cod" : "minecraft:salmon";
         }
@@ -98,10 +103,16 @@ public final class NpcBiomeResources {
         if (biome.contains("mushroom_fields")) {
             return random.nextBoolean() ? "minecraft:red_mushroom" : "minecraft:brown_mushroom";
         }
-        if (biome.contains("stony_peaks") || biome.contains("windswept") || biome.contains("mountain")) {
-            return random.nextBoolean() ? "minecraft:stone" : "minecraft:gravel";
+        if (biome.contains("snowy") || biome.contains("frozen") || biome.contains("ice_spikes")) {
+            return random.nextBoolean() ? "minecraft:snow_block" : "minecraft:ice";
         }
-        return "minecraft:dirt";
+        if (biome.contains("stony_peaks") || biome.contains("stony_shore")
+                || biome.contains("windswept") || biome.contains("mountain")
+                || biome.contains("dripstone_caves") || biome.contains("deep_dark")
+                || biome.contains("lush_caves")) {
+            return random.nextBoolean() ? "minecraft:stone" : "minecraft:deepslate";
+        }
+        return "";
     }
 
     public static String oreForBiome(String biomeId, int y, RandomSource random) {
