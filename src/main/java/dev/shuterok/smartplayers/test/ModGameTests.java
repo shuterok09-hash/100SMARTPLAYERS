@@ -170,6 +170,7 @@ public final class ModGameTests {
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         BlockPos floor = helper.absolutePos(BlockPos.ZERO);
         level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(floor.south(), Blocks.STONE.defaultBlockState(), 3);
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(npc != null, "could not create NPC for ground-item pickup test");
@@ -229,8 +230,11 @@ public final class ModGameTests {
                             + ", inventory=" + profile.inventory);
             require(diamondBlock.isRemoved() || diamondBlock.getItem().isEmpty(),
                     "diamond-block ItemEntity still contains the collected item");
-            require(gravel.isAlive() && gravel.getItem().getCount() == 1,
-                    "low-priority gravel was collected without a concrete need");
+            require(profile.countItem("minecraft:gravel") == 0
+                            && gravel.isAlive() && gravel.getItem().getCount() == 1,
+                    "low-priority gravel was collected or lost; profileCount="
+                            + profile.countItem("minecraft:gravel") + ", alive=" + gravel.isAlive()
+                            + ", stack=" + gravel.getItem() + ", lastAction=" + profile.lastAction);
             npc.discard();
             diamondBlock.discard();
             gravel.discard();
