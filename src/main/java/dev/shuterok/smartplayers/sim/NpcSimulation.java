@@ -1,0 +1,278 @@
+package dev.shuterok.smartplayers.sim;
+
+import dev.shuterok.smartplayers.SmartPlayersMod;
+import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.entity.ModEntities;
+import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+public final class NpcSimulation {
+    public static final int NPC_COUNT = 100;
+    public static final int WORLD_SIZE = 1000;
+    private static final String[] FIRST_NAMES = {
+            "Alex", "Steve", "Sam", "Taylor", "Morgan", "Jordan", "Casey", "Riley", "Jamie", "Avery",
+            "Drew", "Robin", "Cameron", "Logan", "Quinn", "Charlie", "Sky", "Rowan", "Elliot", "Kai",
+            "Noah", "Mason", "Lucas", "Ethan", "Liam", "Mia", "Ella", "Aria", "Zoe", "Ivy",
+            "Finn", "Theo", "Leo", "Ezra", "Nico", "Ash", "Max", "Blake", "Reese", "Jules"
+    };
+    private static final String[] LAST_NAMES = {
+            "Miner", "Oak", "Stone", "River", "Craft", "Birch", "Redstone", "Pine", "Cave", "Dawn",
+            "Wolf", "Fox", "Hill", "Frost", "Ember", "Moss", "Flint", "Vale", "Reed", "North"
+    };
+
+    private NpcSimulation() {
+    }
+
+    public static void initializeWorld(MinecraftServer server) {
+        var border = server.getWorldBorder();
+        border.setCenter(0.0D, 0.0D);
+        border.setSize(WORLD_SIZE);
+        border.setWarningDistance(10);
+
+        ServerLevel overworld = server.overworld();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
+        if (data.populationCreated) {
+            materializeNearby(overworld, data);
+            return;
+        }
+
+        RandomSource random = RandomSource.create(overworld.getSeed() ^ 0x1005A47L);
+        List<Integer> groups = createRandomGroups(random);
+        Set<String> usedNames = new HashSet<>();
+
+        for (int i = 0; i < NPC_COUNT; i++) {
+            int x = random.nextInt(WORLD_SIZE - 40) - (WORLD_SIZE / 2 - 20);
+            int z = random.nextInt(WORLD_SIZE - 40) - (WORLD_SIZE / 2 - 20);
+            int y = overworld.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+            String name = createName(random, i, usedNames);
+            UUID uuid = UUID.randomUUID();
+
+            NpcProfile profile = new NpcProfile(
+                    uuid.toString(), name, groups.get(i), x, y, z
+            );
+            profile.lastAction = "spawned";
+            data.profiles.put(profile.uuid, profile);
+        }
+
+        data.populationCreated = true;
+        data.changed();
+        SmartPlayersMod.LOGGER.info("Created {} independent Smart Players at random seed-based locations.", NPC_COUNT);
+        materializeNearby(overworld, data);
+    }
+
+    private static List<Integer> createRandomGroups(RandomSource random) {
+        List<Integer> assignment = new ArrayList<>(Collections.nCopies(NPC_COUNT, -1));
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < NPC_COUNT; i++) order.add(i);
+        Collections.shuffle(order, new java.util.Random(random.nextLong()));
+
+        int cursor = 0;
+        int nextGroup = 0;
+        while (cursor < order.size()) {
+            int remaining = order.size() - cursor;
+            if (remaining == 1 || random.nextInt(100) < 28) {
+                assignment.set(order.get(cursor++), -1);
+                continue;
+            }
+
+            int size = Math.min(remaining, 2 + random.nextInt(4));
+            for (int n = 0; n < size; n++) {
+                assignment.set(order.get(cursor++), nextGroup);
+            }
+            nextGroup++;
+        }
+        return assignment;
+    }
+
+    private static String createName(RandomSource random, int index, Set<String> used) {
+        String base = FIRST_NAMES[random.nextInt(FIRST_NAMES.length)] + LAST_NAMES[random.nextInt(LAST_NAMES.length)];
+        String candidate = base;
+        int suffix = 2;
+        while (!used.add(candidate)) candidate = base + suffix++;
+        return candidate;
+    }
+
+    public static void tick(MinecraftServer server, long tick) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
+        ServerLevel level = server.overworld();
+
+        if (tick % 20L == 0L) {
+            materializeNearby(level, data);
+        }
+
+        if (data.profiles.isEmpty() || tick % 5L != 0L) return;
+
+        List<NpcProfile> profiles = new ArrayList<>(data.profiles.values());
+        int count = Math.min(5, profiles.size());
+        for (int i = 0; i < count; i++) {
+            int index = Math.floorMod(data.offlineCursor++, profiles.size());
+            NpcProfile profile = profiles.get(index);
+            if (profile.alive) {
+                advance(level, data, profile);
+            }
+        }
+        data.changed();
+    }
+
+    private static void materializeNearby(ServerLevel level, SmartPlayersSavedData data) {
+        for (NpcProfile profile : data.profiles.values()) {
+            if (!profile.alive) continue;
+            BlockPos pos = new BlockPos(profile.x, profile.y, profile.z);
+            if (!level.hasChunkAt(pos)) continue;
+            if (level.getEntity(UUID.fromString(profile.uuid)) != null) continue;
+
+            boolean nearPlayer = level.players().stream().anyMatch(player ->
+                    player.blockPosition().distSqr(pos) <= 64.0D * 64.0D);
+            if (!nearPlayer) continue;
+
+            SmartPlayerEntity entity = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+            if (entity == null) continue;
+            entity.setUUID(UUID.fromString(profile.uuid));
+            entity.initializeProfile(profile.name, profile.groupId);
+            entity.moveTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
+            level.addFreshEntity(entity);
+        }
+    }
+
+    private static void advance(ServerLevel level, SmartPlayersSavedData data, NpcProfile profile) {
+        SmartPlayerEntity live = null;
+        try {
+            var found = level.getEntity(UUID.fromString(profile.uuid));
+            if (found instanceof SmartPlayerEntity smartPlayer) live = smartPlayer;
+        } catch (IllegalArgumentException ignored) {
+            profile.alive = false;
+            return;
+        }
+
+        if (live != null) {
+            profile.x = live.blockPosition().getX();
+            profile.y = live.blockPosition().getY();
+            profile.z = live.blockPosition().getZ();
+            profile.lastSimTick = level.getGameTime();
+            return;
+        }
+
+        RandomSource random = RandomSource.create(
+                level.getSeed() ^ profile.uuid.hashCode() ^ level.getGameTime()
+        );
+
+        if (!profile.homeBuilt && profile.totalLogs() >= 8 && buildSmallShelter(level, profile)) {
+            profile.lastAction = "built a shelter";
+        } else {
+            BlockPos log = findNearbyLog(level, profile, 7);
+            if (log != null) {
+                BlockState state = level.getBlockState(log);
+                String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
+                if (level.destroyBlock(log, false)) {
+                    profile.addItem(itemId, 1);
+                    profile.coins += 1L;
+                    profile.lastAction = "gathered " + itemId;
+                }
+            } else {
+                int nextX = clamp(profile.x + random.nextInt(7) - 3);
+                int nextZ = clamp(profile.z + random.nextInt(7) - 3);
+                profile.x = nextX;
+                profile.z = nextZ;
+                profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
+                profile.lastAction = "exploring";
+            }
+        }
+
+        profile.decisions++;
+        profile.lastSimTick = level.getGameTime();
+    }
+
+    private static BlockPos findNearbyLog(ServerLevel level, NpcProfile profile, int radius) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int x = profile.x + dx;
+                int z = profile.z + dz;
+                if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+                int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                for (int dy = 0; dy <= 7; dy++) {
+                    BlockPos candidate = new BlockPos(x, groundY + dy, z);
+                    if (!level.hasChunkAt(candidate)) continue;
+                    if (level.getBlockState(candidate).is(BlockTags.LOGS)) {
+                        double distance = candidate.distToCenterSqr(profile.x + 0.5D, profile.y, profile.z + 0.5D);
+                        if (distance < bestDistance) {
+                            best = candidate;
+                            bestDistance = distance;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean buildSmallShelter(ServerLevel level, NpcProfile profile) {
+        int baseY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.x, profile.z) - 1;
+        int x = profile.x;
+        int z = profile.z;
+
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    BlockPos check = new BlockPos(x + dx, baseY + dy, z + dz);
+                    if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) return false;
+                }
+            }
+        }
+
+        if (!takeAnyLogs(profile, 8)) return false;
+
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(new BlockPos(x + dx, baseY + 1, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x + dx, baseY + 4, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                for (int dy = 2; dy <= 3; dy++) {
+                    boolean perimeter = Math.abs(dx) == 1 || Math.abs(dz) == 1;
+                    boolean doorway = dz == 1 && dx == 0;
+                    if (perimeter && !(doorway && dy == 2)) {
+                        level.setBlock(new BlockPos(x + dx, baseY + dy, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                    }
+                }
+            }
+        }
+
+        profile.homeBuilt = true;
+        return true;
+    }
+
+    private static boolean takeAnyLogs(NpcProfile profile, int count) {
+        int remaining = count;
+        List<String> keys = new ArrayList<>(profile.inventory.keySet());
+        for (String key : keys) {
+            if (!(key.endsWith("_log") || key.endsWith("_stem"))) continue;
+            int take = Math.min(remaining, profile.countItem(key));
+            if (take > 0) profile.takeItem(key, take);
+            remaining -= take;
+            if (remaining <= 0) return true;
+        }
+        return false;
+    }
+
+    private static int clamp(int coord) {
+        return Math.max(-490, Math.min(490, coord));
+    }
+}
