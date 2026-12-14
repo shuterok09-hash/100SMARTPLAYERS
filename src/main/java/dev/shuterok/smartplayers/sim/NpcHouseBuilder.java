@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -38,7 +39,7 @@ public final class NpcHouseBuilder {
     }
 
     public static int nextAffordableTier(NpcProfile profile) {
-        if (profile == null || profile.virtualHomePending) return 0;
+        if (profile == null || profile.virtualHomePending || NpcConstructionManager.active(profile)) return 0;
         int tier = effectiveTier(profile);
         if (tier >= MAX_TIER) return 0;
         int next = tier + 1;
@@ -112,11 +113,36 @@ public final class NpcHouseBuilder {
      * Upgrades are built beside the previous home so the settlement grows naturally;
      * existing buildings are never cleared or overwritten.
      */
+    public static boolean isConstructing(NpcProfile profile) {
+        return NpcConstructionManager.isHouse(profile);
+    }
+
+    public static BlockPos workPosition(NpcProfile profile) {
+        return NpcConstructionManager.isHouse(profile)
+                ? NpcConstructionManager.workPosition(profile) : null;
+    }
+
+    /** Starts or advances one small, persisted slice of the real construction. */
     public static boolean buildNextLive(ServerLevel level, BlockPos current, NpcProfile profile) {
         if (level == null || current == null || profile == null || profile.virtualHomePending) return false;
         long now = level.getGameTime();
-        if (now < profile.nextHomeBuildAttempt) return false;
 
+        if (NpcConstructionManager.active(profile)) {
+            if (!NpcConstructionManager.isHouse(profile)) return false;
+            BlockPos site = NpcConstructionManager.site(profile);
+            int tier = profile.constructionTier;
+            String woodStyle = profile.constructionWoodStyle;
+            String stoneStyle = profile.constructionStoneStyle;
+            if (NpcConstructionManager.advance(level, profile)) {
+                saveBuiltHome(profile, site, tier, woodStyle, stoneStyle);
+                profile.nextHomeBuildAttempt = now + 1200L;
+                NpcConstructionManager.clear(profile);
+                SmartPlayersSavedData.get(level.getServer()).changed();
+            }
+            return true;
+        }
+
+        if (now < profile.nextHomeBuildAttempt) return false;
         int previousTier = effectiveTier(profile);
         int nextTier = previousTier + 1;
         if (nextTier > MAX_TIER || !hasMaterials(profile, nextTier)) return false;
@@ -129,6 +155,7 @@ public final class NpcHouseBuilder {
                 nextTier, minRadius, minRadius + MAX_SITE_RADIUS, profile.uuid);
         if (site == null) {
             profile.nextHomeBuildAttempt = now + 600L;
+            profile.lastAction = "could not find a safe house site; continuing to gather";
             return false;
         }
 
@@ -138,16 +165,18 @@ public final class NpcHouseBuilder {
                 : (profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
                     ? chooseStoneStyle(profile) : profile.homeStoneStyle);
         if (!consumeMaterials(profile, nextTier, stoneStyle)) return false;
-        placeHouse(level, site, nextTier, woodStyle, stoneStyle, profile);
-        saveBuiltHome(profile, site, nextTier, woodStyle, stoneStyle);
-        profile.lastAction = "built " + tierName(nextTier);
-        profile.nextHomeBuildAttempt = now + 1200L;
+        boolean useGlass = takeOptionalWindows(profile, nextTier);
+        NpcConstructionManager.begin(profile, NpcConstructionManager.HOUSE,
+                Integer.toString(nextTier), site, nextTier, woodStyle, stoneStyle, useGlass);
+        profile.lastAction = "marked a site for " + tierName(nextTier);
+        SmartPlayersSavedData.get(level.getServer()).changed();
         return true;
     }
 
-    /** Materializes a previously paid-for virtual plan without charging the NPC twice. */
+    /** Starts a previously paid virtual build when its target chunk is naturally loaded. */
     public static boolean materializeVirtualHome(ServerLevel level, NpcProfile profile) {
-        if (level == null || profile == null || !profile.virtualHomePending) return false;
+        if (level == null || profile == null || !profile.virtualHomePending
+                || NpcConstructionManager.active(profile)) return false;
         long now = level.getGameTime();
         if (now < profile.nextHomeBuildAttempt) return false;
         int tier = Math.max(1, Math.min(MAX_TIER, effectiveTier(profile)));
@@ -155,17 +184,19 @@ public final class NpcHouseBuilder {
                 tier, 0, 8, profile.uuid);
         if (site == null) {
             profile.nextHomeBuildAttempt = now + 600L;
+            profile.lastAction = "virtual house site is blocked; waiting for a clear area";
             return false;
         }
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? "oak" : profile.homeStyle;
         String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
                 ? "cobblestone" : profile.homeStoneStyle;
-        placeHouse(level, site, tier, woodStyle, stoneStyle, profile);
-        saveBuiltHome(profile, site, tier, woodStyle, stoneStyle);
+        boolean useGlass = takeOptionalWindows(profile, tier);
+        NpcConstructionManager.begin(profile, NpcConstructionManager.HOUSE,
+                Integer.toString(tier), site, tier, woodStyle, stoneStyle, useGlass);
         profile.virtualHomePending = false;
-        profile.nextHomeBuildAttempt = now + 1200L;
-        profile.lastAction = "completed a virtual plan: " + tierName(tier);
+        profile.lastAction = "arrived at a paid virtual house site and started clearing it";
+        SmartPlayersSavedData.get(level.getServer()).changed();
         return true;
     }
 
@@ -195,19 +226,18 @@ public final class NpcHouseBuilder {
     private static BlockPos findSite(ServerLevel level, int centerX, int referenceY, int centerZ,
                                      int tier, int minRadius, int maxRadius, String stableId) {
         int radius = footprintRadius(tier);
+        int extent = radius + (tier >= 2 ? 1 : 0);
         int rotation = Math.floorMod(stableId == null ? 0 : stableId.hashCode(), 4);
         List<int[]> offsets = new ArrayList<>();
         for (int ring = Math.max(0, minRadius); ring <= maxRadius; ring++) {
             for (int dx = -ring; dx <= ring; dx++) {
                 for (int dz = -ring; dz <= ring; dz++) {
-                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
-                    offsets.add(new int[]{dx, dz});
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) == ring) offsets.add(new int[]{dx, dz});
                 }
             }
         }
         offsets.sort(Comparator.comparingInt(offset -> {
-            int dx = offset[0];
-            int dz = offset[1];
+            int dx = offset[0], dz = offset[1];
             int preferred = switch (rotation) {
                 case 0 -> dz >= 0 ? 0 : 1;
                 case 1 -> dx >= 0 ? 0 : 1;
@@ -220,12 +250,9 @@ public final class NpcHouseBuilder {
         for (int[] offset : offsets) {
             int x = centerX + offset[0];
             int z = centerZ + offset[1];
-            int siteExtent = radius + (tier >= 2 ? 1 : 0); // Include the porch.
             var border = level.getWorldBorder();
-            if (!border.isWithinBounds(new BlockPos(x - siteExtent, referenceY, z - siteExtent))
-                    || !border.isWithinBounds(new BlockPos(x + siteExtent, referenceY, z + siteExtent))) {
-                continue;
-            }
+            if (!border.isWithinBounds(new BlockPos(x - extent, referenceY, z - extent))
+                    || !border.isWithinBounds(new BlockPos(x + extent, referenceY, z + extent))) continue;
             BlockPos site = flatClearSite(level, x, referenceY, z, radius, tier);
             if (site != null) return site;
         }
@@ -234,34 +261,55 @@ public final class NpcHouseBuilder {
 
     private static BlockPos flatClearSite(ServerLevel level, int centerX, int referenceY,
                                           int centerZ, int radius, int tier) {
+        int extent = radius + (tier >= 2 ? 1 : 0);
         int minY = Integer.MAX_VALUE;
         int maxY = Integer.MIN_VALUE;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
+        for (int dx = -extent; dx <= extent; dx++) {
+            for (int dz = -extent; dz <= extent; dz++) {
                 BlockPos probe = new BlockPos(centerX + dx, referenceY, centerZ + dz);
                 if (!level.hasChunkAt(probe)) return null;
-                int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                        centerX + dx, centerZ + dz) - 1;
+                int groundY = findNaturalGroundY(level, centerX + dx, referenceY, centerZ + dz);
+                if (groundY < level.getMinY()) return null;
                 BlockPos groundPos = new BlockPos(centerX + dx, groundY, centerZ + dz);
                 BlockState ground = level.getBlockState(groundPos);
-                if (ground.isAir() || ground.is(Blocks.BARRIER)
-                        || !ground.getFluidState().isEmpty()) return null;
+                if (ground.isAir() || ground.is(Blocks.BARRIER) || !ground.getFluidState().isEmpty()) return null;
                 minY = Math.min(minY, groundY);
                 maxY = Math.max(maxY, groundY);
             }
         }
         if (maxY - minY > 1) return null;
         int baseY = maxY;
-        int maxBuildHeight = wallHeight(tier) + roofHeight(tier);
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
+        int maxBuildHeight = wallHeight(tier) + roofHeight(tier) + 2;
+        for (int dx = -extent; dx <= extent; dx++) {
+            for (int dz = -extent; dz <= extent; dz++) {
                 for (int dy = 1; dy <= maxBuildHeight; dy++) {
                     BlockPos check = new BlockPos(centerX + dx, baseY + dy, centerZ + dz);
-                    if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) return null;
+                    if (!level.hasChunkAt(check)) return null;
+                    BlockState state = level.getBlockState(check);
+                    if (!state.isAir()
+                            && !NpcConstructionManager.canClearNaturalBlock(level, check, state)) return null;
                 }
             }
         }
         return new BlockPos(centerX, baseY, centerZ);
+    }
+
+    private static int findNaturalGroundY(ServerLevel level, int x, int referenceY, int z) {
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        int minimum = Math.max(level.getMinY(), referenceY - 16);
+        while (y > minimum) {
+            BlockPos pos = new BlockPos(x, y, z);
+            if (!level.hasChunkAt(pos)) return level.getMinY();
+            BlockState state = level.getBlockState(pos);
+            if (state.is(Blocks.BARRIER) || !state.getFluidState().isEmpty()) return level.getMinY();
+            if (NpcConstructionManager.canClearNaturalBlock(level, pos, state)) {
+                y--;
+                continue;
+            }
+            if (!state.isAir()) return y;
+            y--;
+        }
+        return level.getMinY();
     }
 
     private static void placeHouse(ServerLevel level, BlockPos base, int tier,
