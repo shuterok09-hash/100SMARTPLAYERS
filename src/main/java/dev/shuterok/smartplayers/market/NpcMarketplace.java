@@ -188,8 +188,8 @@ public final class NpcMarketplace {
      * underpriced diamond is not ignored merely because a stone recipe is next.
      */
     static void buyUnderpricedUsefulGoods(NpcProfile buyer, SmartPlayersSavedData data) {
-        if (buyer == null || !buyer.alive || buyer.coins <= 5L) return;
-        long spendable = Math.min(buyer.coins - 5L, Math.max(1L, buyer.coins / 3L));
+        if (buyer == null || !buyer.alive) return;
+        long spendable = NpcMarketDemand.spendableBudget(buyer.coins);
         if (spendable <= 0L) return;
 
         for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
