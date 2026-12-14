@@ -473,6 +473,23 @@ public final class NpcSimulation {
         boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
                 && simulateVirtualFoodWork(profile, random, now, data, true);
 
+        boolean constructionAction = false;
+        if ("construction".equals(selectedTask) && constructionInProgress && chunkLoaded) {
+            int previousProgress = NpcConstructionManager.progress(profile);
+            String previousPhase = NpcConstructionManager.phase(profile);
+            String previousAction = profile.lastAction;
+            if (NpcConstructionManager.isHouse(profile)) {
+                NpcHouseBuilder.buildNextLive(level, current, profile);
+            } else {
+                NpcSettlementBuilder.buildNextLive(level, current, profile);
+            }
+            constructionAction = previousProgress != NpcConstructionManager.progress(profile)
+                    || !previousPhase.equals(NpcConstructionManager.phase(profile))
+                    || !java.util.Objects.equals(previousAction, profile.lastAction)
+                    && (profile.lastAction.startsWith("clearing natural obstacles")
+                    || profile.lastAction.startsWith("started block-by-block"));
+        }
+
         if (chunkLoaded) {
             NpcFarming.plantNearby(level, current, profile);
             NpcFarming.createFarmPlot(level, profile);
@@ -507,6 +524,9 @@ public final class NpcSimulation {
         if (foodAction) {
             NpcTaskPlanner.complete(profile);
             data.changed();
+        } else if (constructionAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
         } else if (furnishingAction) {
             NpcTaskPlanner.renew(profile, now, 1_200L);
             data.changed();
@@ -539,15 +559,24 @@ public final class NpcSimulation {
                         profile.lastAction = ("miner".equals(profile.profession) ? "mined " : "gathered ") + blockId;
                     }
                 }
+                NpcTaskPlanner.complete(profile);
+                data.changed();
             } else {
                 // A loaded chunk is authoritative: if no real resource was found there,
                 // the NPC must not invent drops. Abstract work is only used while its chunk is unloaded.
+                int beforeItems = profile.totalItems();
+                long beforeCoins = profile.coins;
+                int beforeProgress = NpcConstructionManager.progress(profile);
+                String previousAction = profile.lastAction;
                 if (!chunkLoaded) {
                     simulateVirtualWork(profile, random, now, data);
-                    if (profile.lastAction != null && !profile.lastAction.isBlank()) {
-                        NpcTaskPlanner.renew(profile, now, 1_200L);
-                    }
                 }
+                boolean gathered = profile.totalItems() > beforeItems || profile.coins > beforeCoins
+                        || NpcConstructionManager.progress(profile) > beforeProgress
+                        || !java.util.Objects.equals(previousAction, profile.lastAction)
+                        && !profile.lastAction.startsWith("scouting")
+                        && !profile.lastAction.startsWith("regional resources depleted")
+                        && !profile.lastAction.startsWith("local hunting grounds are depleted");
                 int nextX = clamp(profile.x + random.nextInt(7) - 3);
                 int nextZ = clamp(profile.z + random.nextInt(7) - 3);
                 profile.x = nextX;
@@ -556,12 +585,23 @@ public final class NpcSimulation {
                 if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
                     profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
                 }
-                if (!"stay".equals(profile.commandMode)) profile.lastAction = "exploring";
+                if (gathered) NpcTaskPlanner.renew(profile, now, 1_200L);
+                else if (profile.lastAction == null || profile.lastAction.isBlank()) profile.lastAction = "exploring";
             }
+        } else if ("explore".equals(selectedTask)) {
+            int nextX = clamp(profile.x + random.nextInt(7) - 3);
+            int nextZ = clamp(profile.z + random.nextInt(7) - 3);
+            profile.x = nextX;
+            profile.z = nextZ;
+            if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
+                profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
+            }
+            profile.lastAction = "exploring";
+            NpcTaskPlanner.renew(profile, now, 1_200L);
         }
 
         if ("food".equals(selectedTask) && needsFood && !foodAction) {
-            NpcTaskPlanner.renew(profile, now, 200L);
+            NpcTaskPlanner.fail(profile, now);
         }
         profile.decisions++;
         profile.lastSimTick = now;
