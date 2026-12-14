@@ -1,7 +1,5 @@
 package dev.shuterok.smartplayers.event;
 
-import dev.shuterok.smartplayers.data.ClanTerritoryAccess;
-import dev.shuterok.smartplayers.data.NpcClan;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
@@ -26,14 +24,11 @@ import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 public final class CommonEvents {
-    private final java.util.Map<java.util.UUID, Long> lastTerritoryWarning = new java.util.HashMap<>();
-
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
         NpcSimulation.initializeWorld(event.getServer());
@@ -90,50 +85,6 @@ public final class CommonEvents {
             data.adjustRelationship(npc.getUUID().toString(), player.getUUID().toString(), -20);
             data.changed();
         }
-    }
-
-    @SubscribeEvent
-    public void onClanTerritoryBreak(PlayerInteractEvent.LeftClickBlock event) {
-        if (event.getLevel().isClientSide() || event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START) return;
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
-
-        if (!(player.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        java.util.List<NpcClan> territories = ClanTerritoryAccess.findClaims(data, level, event.getPos());
-        NpcClan denied = territories.stream()
-                .filter(clan -> !ClanTerritoryAccess.canModify(data, clan, player.getUUID()))
-                .findFirst().orElse(null);
-        if (denied == null) return;
-
-        event.setCanceled(true);
-        warnTerritoryDenied(player, denied, "break");
-    }
-
-    @SubscribeEvent
-    public void onClanTerritoryPlace(BlockEvent.EntityPlaceEvent event) {
-        if (event.getLevel().isClientSide()) return;
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
-
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        java.util.List<NpcClan> territories = ClanTerritoryAccess.findClaims(data, level, event.getPos());
-        NpcClan denied = territories.stream()
-                .filter(clan -> !ClanTerritoryAccess.canModify(data, clan, player.getUUID()))
-                .findFirst().orElse(null);
-        if (denied == null) return;
-
-        event.setCanceled(true);
-        warnTerritoryDenied(player, denied, "place");
-    }
-
-    private void warnTerritoryDenied(ServerPlayer player, NpcClan territory, String action) {
-        long now = player.level().getGameTime();
-        long last = lastTerritoryWarning.getOrDefault(player.getUUID(), Long.MIN_VALUE / 2L);
-        if (now - last < 40L) return;
-        lastTerritoryWarning.put(player.getUUID(), now);
-        String verb = "place".equals(action) ? "размещать блоки" : "ломать блоки";
-        player.sendSystemMessage(Component.literal("Территория клана " + territory.name
-                + " защищена: нельзя " + verb + ". Союзники могут строить, враги во время войны — совершать рейды."));
     }
 
     @SubscribeEvent

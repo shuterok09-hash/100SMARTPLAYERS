@@ -84,8 +84,6 @@ public final class NpcClanEngine {
         }
 
         if (tick % 24000L != 0L) return;
-        collectMemberTaxes(data);
-        distributeMemberStipends(data);
 
         long npcClanCount = data.clans.values().stream().filter(clan -> clan.npcFounded).count();
         if (npcClanCount >= 16) return;
@@ -115,41 +113,6 @@ public final class NpcClanEngine {
             data.setClanRelation(newClan.id, existing.id, random.nextInt(161) - 80);
         }
         data.changed();
-    }
-
-    private static void collectMemberTaxes(SmartPlayersSavedData data) {
-        boolean changed = false;
-        for (NpcClan clan : data.clans.values()) {
-            for (String npcUuid : clan.npcMembers) {
-                NpcProfile npc = data.profile(npcUuid);
-                if (npc == null || !npc.alive || npc.coins < 20L) continue;
-                long contribution = Math.max(1L, npc.coins / 20L);
-                npc.coins -= contribution;
-                clan.treasury = SmartPlayersSavedData.saturatingAdd(
-                        clan.treasury, contribution, Long.MAX_VALUE / 2L);
-                changed = true;
-            }
-        }
-        if (changed) data.changed();
-    }
-
-    private static void distributeMemberStipends(SmartPlayersSavedData data) {
-        boolean changed = false;
-        for (NpcClan clan : data.clans.values()) {
-            if (clan.treasury < 5L) continue;
-            for (String npcUuid : clan.npcMembers) {
-                NpcProfile npc = data.profile(npcUuid);
-                if (npc == null || !npc.alive || npc.coins >= 15L) continue;
-                long stipend = Math.min(5L, clan.treasury);
-                clan.treasury -= stipend;
-                npc.coins = SmartPlayersSavedData.saturatingAdd(
-                        npc.coins, stipend, Long.MAX_VALUE / 2L);
-                npc.lastAction = "received a clan treasury stipend";
-                changed = true;
-                if (clan.treasury < 5L) break;
-            }
-        }
-        if (changed) data.changed();
     }
 
     public static void buildRelationships(SmartPlayersSavedData data, long tick) {
