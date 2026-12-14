@@ -130,6 +130,8 @@ public final class NpcProfile {
     public boolean constructionUseGlass;
     public String constructionPhase = "";
     public int constructionProgress;
+    /** Natural blocks removed while clearing a construction site (separate from blueprint cursor). */
+    public int constructionClearingProgress;
     /** Legacy/simple stack counts retained for save compatibility and cheap resource accounting. */
     public Map<String, Integer> inventory = new HashMap<>();
     /** Full ItemStack payloads for damageable, named, enchanted or otherwise component-bearing items. */

@@ -476,6 +476,7 @@ public final class NpcSimulation {
         boolean constructionAction = false;
         if ("construction".equals(selectedTask) && constructionInProgress && chunkLoaded) {
             int previousProgress = NpcConstructionManager.progress(profile);
+            int previousClearingProgress = profile.constructionClearingProgress;
             String previousPhase = NpcConstructionManager.phase(profile);
             String previousAction = profile.lastAction;
             if (NpcConstructionManager.isHouse(profile)) {
@@ -484,6 +485,7 @@ public final class NpcSimulation {
                 NpcSettlementBuilder.buildNextLive(level, current, profile);
             }
             constructionAction = previousProgress != NpcConstructionManager.progress(profile)
+                    || previousClearingProgress != profile.constructionClearingProgress
                     || !previousPhase.equals(NpcConstructionManager.phase(profile))
                     || !java.util.Objects.equals(previousAction, profile.lastAction)
                     && (profile.lastAction.startsWith("clearing natural obstacles")
@@ -574,6 +576,7 @@ public final class NpcSimulation {
                 boolean gathered = profile.totalItems() > beforeItems || profile.coins > beforeCoins
                         || NpcConstructionManager.progress(profile) > beforeProgress
                         || !java.util.Objects.equals(previousAction, profile.lastAction)
+                        && profile.lastAction != null
                         && !profile.lastAction.startsWith("scouting")
                         && !profile.lastAction.startsWith("regional resources depleted")
                         && !profile.lastAction.startsWith("local hunting grounds are depleted");

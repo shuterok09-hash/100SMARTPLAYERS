@@ -51,6 +51,7 @@ public final class NpcConstructionManager {
         profile.constructionUseGlass = useGlass;
         profile.constructionPhase = "clearing";
         profile.constructionProgress = 0;
+        profile.constructionClearingProgress = 0;
     }
 
     public static BlockPos site(NpcProfile profile) {
@@ -117,12 +118,14 @@ public final class NpcConstructionManager {
                 }
             }
             if (removed > 0) {
+                profile.constructionClearingProgress += removed;
                 profile.lastAction = "clearing natural obstacles for " + constructionName(profile);
                 data.changed();
                 return false;
             }
             profile.constructionPhase = "building";
             profile.constructionProgress = 0;
+            profile.constructionClearingProgress = 0;
             profile.lastAction = "started block-by-block construction of " + constructionName(profile);
             data.changed();
             return false;
