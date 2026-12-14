@@ -63,11 +63,11 @@ public final class CommonEvents {
             this.chunkPos = chunkPos;
             this.westOrEast = westOrEast;
             this.northOrSouth = northOrSouth;
-            this.nextY = level.getMinBuildHeight();
+            this.nextY = level.getMinY();
         }
 
         private String key() {
-            return level.dimension().identifier() + "|" + chunkPos.x + "|" + chunkPos.z;
+            return level.dimension().identifier() + "|" + chunkPos.x() + "|" + chunkPos.z();
         }
     }
 
@@ -75,8 +75,8 @@ public final class CommonEvents {
     public void onBoundaryChunkLoad(ChunkEvent.Load event) {
         if (!(event.getChunk().getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
         ChunkPos pos = event.getChunk().getPos();
-        boolean xEdge = pos.x == MIN_BORDER_CHUNK || pos.x == MAX_BORDER_CHUNK;
-        boolean zEdge = pos.z == MIN_BORDER_CHUNK || pos.z == MAX_BORDER_CHUNK;
+        boolean xEdge = pos.x() == MIN_BORDER_CHUNK || pos.x() == MAX_BORDER_CHUNK;
+        boolean zEdge = pos.z() == MIN_BORDER_CHUNK || pos.z() == MAX_BORDER_CHUNK;
         if (!xEdge && !zEdge) return;
 
         BoundaryWallJob job = new BoundaryWallJob(level, pos, xEdge, zEdge);
@@ -90,8 +90,8 @@ public final class CommonEvents {
             if (job == null) break;
 
             net.minecraft.server.level.ServerLevel level = job.level;
-            int minY = level.getMinBuildHeight();
-            int maxY = level.getMaxBuildHeight();
+            int minY = level.getMinY();
+            int maxY = level.getMaxY();
             BlockPos loadedProbe = new BlockPos(job.chunkPos.getMinBlockX(), minY,
                     job.chunkPos.getMinBlockZ());
             if (!level.hasChunkAt(loadedProbe)) {
@@ -102,7 +102,7 @@ public final class CommonEvents {
             int endY = Math.min(maxY, job.nextY + WALL_HEIGHT_PER_TICK);
             for (int y = job.nextY; y < endY; y++) {
                 if (job.westOrEast) {
-                    int wallX = job.chunkPos.x == MIN_BORDER_CHUNK
+                    int wallX = job.chunkPos.x() == MIN_BORDER_CHUNK
                             ? MIN_BORDER_BLOCK : MAX_BORDER_BLOCK;
                     int minZ = Math.max(MIN_BORDER_BLOCK, job.chunkPos.getMinBlockZ());
                     int maxZ = Math.min(MAX_BORDER_BLOCK, job.chunkPos.getMinBlockZ() + 15);
@@ -114,7 +114,7 @@ public final class CommonEvents {
                     }
                 }
                 if (job.northOrSouth) {
-                    int wallZ = job.chunkPos.z == MIN_BORDER_CHUNK
+                    int wallZ = job.chunkPos.z() == MIN_BORDER_CHUNK
                             ? MIN_BORDER_BLOCK : MAX_BORDER_BLOCK;
                     int minX = Math.max(MIN_BORDER_BLOCK, job.chunkPos.getMinBlockX());
                     int maxX = Math.min(MAX_BORDER_BLOCK, job.chunkPos.getMinBlockX() + 15);
