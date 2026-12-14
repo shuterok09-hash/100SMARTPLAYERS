@@ -44,10 +44,10 @@ class PlacedBlockRewardTrackingTest {
 
     @Test
     void oldSaveWithoutPlacementMarkersLoadsWithAnEmptyMarkerSet() {
-        String legacySnapshot = "{\\"profiles\\":{},\\"wallets\\":{},\\"auction\\":{},"
-                + "\\"clans\\":{},\\"playerClans\\":{},\\"pendingPlayerInvites\\":{},"
-                + "\\"relationships\\":{},\\"clanRelations\\":{},"
-                + "\\"nextListingId\\":1,\\"populationCreated\\":false}";
+        String legacySnapshot = "{\"profiles\":{},\"wallets\":{},\"auction\":{},"
+                + "\"clans\":{},\"playerClans\":{},\"pendingPlayerInvites\":{},"
+                + "\"relationships\":{},\"clanRelations\":{},"
+                + "\"nextListingId\":1,\"populationCreated\":false}";
         SmartPlayersSavedData loaded = SmartPlayersSavedData.CODEC.parse(
                 com.mojang.serialization.JsonOps.INSTANCE,
                 new com.google.gson.JsonPrimitive(legacySnapshot)).getOrThrow();
