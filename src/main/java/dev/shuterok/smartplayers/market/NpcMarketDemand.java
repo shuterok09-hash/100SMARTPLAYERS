@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.market;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 
 /** Need-driven market demand shared by virtual survival buyers. */
@@ -54,6 +55,12 @@ public final class NpcMarketDemand {
                     ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
         }
         return 0;
+    }
+
+    /** Whether the profile inventory can accept the entire purchase atomically. */
+    public static boolean canStore(int currentItems, int quantity) {
+        return quantity > 0
+                && (long) Math.max(0, currentItems) + quantity <= NpcItemPickupPolicy.INVENTORY_CAPACITY;
     }
 
     /** Keep a fixed survival reserve and never spend more than one third of the wallet per cycle. */
