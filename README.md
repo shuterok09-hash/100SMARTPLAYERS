@@ -32,7 +32,7 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 
 ### Groups, relations and clans
 - NPC-to-NPC and NPC-to-player relationship scores.
-- Independent NPC-founded clans and player-founded clans, each with membership, leader, home, treasury and territory radius.
+- Independent NPC-founded clans and player-founded clans, each with membership, leader and a map home marker.
 - Clan diplomacy is intentionally simple: alliance, war and peace relations influence hostility.
 - Clans only group NPCs and players under one name; they do not claim or protect land and do not collect taxes.
 - Player clan commands support creation, invitations/acceptance, leadership transfer, member removal, NPC recruitment/removal, leaving, disbanding and setting a map home marker.
