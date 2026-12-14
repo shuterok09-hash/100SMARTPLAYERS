@@ -147,6 +147,22 @@ public final class NpcProfile {
 
     public static final int MAX_INVENTORY_ITEMS = 64 * 36;
 
+    /** All item identifiers in both the legacy count map and component-preserving stacks. */
+    public Set<String> itemIds() {
+        Set<String> result = new LinkedHashSet<>();
+        if (inventory != null) {
+            inventory.forEach((id, count) -> {
+                if (id != null && !id.isBlank() && count != null && count > 0) result.add(id);
+            });
+        }
+        if (richInventory != null) {
+            for (NpcStoredStack stack : richInventory) {
+                if (stack != null && stack.isValid()) result.add(stack.itemId);
+            }
+        }
+        return result;
+    }
+
     public int countItem(String id) {
         if (id == null) return 0;
         Integer simpleCount = inventory == null ? null : inventory.get(id);

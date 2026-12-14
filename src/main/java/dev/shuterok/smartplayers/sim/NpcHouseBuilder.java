@@ -504,7 +504,7 @@ public final class NpcHouseBuilder {
 
     private static boolean takeLogs(NpcProfile profile, int count) {
         int remaining = count;
-        for (String id : new ArrayList<>(profile.inventory.keySet())) {
+        for (String id : new ArrayList<>(profile.itemIds())) {
             if (!(id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_hyphae"))) continue;
             int take = Math.min(remaining, Math.max(0, profile.countItem(id)));
             if (take > 0) profile.takeItem(id, take);
@@ -540,13 +540,12 @@ public final class NpcHouseBuilder {
     }
 
     private static String chooseWoodStyle(NpcProfile profile) {
-        return profile.inventory.entrySet().stream()
-                .filter(entry -> entry.getValue() != null && entry.getValue() > 0)
-                .filter(entry -> entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem")
-                        || entry.getKey().endsWith("_hyphae"))
-                .max(Map.Entry.comparingByValue())
-                .map(entry -> {
-                    String path = entry.getKey().substring(entry.getKey().indexOf(':') + 1);
+        return profile.itemIds().stream()
+                .filter(id -> id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_hyphae"))
+                .filter(id -> profile.countItem(id) > 0)
+                .max((left, right) -> Integer.compare(profile.countItem(left), profile.countItem(right)))
+                .map(id -> {
+                    String path = id.substring(id.indexOf(':') + 1);
                     String suffix = path.endsWith("_log") ? "_log"
                             : path.endsWith("_stem") ? "_stem" : "_hyphae";
                     return path.substring(0, path.length() - suffix.length());

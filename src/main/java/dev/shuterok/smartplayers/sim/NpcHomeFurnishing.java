@@ -57,10 +57,8 @@ public final class NpcHomeFurnishing {
 
     public static int woolCount(NpcProfile profile) {
         if (profile == null) return 0;
-        return profile.inventory.entrySet().stream()
-                .filter(entry -> entry.getKey() != null && entry.getKey().endsWith("_wool"))
-                .mapToInt(entry -> entry.getValue() == null ? 0 : Math.max(0, entry.getValue()))
-                .sum();
+        return profile.itemIds().stream().filter(id -> id.endsWith("_wool"))
+                .mapToInt(profile::countItem).sum();
     }
 
     /** Crafts at most one furniture item per call, consuming only stored ingredients. */
@@ -255,7 +253,7 @@ public final class NpcHomeFurnishing {
 
     private static boolean takeAnyPlanks(NpcProfile profile, int amount) {
         int remaining = amount;
-        List<String> ids = new ArrayList<>(profile.inventory.keySet());
+        List<String> ids = new ArrayList<>(profile.itemIds());
         for (String id : ids) {
             if (id == null || !id.endsWith("_planks")) continue;
             int take = Math.min(remaining, profile.countItem(id));

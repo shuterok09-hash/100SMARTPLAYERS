@@ -395,7 +395,7 @@ public final class NpcSettlementBuilder {
 
     private static boolean takeLogs(NpcProfile profile, int count) {
         int remaining = count;
-        for (String id : new ArrayList<>(profile.inventory.keySet())) {
+        for (String id : new ArrayList<>(profile.itemIds())) {
             if (!(id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_hyphae"))) continue;
             int take = Math.min(remaining, Math.max(0, profile.countItem(id)));
             if (take > 0) profile.takeItem(id, take);

@@ -316,10 +316,8 @@ public final class NpcMarketplace {
     }
 
     private static int totalPlanks(NpcProfile profile) {
-        return profile.inventory.entrySet().stream()
-                .filter(entry -> entry.getKey() != null && entry.getKey().endsWith("_planks"))
-                .mapToInt(Map.Entry::getValue)
-                .sum();
+        return profile.itemIds().stream().filter(id -> id.endsWith("_planks"))
+                .mapToInt(profile::countItem).sum();
     }
 
     /**

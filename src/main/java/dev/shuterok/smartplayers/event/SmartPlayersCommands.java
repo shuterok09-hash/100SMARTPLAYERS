@@ -194,11 +194,20 @@ public final class SmartPlayersCommands {
 
         int deliveredStacks = 0;
         int deliveredItems = 0;
-        for (var entry : new ArrayList<>(npc.inventory.entrySet())) {
+        Map<String, Integer> corpseCounts = new java.util.LinkedHashMap<>();
+        Map<String, Integer> deathCounts = npc.pendingDeathInventory == null
+                ? Map.of() : npc.pendingDeathInventory;
+        if (!deathCounts.isEmpty()) {
+            corpseCounts.putAll(deathCounts);
+        } else if (npc.inventory != null) {
+            // Compatibility with old saves whose death queue had not yet been introduced.
+            corpseCounts.putAll(npc.inventory);
+        }
+
+        for (var entry : corpseCounts.entrySet()) {
             String itemId = entry.getKey();
             Integer amount = entry.getValue();
             if (itemId == null || amount == null || amount <= 0) continue;
-
             Item item;
             try {
                 item = BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId));
@@ -220,24 +229,68 @@ public final class SmartPlayersCommands {
                 deliveredItems += count;
                 remaining -= count;
             }
-            npc.inventory.remove(itemId);
+            if (npc.pendingDeathInventory != null) npc.pendingDeathInventory.remove(itemId);
+            if (npc.inventory != null) npc.inventory.remove(itemId);
         }
 
-        if (npc.equippedTool != null && !npc.equippedTool.isBlank()) {
-            try {
-                Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(npc.equippedTool));
-                if (item != net.minecraft.world.item.Items.AIR) {
-                    ItemStack stack = new ItemStack(item);
-                    if (!player.getInventory().add(stack)) {
-                        player.level().addFreshEntity(new ItemEntity(
-                                player.level(), player.getX(), player.getY(), player.getZ(), stack));
-                    }
-                    deliveredStacks++;
-                    deliveredItems++;
+        if (npc.pendingDeathInventoryStacks != null) {
+            var iterator = npc.pendingDeathInventoryStacks.iterator();
+            while (iterator.hasNext()) {
+                var stored = iterator.next();
+                if (stored == null) continue;
+                ItemStack stack = stored.toItemStack();
+                if (stack.isEmpty()) continue;
+                int count = stack.getCount();
+                ItemStack remainder = stack.copy();
+                if (!player.getInventory().add(remainder)) {
+                    player.level().addFreshEntity(new ItemEntity(
+                            player.level(), player.getX(), player.getY(), player.getZ(), remainder));
                 }
+                deliveredStacks++;
+                deliveredItems += count;
+                iterator.remove();
+            }
+        }
+
+        String deathTool = npc.pendingDeathTool != null && !npc.pendingDeathTool.isBlank()
+                ? npc.pendingDeathTool : npc.equippedTool;
+        String deathToolData = npc.pendingDeathToolData != null && !npc.pendingDeathToolData.isBlank()
+                ? npc.pendingDeathToolData : npc.equippedToolData;
+        int deathToolDamage = npc.pendingDeathTool != null && !npc.pendingDeathTool.isBlank()
+                ? npc.pendingDeathToolDamage : npc.equippedToolDamage;
+        if (deathTool != null && !deathTool.isBlank()) {
+            ItemStack stack = deathToolData != null && !deathToolData.isBlank()
+                    ? new dev.shuterok.smartplayers.data.NpcStoredStack(
+                            deathTool, 1, deathToolData, deathToolDamage).toItemStack()
+                    : ItemStack.EMPTY;
+            if (stack.isEmpty()) {
+                try {
+                    Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(deathTool));
+                    if (item != net.minecraft.world.item.Items.AIR) {
+                        stack = new ItemStack(item);
+                        if (stack.getMaxDamage() > 0) {
+                            stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, Math.max(0, deathToolDamage)));
+                        }
+                    }
+                } catch (RuntimeException ignored) {
+                    // Preserve unknown item IDs for recovery after registry changes.
+                }
+            }
+            if (!stack.isEmpty()) {
+                int count = stack.getCount();
+                ItemStack remainder = stack.copy();
+                if (!player.getInventory().add(remainder)) {
+                    player.level().addFreshEntity(new ItemEntity(
+                            player.level(), player.getX(), player.getY(), player.getZ(), remainder));
+                }
+                deliveredStacks++;
+                deliveredItems += count;
+                npc.pendingDeathTool = "";
+                npc.pendingDeathToolData = "";
+                npc.pendingDeathToolDamage = 0;
                 npc.equippedTool = "";
-            } catch (RuntimeException exception) {
-                // Keep an unrecognized equipment ID so it can be recovered after a mod/API update.
+                npc.equippedToolData = "";
+                npc.equippedToolDamage = 0;
             }
         }
 

@@ -7,6 +7,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NpcToolCraftingTest {
     @Test
+    void richInventoryResourcesAreVisibleToToolAndHomeCrafting() {
+        NpcProfile builder = new NpcProfile("rich-logs", "Builder", -1, 0, 64, 0);
+        builder.homeBuilt = true;
+        builder.homeTier = 1;
+        builder.richInventory.add(new dev.shuterok.smartplayers.data.NpcStoredStack(
+                "minecraft:oak_log", 2, "", 0));
+
+        assertEquals(2, builder.totalLogs());
+        assertTrue(builder.itemIds().contains("minecraft:oak_log"));
+        assertTrue(NpcToolCrafting.preparePlanksForHome(builder, 4));
+        assertEquals(0, builder.countItem("minecraft:oak_log"));
+        assertEquals(4, builder.countItem("minecraft:oak_planks"));
+        assertTrue(builder.richInventory.isEmpty());
+    }
+
+    @Test
     void minerCanReplaceAHighTierToolThatDoesNotMatchItsProfession() {
         NpcProfile miner = new NpcProfile("miner-role", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";

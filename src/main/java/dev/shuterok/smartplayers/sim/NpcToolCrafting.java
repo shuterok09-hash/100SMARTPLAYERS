@@ -175,7 +175,7 @@ public final class NpcToolCrafting {
         }
 
         while (totalPlanks(profile) < needed) {
-            String logId = profile.inventory.keySet().stream()
+            String logId = profile.itemIds().stream()
                     .filter(NpcToolCrafting::isLog)
                     .filter(id -> profile.countItem(id) > 0)
                     .findFirst().orElse(null);
@@ -197,16 +197,16 @@ public final class NpcToolCrafting {
     }
 
     private static int totalPlanks(NpcProfile profile) {
-        long count = profile.inventory.entrySet().stream()
-                .filter(entry -> entry.getKey() != null && entry.getKey().endsWith("_planks"))
-                .mapToLong(Map.Entry::getValue)
+        long count = profile.itemIds().stream()
+                .filter(id -> id.endsWith("_planks"))
+                .mapToLong(profile::countItem)
                 .sum();
         return (int) Math.min(Integer.MAX_VALUE, count);
     }
 
     private static boolean takeAnyPlanks(NpcProfile profile, int amount) {
         int remaining = amount;
-        List<String> planks = new ArrayList<>(profile.inventory.keySet());
+        List<String> planks = new ArrayList<>(profile.itemIds());
         for (String itemId : planks) {
             if (!itemId.endsWith("_planks")) continue;
             int take = Math.min(remaining, profile.countItem(itemId));
