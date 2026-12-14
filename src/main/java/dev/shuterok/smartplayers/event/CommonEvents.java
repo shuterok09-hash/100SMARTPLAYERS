@@ -331,11 +331,17 @@ public final class CommonEvents {
             try {
                 Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(profile.equippedTool));
                 if (item != Items.AIR) {
-                    level.addFreshEntity(new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), new ItemStack(item)));
+                    ItemStack toolStack = new ItemStack(item);
+                    if (toolStack.getMaxDamage() > 0) {
+                        toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
+                                Math.max(0, profile.equippedToolDamage)));
+                    }
+                    level.addFreshEntity(new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), toolStack));
                 }
             } catch (RuntimeException ignored) {
             }
             profile.equippedTool = "";
+            profile.equippedToolDamage = 0;
         }
         profile.pendingDeathDrops = false;
     }

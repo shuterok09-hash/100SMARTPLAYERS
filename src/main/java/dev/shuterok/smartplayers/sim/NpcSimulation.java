@@ -263,13 +263,19 @@ public final class NpcSimulation {
                 Item item = BuiltInRegistries.ITEM.getValue(
                         net.minecraft.resources.Identifier.parse(profile.equippedTool));
                 if (item != net.minecraft.world.item.Items.AIR) {
+                    net.minecraft.world.item.ItemStack toolStack = new net.minecraft.world.item.ItemStack(item);
+                    if (toolStack.getMaxDamage() > 0) {
+                        toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
+                                Math.max(0, profile.equippedToolDamage)));
+                    }
                     level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
-                            level, dropX, dropY + 0.25D, dropZ, new net.minecraft.world.item.ItemStack(item)));
+                            level, dropX, dropY + 0.25D, dropZ, toolStack));
                 }
             } catch (RuntimeException ignored) {
                 // Invalid legacy equipment is discarded rather than keeping the death queue stuck forever.
             }
             profile.equippedTool = "";
+            profile.equippedToolDamage = 0;
         }
 
         profile.pendingDeathDrops = false;
