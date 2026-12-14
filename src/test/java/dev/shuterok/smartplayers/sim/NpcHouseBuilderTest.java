@@ -9,7 +9,7 @@ class NpcHouseBuilderTest {
     @Test
     void progressionStartsWithAHutAndThenRequiresRealUpgradeMaterials() {
         NpcProfile profile = new NpcProfile("npc-house", "Builder", -1, 0, 64, 0);
-        profile.addItem("minecraft:oak_log", 12);
+        profile.addItem("minecraft:oak_log", 14);
 
         assertEquals(1, NpcHouseBuilder.nextAffordableTier(profile));
         assertTrue(NpcHouseBuilder.planNextVirtual(profile));
@@ -39,8 +39,8 @@ class NpcHouseBuilderTest {
         profile.homeTier = 2;
         profile.homeStyle = "spruce";
 
-        profile.addItem("minecraft:oak_log", 40);
-        profile.addItem("minecraft:stone", 63);
+        profile.addItem("minecraft:oak_log", 44);
+        profile.addItem("minecraft:stone", 71);
         assertEquals(0, NpcHouseBuilder.nextAffordableTier(profile));
         profile.addItem("minecraft:stone", 1);
         assertEquals(3, NpcHouseBuilder.nextAffordableTier(profile));
@@ -49,7 +49,7 @@ class NpcHouseBuilderTest {
         assertEquals("spruce", profile.homeStyle);
         profile.virtualHomePending = false;
 
-        profile.addItem("minecraft:oak_log", 56);
+        profile.addItem("minecraft:oak_log", 64);
         profile.addItem("minecraft:deepslate", 128);
         assertEquals(0, NpcHouseBuilder.nextAffordableTier(profile));
         profile.addItem("minecraft:iron_ingot", 8);
