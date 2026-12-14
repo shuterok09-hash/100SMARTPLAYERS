@@ -48,7 +48,13 @@ public final class NpcProfile {
     /** Off-screen death loot must be spawned only when its chunk is naturally loaded. */
     public boolean pendingDeathDrops;
     public boolean homeBuilt;
-    /** A shelter planned in the virtual simulation, awaiting safe placement in a loaded chunk. */
+    /** 0 = no house, 1 = starter hut, 2 = timber cabin, 3 = stone cottage, 4 = manor. */
+    public int homeTier;
+    /** Saved wood palette (oak, spruce, birch, etc.) so later upgrades match the first house. */
+    public String homeStyle = "";
+    /** Rate-limit failed live build-site searches. */
+    public long nextHomeBuildAttempt;
+    /** A paid-for virtual house plan awaiting safe placement in a naturally loaded chunk. */
     public boolean virtualHomePending;
     public int homeX;
     public int homeY;
