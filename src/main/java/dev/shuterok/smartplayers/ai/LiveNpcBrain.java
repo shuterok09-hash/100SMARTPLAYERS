@@ -121,8 +121,13 @@ public final class LiveNpcBrain {
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
             target = "miner".equals(profile.profession)
                     && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
-                    ? findNearestOre(level, npc, npc.blockPosition())
-                    : findNearestLog(level, npc, npc.blockPosition());
+                    ? findNearestOre(level, npc, npc.blockPosition()) : null;
+            if (target == null && profile.equippedTool != null
+                    && profile.equippedTool.endsWith("_pickaxe")
+                    && NpcSettlementBuilder.needsConstructionStone(profile)) {
+                target = findNearestStone(level, npc, npc.blockPosition());
+            }
+            if (target == null) target = findNearestLog(level, npc, npc.blockPosition());
             npc.setNextResourceSearch(level.getGameTime() + 100L);
             npc.setTargetLog(target);
         }
@@ -454,10 +459,10 @@ public final class LiveNpcBrain {
     }
 
     private static boolean isTargetResource(BlockState state, NpcProfile profile) {
-        if ("miner".equals(profile.profession) && profile.equippedTool != null
-                && profile.equippedTool.endsWith("_pickaxe")) {
+        if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-            return path.endsWith("_ore");
+            if ("miner".equals(profile.profession) && path.endsWith("_ore")) return true;
+            return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
         }
         return state.is(BlockTags.LOGS);
     }
@@ -474,6 +479,30 @@ public final class LiveNpcBrain {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
+                    double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
+                            origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static BlockPos findNearestStone(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int dy = -8; dy <= 0; dy++) {
+                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                    if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(Blocks.STONE)
+                            || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
