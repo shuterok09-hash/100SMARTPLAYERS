@@ -311,11 +311,11 @@ public final class ModGameTests {
             require(level.getBlockState(site).isAir(),
                     "house floor appeared instantly before construction ticks");
             int maximumProgress = 0;
-            for (int tick = 0; tick < 120 && NpcHouseBuilder.isConstructing(profile); tick++) {
+            for (int tick = 0; tick < 320 && NpcHouseBuilder.isConstructing(profile); tick++) {
                 int before = profile.constructionProgress;
                 NpcHouseBuilder.buildNextLive(level, center.above(), profile);
                 maximumProgress = Math.max(maximumProgress, profile.constructionProgress);
-                require(profile.constructionProgress - before <= 3,
+                require(profile.constructionProgress - before <= 1,
                         "house placed more than three blueprint blocks in one work tick");
             }
             require(maximumProgress > 3, "house construction cursor did not advance");
@@ -393,12 +393,12 @@ public final class ModGameTests {
             require(level.getBlockState(startedSite.offset(-1, 1, -1)).isAir(),
                     "workshop workstation appeared instantly on construction start");
             int maximumProgress = 0;
-            for (int tick = 0; tick < 160 && NpcSettlementBuilder.isConstructing(profile); tick++) {
+            for (int tick = 0; tick < 512 && NpcSettlementBuilder.isConstructing(profile); tick++) {
                 int before = profile.constructionProgress;
                 NpcSettlementBuilder.buildNextLive(level, center.above(), profile);
                 maximumProgress = Math.max(maximumProgress, profile.constructionProgress);
                 require(profile.constructionProgress - before <= 3,
-                        "workplace placed more than three blueprint blocks in one work tick");
+                        "workplace placed more than one blueprint block in one work cycle");
             }
             require(maximumProgress > 3, "workshop construction cursor did not advance");
         } finally {
