@@ -44,14 +44,13 @@ public final class NpcMarketplace {
                 .anyMatch(listing -> listing.sellerUuid.equals(profile.uuid));
         if (alreadyHasListing) return;
 
-        for (Map.Entry<String, Integer> entry : new ArrayList<>(profile.inventory.entrySet())) {
+        List<Map.Entry<String, Integer>> candidates = new ArrayList<>(profile.inventory.entrySet());
+        candidates.sort(Comparator.comparingInt(entry -> -listingPriority(entry.getKey())));
+        for (Map.Entry<String, Integer> entry : candidates) {
             String itemId = entry.getKey();
             int amount = entry.getValue();
-            if (amount < 8) continue;
-
-            int reserve = reserveFor(profile, itemId, amount);
-            int listingCount = Math.min(MAX_LISTING_COUNT, amount - reserve);
-            if (listingCount < 4) continue;
+            int listingCount = listingCountFor(profile, itemId, amount);
+            if (listingCount <= 0) continue;
 
             Item item = findItem(itemId);
             if (item == Items.AIR) continue;
@@ -285,6 +284,56 @@ public final class NpcMarketplace {
                 .filter(entry -> entry.getKey() != null && entry.getKey().endsWith("_planks"))
                 .mapToInt(Map.Entry::getValue)
                 .sum();
+    }
+
+    /**
+     * Returns zero for items that do not belong on the NPC market. Low-demand blocks
+     * need a full meaningful stack; useful supplies and rare materials have lower floors.
+     */
+    static int listingCountFor(NpcProfile profile, String itemId, int amount) {
+        if (amount <= 0) return 0;
+        int minimum = minimumLotSize(itemId);
+        if (minimum <= 0) return 0;
+        int surplus = amount - reserveFor(profile, itemId, amount);
+        if (surplus < minimum) return 0;
+        return Math.min(MAX_LISTING_COUNT, surplus);
+    }
+
+    static int minimumLotSize(String itemId) {
+        if (itemId == null || itemId.isBlank()) return 0;
+        if (itemId.contains("diamond") || itemId.contains("emerald")
+                || itemId.contains("netherite") || itemId.contains("ancient_debris")) return 1;
+        if (itemId.endsWith("_pickaxe") || itemId.endsWith("_axe") || itemId.endsWith("_sword")
+                || itemId.endsWith("_shovel") || itemId.endsWith("_hoe")
+                || itemId.endsWith("_helmet") || itemId.endsWith("_chestplate")
+                || itemId.endsWith("_leggings") || itemId.endsWith("_boots")) return 1;
+        if (itemId.endsWith("_log") || itemId.endsWith("_stem") || itemId.endsWith("_hyphae")
+                || itemId.endsWith("_planks")) return 16;
+        if (NpcProfile.isFood(itemId)) return 16;
+        if (itemId.endsWith(":iron_ingot") || itemId.endsWith(":gold_ingot")
+                || itemId.endsWith(":copper_ingot") || itemId.endsWith(":raw_iron")
+                || itemId.endsWith(":raw_gold") || itemId.endsWith(":raw_copper")) return 8;
+        if (itemId.endsWith(":coal") || itemId.endsWith(":charcoal")) return 16;
+        if (itemId.endsWith(":gravel") || itemId.endsWith(":kelp")
+                || itemId.endsWith(":sand") || itemId.endsWith(":clay_ball")) return 32;
+        if (itemId.endsWith(":stone") || itemId.endsWith(":cobblestone")
+                || itemId.endsWith(":deepslate")) return 32;
+        return 0;
+    }
+
+    private static int listingPriority(String itemId) {
+        int minimum = minimumLotSize(itemId);
+        if (minimum == 0) return 0;
+        if (itemId.contains("diamond") || itemId.contains("emerald")
+                || itemId.contains("netherite") || itemId.contains("ancient_debris")) return 100;
+        if (itemId.endsWith("_pickaxe") || itemId.endsWith("_axe") || itemId.endsWith("_sword")
+                || itemId.endsWith("_helmet") || itemId.endsWith("_chestplate")
+                || itemId.endsWith("_leggings") || itemId.endsWith("_boots")) return 90;
+        if (NpcProfile.isFood(itemId) || itemId.endsWith(":iron_ingot")
+                || itemId.endsWith(":coal")) return 80;
+        if (itemId.endsWith("_log") || itemId.endsWith("_planks")) return 75;
+        if (minimum >= 32) return 20;
+        return 55;
     }
 
     static int reserveFor(NpcProfile profile, String itemId, int amount) {
