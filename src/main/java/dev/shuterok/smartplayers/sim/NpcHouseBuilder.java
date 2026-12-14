@@ -69,7 +69,7 @@ public final class NpcHouseBuilder {
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? chooseWoodStyle(profile) : profile.homeStyle;
         String stoneStyle = chooseStoneStyle(profile);
-        if (!consumeMaterials(profile, nextTier)) return false;
+        if (!consumeMaterials(profile, nextTier, stoneStyle)) return false;
 
         BlockPos planned = virtualSite(profile, previousTier, nextTier);
         profile.homeTier = nextTier;
