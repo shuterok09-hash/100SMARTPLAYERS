@@ -170,7 +170,8 @@ class NpcMarketplacePolicyTest {
         assertEquals(12, reserveFor(farmer, "minecraft:oak_log", 32));
         assertEquals(16, reserveFor(farmer, "minecraft:cobblestone", 32));
         assertEquals(20, listingCountFor(farmer, "minecraft:oak_log", 32));
-        assertEquals(16, listingCountFor(farmer, "minecraft:cobblestone", 32));
+        assertEquals(0, listingCountFor(farmer, "minecraft:cobblestone", 32),
+                "stone only sells in bulk, so the reserved remainder is not a small lot");
     }
 
     @Test
