@@ -879,8 +879,27 @@ public final class ModGameTests {
         profile.homeZ = floor.getZ();
         profile.addItem("minecraft:iron_ingot", 2);
 
-        require(NpcShearingTask.tick(level, npc, profile),
-                "NPC did not start or complete its sheep-shearing task");
+        require(NpcHomeFurnishing.needsWool(profile),
+                "shearing precondition failed: NPC does not need wool; homeBuilt=" + profile.homeBuilt
+                        + ", homeFurnished=" + profile.homeFurnished
+                        + ", virtualHomePending=" + profile.virtualHomePending
+                        + ", homeStructures=" + profile.structureSites);
+        require(!NpcConstructionManager.active(profile),
+                "shearing precondition failed: unrelated construction job remained active");
+        require(sheep.readyForShearing(), "shearing precondition failed: sheep is not ready");
+        require(profile.countItem("minecraft:shears") > 0
+                        || profile.countItem("minecraft:iron_ingot") >= 2,
+                "shearing precondition failed: NPC cannot craft shears");
+        boolean startedShearing = NpcShearingTask.tick(level, npc, profile);
+        require(startedShearing,
+                "NPC did not start or complete its sheep-shearing task; needsWool="
+                        + NpcHomeFurnishing.needsWool(profile)
+                        + ", constructionActive=" + NpcConstructionManager.active(profile)
+                        + ", shears=" + profile.countItem("minecraft:shears")
+                        + ", iron=" + profile.countItem("minecraft:iron_ingot")
+                        + ", sheepReady=" + sheep.readyForShearing()
+                        + ", distance=" + npc.distanceToSqr(sheep)
+                        + ", action=" + profile.lastAction);
         require(!sheep.readyForShearing(), "sheep was not marked as sheared");
         require(profile.countItem("minecraft:shears") == 1,
                 "NPC did not craft and retain shears from two iron ingots");
