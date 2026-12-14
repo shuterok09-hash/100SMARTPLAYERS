@@ -416,7 +416,7 @@ public final class ModGameTests {
                 "workshop build state was not committed");
         require(profile.totalLogs() == 0 && NpcHouseBuilder.totalStone(profile) == 0,
                 "workshop did not consume its material budget");
-        String[] parts = profile.structureSites.get("workshop").split("\\\\|");
+        String[] parts = profile.structureSites.get("workshop").split("\\|");
         require(parts.length == 4, "workshop site coordinates were not persisted");
         BlockPos site = new BlockPos(Integer.parseInt(parts[1]),
                 Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
@@ -466,7 +466,7 @@ public final class ModGameTests {
             level.setBlock(leaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
             require(NpcSettlementBuilder.previewSite(
                             level, center.getX(), center.getY() + 1, center.getZ(),
-                            "workshop", 8, 24, "clearing-test").equals(site),
+                            "workshop", 8, 26, "00000000-0000-0000-0000-000000000779").equals(site),
                     "natural tree should be a clearable site obstruction");
 
             NpcProfile builder = new NpcProfile(
@@ -573,8 +573,16 @@ public final class ModGameTests {
         level.setBlock(newSoil, Blocks.DIRT.defaultBlockState(), 3);
         level.setBlock(water, Blocks.WATER.defaultBlockState(), 3);
         farmer.lastFarmTick = level.getGameTime() - 200L;
-        require(NpcFarming.createFarmPlot(level, farmer),
-                "farmer failed to prepare a new irrigated farm tile");
+        boolean createdPlot = NpcFarming.createFarmPlot(level, farmer);
+        require(createdPlot,
+                "farmer failed to prepare a new irrigated farm tile; tool=" + farmer.equippedTool
+                        + ", seeds=" + farmer.countItem("minecraft:wheat_seeds")
+                        + ", soil=" + level.getBlockState(newSoil)
+                        + ", crop=" + level.getBlockState(newSoil.above())
+                        + ", water=" + level.getBlockState(water)
+                        + ", center=" + NpcFarming.farmCenter(farmer)
+                        + ", lastFarmTick=" + farmer.lastFarmTick
+                        + ", now=" + level.getGameTime());
         require(level.getBlockState(newSoil).is(Blocks.FARMLAND)
                         && level.getBlockState(newSoil.above()).is(Blocks.WHEAT),
                 "new farm tile was not tilled and seeded from its inventory");
