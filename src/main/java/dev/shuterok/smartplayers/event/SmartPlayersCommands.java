@@ -653,8 +653,17 @@ public final class SmartPlayersCommands {
         if ("minecraft:overworld".equals(dimension)) {
             for (NpcProfile npc : data.profiles.values()) {
                 if (!npc.alive) continue;
+                net.minecraft.world.entity.Entity live;
+                try {
+                    live = player.level().getEntity(java.util.UUID.fromString(npc.uuid));
+                } catch (IllegalArgumentException exception) {
+                    continue;
+                }
+                // The map shows physical NPCs currently loaded in this dimension, not virtual profiles.
+                if (live == null) continue;
+                var position = live.blockPosition();
                 rows.add("N\t" + safe(npc.uuid) + "\t" + safe(npc.name) + "\t"
-                        + npc.x + "\t" + npc.y + "\t" + npc.z);
+                        + position.getX() + "\t" + position.getY() + "\t" + position.getZ());
             }
         }
         String payload = String.join("\n", rows);

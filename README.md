@@ -33,9 +33,9 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 ### Groups, relations and clans
 - NPC-to-NPC and NPC-to-player relationship scores.
 - Independent NPC-founded clans and player-founded clans, each with membership, leader, home, treasury and territory radius.
-- Clan diplomacy: alliance, war and peace relations influence hostility.
-- Player clan commands support creation, online player invitations/acceptance, leadership transfer, member removal, NPC recruitment/removal, leaving, disbanding, home relocation, treasury deposits/withdrawals and territory queries.
-- NPC clans collect a small daily contribution from wealthier members into their shared treasury and can fund low-balance members with stipends.
+- Clan diplomacy is intentionally simple: alliance, war and peace relations influence hostility.
+- Clans only group NPCs and players under one name; they do not claim or protect land and do not collect taxes.
+- Player clan commands support creation, invitations/acceptance, leadership transfer, member removal, NPC recruitment/removal, leaving, disbanding and setting a map home marker.
 - NPC death removes the NPC from its roster and elects a successor when the leader dies; offline starvation and faction combat use the same death lifecycle.
 - Random starter groups are not used as clan IDs or clan membership.
 
@@ -46,7 +46,7 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 - NPCs list surplus resources and can buy logs or food when required. Partial purchases preserve the remainder of an auction listing.
 
 ### Map integration
-- /sp map sync sends NPC and clan marker coordinates to the client.
+- /sp map sync sends clan home markers and currently loaded NPC positions to the client; unloaded NPCs are not shown as if physically present.
 - Xaero waypoint support is optional and isolated behind a client-side compatibility bridge. A compatible Xaero's Minimap installation is required; the server does not depend on Xaero.
 
 ## Useful commands
@@ -75,13 +75,8 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
   /sp clan ally "<clan>"
   /sp clan war "<clan>"
   /sp clan peace "<clan>"
-  /sp clan treasury
-  /sp clan treasury deposit <amount>
-  /sp clan treasury withdraw <amount>
-  /sp clan territory
   /sp clan leave
   /sp clan disband
-  /sp territory
   /sp relation <npc>
   /sp map sync
 
