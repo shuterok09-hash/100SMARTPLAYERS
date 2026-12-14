@@ -48,10 +48,10 @@ public final class NpcHouseBuilder {
     public static boolean hasMaterials(NpcProfile profile, int tier) {
         if (profile == null) return false;
         return switch (tier) {
-            case 1 -> profile.totalLogs() >= 12;
+            case 1 -> profile.totalLogs() >= 14;
             case 2 -> profile.totalLogs() >= 32 && totalStone(profile) >= 24;
-            case 3 -> profile.totalLogs() >= 40 && totalStone(profile) >= 64;
-            case 4 -> profile.totalLogs() >= 56 && totalStone(profile) >= 128
+            case 3 -> profile.totalLogs() >= 44 && totalStone(profile) >= 72;
+            case 4 -> profile.totalLogs() >= 64 && totalStone(profile) >= 128
                     && profile.countItem("minecraft:iron_ingot") >= 8;
             default -> false;
         };
@@ -245,6 +245,13 @@ public final class NpcHouseBuilder {
         BlockState foundation = foundationPalette(stoneStyle, tier);
         boolean useGlass = takeOptionalWindows(profile, tier);
 
+        // A proper floor makes each house feel finished rather than an empty shell.
+        for (int dx = -radius + 1; dx <= radius - 1; dx++) {
+            for (int dz = -radius + 1; dz <= radius - 1; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), wall, 3);
+            }
+        }
+
         // Raised foundation and visible exterior walls.
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
@@ -383,16 +390,16 @@ public final class NpcHouseBuilder {
     private static boolean consumeMaterials(NpcProfile profile, int tier) {
         if (!hasMaterials(profile, tier)) return false;
         int logs = switch (tier) {
-            case 1 -> 12;
+            case 1 -> 14;
             case 2 -> 32;
-            case 3 -> 40;
-            case 4 -> 56;
+            case 3 -> 44;
+            case 4 -> 64;
             default -> 0;
         };
         if (!takeLogs(profile, logs)) return false;
         int stone = switch (tier) {
             case 2 -> 24;
-            case 3 -> 64;
+            case 3 -> 72;
             case 4 -> 128;
             default -> 0;
         };
@@ -470,8 +477,8 @@ public final class NpcHouseBuilder {
 
     private static int wallHeight(int tier) {
         return switch (tier) {
-            case 1 -> 2;
-            case 2, 3 -> 3;
+            case 1, 2 -> 2;
+            case 3 -> 3;
             default -> 4;
         };
     }
