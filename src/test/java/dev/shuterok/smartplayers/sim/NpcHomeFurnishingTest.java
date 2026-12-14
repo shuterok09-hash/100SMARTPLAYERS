@@ -1,0 +1,87 @@
+package dev.shuterok.smartplayers.sim;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class NpcHomeFurnishingTest {
+    @Test
+    void bedConsumesThreeMatchingWoolAndRealWoodForThreePlanks() {
+        NpcProfile npc = builtHome();
+        npc.addItem("minecraft:white_wool", 3);
+        npc.addItem("minecraft:oak_log", 1);
+
+        assertTrue(NpcHomeFurnishing.needsWool(npc) == false);
+        assertTrue(NpcHomeFurnishing.prepareNextItem(npc));
+
+        assertEquals(1, npc.countItem("minecraft:white_bed"));
+        assertEquals(0, npc.countItem("minecraft:white_wool"));
+        assertEquals(0, npc.countItem("minecraft:oak_log"));
+        assertEquals(1, npc.countItem("minecraft:oak_planks"));
+        assertFalse(npc.homeFurnished, "crafting furniture is not the same as placing it in the world");
+    }
+
+    @Test
+    void woolOfDifferentColorsCannotBeCombinedIntoOneBed() {
+        NpcProfile npc = builtHome();
+        npc.addItem("minecraft:white_wool", 2);
+        npc.addItem("minecraft:black_wool", 2);
+
+        assertTrue(NpcHomeFurnishing.needsWool(npc));
+        assertFalse(NpcHomeFurnishing.prepareNextItem(npc));
+        assertEquals(2, npc.countItem("minecraft:white_wool"));
+        assertEquals(2, npc.countItem("minecraft:black_wool"));
+    }
+
+    @Test
+    void chestAndCraftingTableUsePlanksFromStoredLogs() {
+        NpcProfile npc = builtHome();
+        npc.addItem("minecraft:oak_log", 3);
+
+        assertTrue(NpcHomeFurnishing.prepareNextItem(npc));
+        assertEquals(1, npc.countItem("minecraft:chest"));
+        assertEquals(0, npc.countItem("minecraft:oak_log"));
+        assertEquals(4, npc.countItem("minecraft:oak_planks"));
+
+        assertTrue(NpcHomeFurnishing.prepareNextItem(npc));
+        assertEquals(1, npc.countItem("minecraft:crafting_table"));
+        assertEquals(0, npc.countItem("minecraft:oak_planks"));
+    }
+
+    @Test
+    void furnaceRequiresEightRealCobblestone() {
+        NpcProfile npc = builtHome();
+        npc.addItem("minecraft:cobblestone", 7);
+        assertFalse(NpcHomeFurnishing.prepareNextItem(npc));
+        assertEquals(7, npc.countItem("minecraft:cobblestone"));
+
+        npc.addItem("minecraft:cobblestone", 1);
+        assertTrue(NpcHomeFurnishing.prepareNextItem(npc));
+        assertEquals(1, npc.countItem("minecraft:furnace"));
+        assertEquals(0, npc.countItem("minecraft:cobblestone"));
+    }
+
+    @Test
+    void torchesRequireCoalAndSticksAndProduceFourLights() {
+        NpcProfile npc = builtHome();
+        npc.addItem("minecraft:coal", 1);
+        assertFalse(NpcHomeFurnishing.prepareNextItem(npc));
+        npc.addItem("minecraft:stick", 1);
+
+        assertTrue(NpcHomeFurnishing.prepareNextItem(npc));
+        assertEquals(4, npc.countItem("minecraft:torch"));
+        assertEquals(0, npc.countItem("minecraft:coal"));
+        assertEquals(0, npc.countItem("minecraft:stick"));
+    }
+
+    private static NpcProfile builtHome() {
+        NpcProfile npc = new NpcProfile("npc-home", "Home Builder", -1, 0, 64, 0);
+        npc.homeBuilt = true;
+        npc.homeTier = 1;
+        npc.homeX = 0;
+        npc.homeY = 64;
+        npc.homeZ = 0;
+        return npc;
+    }
+}
