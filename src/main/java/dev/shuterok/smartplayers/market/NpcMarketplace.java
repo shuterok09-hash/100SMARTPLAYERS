@@ -191,31 +191,8 @@ public final class NpcMarketplace {
     static String nextArmorIngredient(NpcProfile buyer) {
         if (buyer == null) return "";
         for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
-            String current = armorItem(buyer, slot);
-            int tier = armorTier(current);
-            int required = armorMaterialCount(slot, tier);
-            if (required <= 0) continue;
-
-            String[] candidates = switch (tier) {
-                case 0 -> new String[]{"minecraft:diamond", "minecraft:iron_ingot", "minecraft:leather"};
-                case 1 -> new String[]{"minecraft:diamond", "minecraft:iron_ingot"};
-                case 2 -> new String[]{"minecraft:diamond"};
-                case 3 -> new String[]{"minecraft:netherite_ingot"};
-                default -> new String[0];
-            };
-            String fallback = candidates.length == 0 ? "" : candidates[candidates.length - 1];
-            for (String candidate : candidates) {
-                int available = buyer.countItem(candidate);
-                if (available >= required) {
-                    fallback = "";
-                    break;
-                }
-                if (available > 0) {
-                    fallback = candidate;
-                    break;
-                }
-            }
-            if (!fallback.isBlank()) return fallback;
+            String ingredient = selectedArmorIngredient(buyer, slot);
+            if (!ingredient.isBlank()) return ingredient;
         }
         return "";
     }
@@ -223,26 +200,33 @@ public final class NpcMarketplace {
     static int nextArmorIngredientCount(NpcProfile buyer, String ingredient) {
         if (buyer == null || ingredient == null || ingredient.isBlank()) return 0;
         for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
-            String current = armorItem(buyer, slot);
-            int tier = armorTier(current);
-            int required = armorMaterialCount(slot, tier);
-            if (required <= 0) continue;
-            if (isCandidateForTier(ingredient, tier)) {
-                return Math.max(0, required - buyer.countItem(ingredient));
-            }
+            if (!ingredient.equals(selectedArmorIngredient(buyer, slot))) continue;
+            int tier = armorTier(armorItem(buyer, slot));
+            return Math.max(0, armorMaterialCount(slot, tier) - buyer.countItem(ingredient));
         }
         return 0;
     }
 
-    private static boolean isCandidateForTier(String ingredient, int tier) {
-        return switch (tier) {
-            case 0 -> ingredient.equals("minecraft:diamond") || ingredient.equals("minecraft:iron_ingot")
-                    || ingredient.equals("minecraft:leather");
-            case 1 -> ingredient.equals("minecraft:diamond") || ingredient.equals("minecraft:iron_ingot");
-            case 2 -> ingredient.equals("minecraft:diamond");
-            case 3 -> ingredient.equals("minecraft:netherite_ingot");
-            default -> false;
+    private static String selectedArmorIngredient(NpcProfile buyer, String slot) {
+        String current = armorItem(buyer, slot);
+        int tier = armorTier(current);
+        int required = armorMaterialCount(slot, tier);
+        if (required <= 0) return "";
+
+        String[] candidates = switch (tier) {
+            case 0 -> new String[]{"minecraft:diamond", "minecraft:iron_ingot", "minecraft:leather"};
+            case 1 -> new String[]{"minecraft:diamond", "minecraft:iron_ingot"};
+            case 2 -> new String[]{"minecraft:diamond"};
+            case 3 -> new String[]{"minecraft:netherite_ingot"};
+            default -> new String[0];
         };
+        String fallback = candidates.length == 0 ? "" : candidates[candidates.length - 1];
+        for (String candidate : candidates) {
+            int available = buyer.countItem(candidate);
+            if (available >= required) return "";
+            if (available > 0) return candidate;
+        }
+        return fallback;
     }
 
     private static int armorMaterialCount(String slot, int tier) {
