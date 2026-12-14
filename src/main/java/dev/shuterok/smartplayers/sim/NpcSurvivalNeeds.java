@@ -17,7 +17,8 @@ public final class NpcSurvivalNeeds {
     /** Advance hunger in game-time units, independent of how often the NPC is scheduled. */
     public static int advanceHunger(NpcProfile profile, long now) {
         if (profile == null) return 0;
-        if (profile.lastFoodTick <= 0L || now < profile.lastFoodTick) {
+        if (!profile.foodClockInitialized || now < profile.lastFoodTick) {
+            profile.foodClockInitialized = true;
             profile.lastFoodTick = now;
             return 0;
         }

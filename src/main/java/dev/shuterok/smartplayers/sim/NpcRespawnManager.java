@@ -56,6 +56,7 @@ public final class NpcRespawnManager {
         profile.health = 20;
         profile.hunger = 100;
         profile.lastFoodTick = now;
+        profile.foodClockInitialized = true;
         profile.lastSimTick = now;
         profile.lastStarvationTick = -1L;
         profile.respawnAtTick = 0L;

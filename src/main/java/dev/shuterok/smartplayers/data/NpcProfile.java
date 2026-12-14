@@ -53,6 +53,8 @@ public final class NpcProfile {
     public long experiencePoints;
     public long lastSimTick;
     public long lastFoodTick;
+    /** Distinguishes a valid world tick zero from an uninitialized legacy hunger clock. */
+    public boolean foodClockInitialized;
     public long lastPlantTick;
     public long lastFarmTick;
     public long lastFarmWorkTick;

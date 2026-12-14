@@ -14,6 +14,7 @@ class NpcSurvivalNeedsTest {
             profile.hunger = 3;
             profile.health = 12;
             profile.lastFoodTick = 1_000L;
+            profile.foodClockInitialized = true;
             profile.lastStarvationTick = -1L;
         }
 
@@ -29,6 +30,19 @@ class NpcSurvivalNeedsTest {
         assertEquals(live.health, offscreen.health);
         assertEquals(0, live.hunger);
         assertEquals(10, live.health);
+    }
+
+    @Test
+    void firstFoodIntervalStartsAtWorldTickZeroWithoutAnExtraDelay() {
+        NpcProfile profile = new NpcProfile("tick-zero", "Tick Zero", -1, 0, 64, 0);
+        profile.hunger = 100;
+
+        assertEquals(0, NpcSurvivalNeeds.advanceHunger(profile, 0L));
+        assertEquals(0L, profile.lastFoodTick);
+        assertTrue(profile.foodClockInitialized);
+        assertEquals(1, NpcSurvivalNeeds.advanceHunger(profile, 1_200L));
+        assertEquals(99, profile.hunger);
+        assertEquals(1_200L, profile.lastFoodTick);
     }
 
     @Test
