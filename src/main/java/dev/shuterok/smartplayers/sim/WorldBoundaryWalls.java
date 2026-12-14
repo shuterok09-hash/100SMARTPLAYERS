@@ -46,7 +46,7 @@ public final class WorldBoundaryWalls {
         }
 
         private String key() {
-            return level.dimension().identifier() + "|" + chunkPos.x + "|" + chunkPos.z;
+            return level.dimension().identifier() + "|" + chunkPos.x() + "|" + chunkPos.z();
         }
     }
 
