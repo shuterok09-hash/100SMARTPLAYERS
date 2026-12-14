@@ -78,7 +78,8 @@ public final class NpcSettlementBuilder {
 
     /** The next desired facility, even when the NPC is still collecting its materials. */
     public static String nextDesiredFacilityId(NpcProfile profile) {
-        if (profile == null || !profile.homeBuilt || profile.virtualHomePending) return "";
+        if (profile == null || !profile.homeBuilt || profile.virtualHomePending
+                || NpcConstructionManager.active(profile)) return "";
         Map<String, String> sites = sites(profile);
         for (String id : facilityOrder(profile)) {
             String state = sites.get(id);
@@ -141,34 +142,63 @@ public final class NpcSettlementBuilder {
         return true;
     }
 
-    /** Builds one real workplace on safe terrain in naturally loaded chunks. */
+    public static boolean isConstructing(NpcProfile profile) {
+        return NpcConstructionManager.isFacility(profile);
+    }
+
+    public static BlockPos workPosition(NpcProfile profile) {
+        return NpcConstructionManager.isFacility(profile)
+                ? NpcConstructionManager.workPosition(profile) : null;
+    }
+
+    /** Starts or advances one persisted block-by-block workplace build. */
     public static boolean buildNextLive(ServerLevel level, BlockPos current, NpcProfile profile) {
         if (level == null || current == null || profile == null) return false;
+        long now = level.getGameTime();
+
+        if (NpcConstructionManager.active(profile)) {
+            if (!NpcConstructionManager.isFacility(profile)) return false;
+            String id = profile.constructionId;
+            BlockPos site = NpcConstructionManager.site(profile);
+            if (NpcConstructionManager.advance(level, profile)) {
+                sites(profile).put(id, encode(BUILT, site));
+                sites(profile).put(RETRY_KEY, Long.toString(now + 1200L));
+                if ("farmstead".equals(id)) NpcFarming.createFarmPlot(level, profile);
+                profile.lastAction = "completed " + SPECS.get(id).title();
+                NpcConstructionManager.clear(profile);
+                dev.shuterok.smartplayers.data.SmartPlayersSavedData.get(level.getServer()).changed();
+            }
+            return true;
+        }
+
         String id = nextFacilityId(profile);
         if (id.isBlank()) return false;
-
-        long now = level.getGameTime();
-        long retryAt = retryAt(profile);
-        if (now < retryAt) return false;
+        if (now < retryAt(profile)) return false;
 
         BlockPos site = findSite(level, profile.homeX, current.getY(), profile.homeZ,
                 id, 8, 8 + SEARCH_RADIUS, profile.uuid);
         if (site == null) {
             sites(profile).put(RETRY_KEY, Long.toString(now + 600L));
+            profile.lastAction = "no safe plot for " + SPECS.get(id).title()
+                    + "; gathering continues while another site is sought";
             return false;
         }
         if (!consumeMaterials(profile, id)) return false;
 
-        placeFacility(level, site, id, profile);
-        sites(profile).put(id, encode(BUILT, site));
-        sites(profile).put(RETRY_KEY, Long.toString(now + 1200L));
-        profile.lastAction = "built " + SPECS.get(id).title();
+        NpcConstructionManager.begin(profile, NpcConstructionManager.FACILITY,
+                id, site, 0,
+                profile.homeStyle == null || profile.homeStyle.isBlank() ? "oak" : profile.homeStyle,
+                profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
+                        ? "cobblestone" : profile.homeStoneStyle,
+                false);
+        profile.lastAction = "marked a site for " + SPECS.get(id).title();
+        dev.shuterok.smartplayers.data.SmartPlayersSavedData.get(level.getServer()).changed();
         return true;
     }
 
-    /** Materializes a paid virtual facility only after its intended chunk is naturally loaded. */
+    /** Starts a paid virtual facility only after the planned chunk is naturally loaded. */
     public static boolean materializePending(ServerLevel level, NpcProfile profile) {
-        if (level == null || profile == null) return false;
+        if (level == null || profile == null || NpcConstructionManager.active(profile)) return false;
         for (Map.Entry<String, String> entry : new ArrayList<>(sites(profile).entrySet())) {
             String id = entry.getKey();
             if (!SPECS.containsKey(id) || entry.getValue() == null
@@ -183,12 +213,18 @@ public final class NpcSettlementBuilder {
                     id, 0, 6, profile.uuid);
             if (site == null) {
                 sites(profile).put(RETRY_KEY, Long.toString(now + 600L));
+                profile.lastAction = "paid " + SPECS.get(id).title()
+                        + " awaits a clear, naturally loaded site";
                 return false;
             }
-            placeFacility(level, site, id, profile);
-            sites(profile).put(id, encode(BUILT, site));
-            sites(profile).put(RETRY_KEY, Long.toString(now + 1200L));
-            profile.lastAction = "completed the planned " + SPECS.get(id).title();
+            NpcConstructionManager.begin(profile, NpcConstructionManager.FACILITY,
+                    id, site, 0,
+                    profile.homeStyle == null || profile.homeStyle.isBlank() ? "oak" : profile.homeStyle,
+                    profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
+                            ? "cobblestone" : profile.homeStoneStyle,
+                    false);
+            profile.lastAction = "arrived at a paid " + SPECS.get(id).title() + " site";
+            dev.shuterok.smartplayers.data.SmartPlayersSavedData.get(level.getServer()).changed();
             return true;
         }
         return false;
@@ -261,10 +297,26 @@ public final class NpcSettlementBuilder {
             var border = level.getWorldBorder();
             if (!border.isWithinBounds(new BlockPos(x - radius, referenceY, z - radius))
                     || !border.isWithinBounds(new BlockPos(x + radius, referenceY, z + radius))) continue;
+            if ("farmstead".equals(id) && !hasNearbySourceWater(level, x, referenceY, z, 10)) continue;
             BlockPos site = flatClearSite(level, x, referenceY, z, radius);
             if (site != null) return site;
         }
         return null;
+    }
+
+    private static boolean hasNearbySourceWater(ServerLevel level, int centerX, int referenceY,
+                                                int centerZ, int range) {
+        for (int dx = -range; dx <= range; dx++) {
+            for (int dz = -range; dz <= range; dz++) {
+                for (int dy = -3; dy <= 2; dy++) {
+                    BlockPos water = new BlockPos(centerX + dx, referenceY + dy, centerZ + dz);
+                    if (!level.hasChunkAt(water)) continue;
+                    BlockState state = level.getBlockState(water);
+                    if (state.is(Blocks.WATER) && state.getFluidState().isSource()) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static BlockPos flatClearSite(ServerLevel level, int centerX, int referenceY,
@@ -274,8 +326,8 @@ public final class NpcSettlementBuilder {
             for (int dz = -radius; dz <= radius; dz++) {
                 BlockPos probe = new BlockPos(centerX + dx, referenceY, centerZ + dz);
                 if (!level.hasChunkAt(probe)) return null;
-                int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                        centerX + dx, centerZ + dz) - 1;
+                int groundY = findNaturalGroundY(level, centerX + dx, referenceY, centerZ + dz);
+                if (groundY < level.getMinY()) return null;
                 BlockPos groundPos = new BlockPos(centerX + dx, groundY, centerZ + dz);
                 BlockState ground = level.getBlockState(groundPos);
                 if (ground.isAir() || ground.is(Blocks.BARRIER)
@@ -288,13 +340,34 @@ public final class NpcSettlementBuilder {
         int baseY = maxY;
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
-                for (int dy = 1; dy <= 8; dy++) {
+                for (int dy = 1; dy <= 9; dy++) {
                     BlockPos check = new BlockPos(centerX + dx, baseY + dy, centerZ + dz);
-                    if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) return null;
+                    if (!level.hasChunkAt(check)) return null;
+                    BlockState state = level.getBlockState(check);
+                    if (!state.isAir()
+                            && !NpcConstructionManager.canClearNaturalBlock(level, check, state)) return null;
                 }
             }
         }
         return new BlockPos(centerX, baseY, centerZ);
+    }
+
+    private static int findNaturalGroundY(ServerLevel level, int x, int referenceY, int z) {
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        int minimum = Math.max(level.getMinY(), referenceY - 16);
+        while (y > minimum) {
+            BlockPos pos = new BlockPos(x, y, z);
+            if (!level.hasChunkAt(pos)) return level.getMinY();
+            BlockState state = level.getBlockState(pos);
+            if (state.is(Blocks.BARRIER) || !state.getFluidState().isEmpty()) return level.getMinY();
+            if (NpcConstructionManager.canClearNaturalBlock(level, pos, state)) {
+                y--;
+                continue;
+            }
+            if (!state.isAir()) return y;
+            y--;
+        }
+        return level.getMinY();
     }
 
     private static boolean consumeMaterials(NpcProfile profile, String id) {
