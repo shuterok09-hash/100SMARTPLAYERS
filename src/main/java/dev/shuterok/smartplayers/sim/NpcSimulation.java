@@ -350,7 +350,10 @@ public final class NpcSimulation {
 
         craftBasicTools(profile);
         NpcArmorCrafting.craftBestArmor(profile);
-        if (chunkLoaded) NpcFarming.plantNearby(level, current, profile);
+        if (chunkLoaded) {
+            NpcFarming.plantNearby(level, current, profile);
+            NpcFarming.createFarmPlot(level, profile);
+        }
         boolean shelterAction = false;
         if (!profile.homeBuilt && profile.totalLogs() >= 9) {
             shelterAction = chunkLoaded

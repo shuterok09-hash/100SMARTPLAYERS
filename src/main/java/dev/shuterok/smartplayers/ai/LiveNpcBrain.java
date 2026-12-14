@@ -44,6 +44,7 @@ public final class LiveNpcBrain {
 
         craftFood(profile);
         NpcFarming.plantNearby(level, npc.blockPosition(), profile);
+        NpcFarming.createFarmPlot(level, profile);
         craftTools(profile);
         equipTool(npc, profile);
         NpcArmorCrafting.craftBestArmor(profile);
