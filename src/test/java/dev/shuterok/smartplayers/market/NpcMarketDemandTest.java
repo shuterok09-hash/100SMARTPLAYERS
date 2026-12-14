@@ -33,6 +33,15 @@ class NpcMarketDemandTest {
     }
 
     @Test
+    void purchaseRequiresEnoughRoomForTheWholeStack() {
+        assertTrue(NpcMarketDemand.canStore(2_303, 1));
+        assertEquals(2_304, dev.shuterok.smartplayers.sim.NpcItemPickupPolicy.INVENTORY_CAPACITY);
+        assertFalse(NpcMarketDemand.canStore(2_303, 2));
+        assertFalse(NpcMarketDemand.canStore(2_304, 1));
+        assertFalse(NpcMarketDemand.canStore(0, 0));
+    }
+
+    @Test
     void onlyProfilesWithARealNeedRequestProfessionSpecificGoods() {
         NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
