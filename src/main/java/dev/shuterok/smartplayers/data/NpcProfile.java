@@ -8,6 +8,7 @@ public final class NpcProfile {
     public String name;
     public int groupId = -1;
     public String clanId = "";
+    /** Preferred activity style; never prevents the NPC from doing other survival tasks. */
     public String profession = "wanderer";
     public String equippedTool = "";
     public String commandMode = "autonomous";

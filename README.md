@@ -21,11 +21,11 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 ### NPC population and identity
 - Creates 100 persistent NPC profiles with independently randomized X/Z coordinates in a 1000×1000 world area.
 - Forms small random starter groups, including solo NPCs. Starter groups are deliberately separate from clans.
-- Assigns professions: lumberjack, miner, farmer, hunter, builder and trader.
+- Assigns preferred play styles (lumberjack, miner, farmer, hunter, builder and trader); these influence priorities but do not lock NPCs out of other survival activities.
 - Persists NPC identity, health, hunger, inventory, profession, home, wallet, social state and commands.
 
 ### Survival and AI
-- Live NPCs navigate, gather logs, forage sweet berries, hunt animals, fight hostiles and build basic wooden shelters.
+- Live NPCs navigate, gather logs, forage crops and berries, hunt animals when food is low, fight hostiles and build basic wooden shelters. All play styles can keep gathering and surviving instead of being locked to one job.
 - Professions influence resource selection and basic wooden tool crafting.
 - Off-screen profiles continue a bounded simulation for needs, movement, clan combat and economy without force-generating unloaded chunks.
 - NPCs can be ordered to follow, guard a position, stay or return to autonomous behavior.

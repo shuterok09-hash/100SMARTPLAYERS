@@ -377,7 +377,7 @@ public final class NpcSimulation {
             case "miner" -> "minecraft:wooden_pickaxe";
             case "farmer" -> "minecraft:wooden_hoe";
             case "hunter" -> "minecraft:wooden_sword";
-            case "lumberjack", "builder" -> "minecraft:wooden_axe";
+            case "lumberjack", "builder", "trader" -> "minecraft:wooden_axe";
             default -> "";
         };
         if (toolId.isBlank()) return;
@@ -403,13 +403,16 @@ public final class NpcSimulation {
     }
 
     private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {
-        if ("miner".equals(profile.profession)) {
-            return profile.equippedTool == null || profile.equippedTool.isBlank()
-                    ? findNearbyLog(level, profile, 7)
-                    : findNearbyOre(level, profile);
+        if ("miner".equals(profile.profession) && profile.equippedTool != null
+                && profile.equippedTool.endsWith("_pickaxe")) {
+            BlockPos ore = findNearbyOre(level, profile);
+            if (ore != null) return ore;
         }
-        if ("farmer".equals(profile.profession)) return findNearbyBerry(level, profile);
-        if ("trader".equals(profile.profession) || "hunter".equals(profile.profession)) return null;
+        if ("farmer".equals(profile.profession) && profile.hunger <= 70) {
+            BlockPos food = findNearbyBerry(level, profile);
+            if (food != null) return food;
+        }
+        // Every play style can gather wood for tools, food and shelter when no preferred resource is nearby.
         return findNearbyLog(level, profile, 7);
     }
 

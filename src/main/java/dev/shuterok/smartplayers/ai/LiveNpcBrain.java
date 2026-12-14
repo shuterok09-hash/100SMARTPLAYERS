@@ -73,9 +73,7 @@ public final class LiveNpcBrain {
             }
         }
 
-        if ("trader".equals(profile.profession) || "farmer".equals(profile.profession)
-                || "hunter".equals(profile.profession)) return;
-
+        // Professions are preferences, not job locks: every NPC keeps gathering and surviving.
         BlockPos target = npc.getTargetLog();
         if (target != null && (!level.hasChunkAt(target)
                 || !isTargetResource(level.getBlockState(target), profile))) {
@@ -85,7 +83,7 @@ public final class LiveNpcBrain {
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
             target = "miner".equals(profile.profession)
-                    && profile.equippedTool != null && !profile.equippedTool.isBlank()
+                    && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
                     ? findNearestOre(level, npc.blockPosition())
                     : findNearestLog(level, npc.blockPosition());
             npc.setNextResourceSearch(level.getGameTime() + 100L);
@@ -250,7 +248,7 @@ public final class LiveNpcBrain {
             case "miner" -> "minecraft:wooden_pickaxe";
             case "farmer" -> "minecraft:wooden_hoe";
             case "hunter" -> "minecraft:wooden_sword";
-            case "lumberjack", "builder" -> "minecraft:wooden_axe";
+            case "lumberjack", "builder", "trader" -> "minecraft:wooden_axe";
             default -> "";
         };
         if (toolId.isBlank()) return;
@@ -290,7 +288,7 @@ public final class LiveNpcBrain {
 
     private static boolean isTargetResource(BlockState state, NpcProfile profile) {
         if ("miner".equals(profile.profession) && profile.equippedTool != null
-                && !profile.equippedTool.isBlank()) {
+                && profile.equippedTool.endsWith("_pickaxe")) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
             return path.endsWith("_ore");
         }
