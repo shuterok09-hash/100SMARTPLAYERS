@@ -92,8 +92,9 @@ public final class CommonEvents {
         if (event.getLevel().isClientSide() || event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START) return;
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
 
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
-        NpcClan territory = ClanTerritoryAccess.findClaim(data, player.serverLevel(), event.getPos());
+        if (!(player.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcClan territory = ClanTerritoryAccess.findClaim(data, level, event.getPos());
         if (territory == null || ClanTerritoryAccess.canModify(data, territory, player.getUUID())) return;
 
         event.setCanceled(true);
