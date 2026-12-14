@@ -5,6 +5,9 @@ import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
+import dev.shuterok.smartplayers.sim.NpcShearingTask;
+import dev.shuterok.smartplayers.market.NpcMarketplace;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcConstructionManager;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
@@ -86,6 +89,12 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOME_FURNISHING =
             TEST_FUNCTIONS.register("npc_home_furnishing", () -> ModGameTests::verifyHomeFurnishing);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_SHEARING =
+            TEST_FUNCTIONS.register("npc_shearing_for_bedding", () -> ModGameTests::verifyNpcShearing);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_BARGAIN =
+            TEST_FUNCTIONS.register("npc_bargain_auction_purchase", () -> ModGameTests::verifyNpcBargainPurchase);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SETTLEMENT_BUILDER =
             TEST_FUNCTIONS.register("npc_settlement_builder", () -> ModGameTests::verifySettlementBuilder);
 
@@ -130,6 +139,8 @@ public final class ModGameTests {
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
+        registerTest(event, "npc_shearing_for_bedding", NPC_SHEARING, data);
+        registerTest(event, "npc_bargain_auction_purchase", NPC_BARGAIN, data);
         registerTest(event, "npc_settlement_builder", SETTLEMENT_BUILDER, data);
         registerTest(event, "npc_site_clearing_protection", SITE_CLEARING, data);
         registerTest(event, "npc_farmstead_cycle", FARM_CYCLE, data);
@@ -531,6 +542,85 @@ public final class ModGameTests {
         require(profile.homeFurnished,
                 "homeFurnished was not committed after every furnishing block was placed");
         require(profile.inventory.isEmpty(), "prepared furniture was not consumed from the NPC inventory");
+        helper.succeed();
+    }
+
+    private static void verifyNpcShearing(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create NPC for sheep shearing test");
+        npc.initializeProfile("Shearing NPC", -1);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D,
+                floor.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        require(level.addFreshEntity(npc), "server rejected sheep-shearing NPC");
+
+        Sheep sheep = net.minecraft.world.entity.EntityType.SHEEP.create(level, EntitySpawnReason.EVENT);
+        require(sheep != null, "could not create a real sheep for shearing test");
+        sheep.snapTo(floor.getX() + 1.5D, floor.getY() + 1.0D,
+                floor.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(sheep), "server rejected sheep for shearing test");
+
+        NpcProfile profile = new NpcProfile(
+                "00000000-0000-0000-0000-000000000783", "Shearing NPC", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.homeBuilt = true;
+        profile.homeTier = 1;
+        profile.homeX = floor.getX();
+        profile.homeY = floor.getY();
+        profile.homeZ = floor.getZ();
+        profile.addItem("minecraft:iron_ingot", 2);
+
+        require(NpcShearingTask.tick(level, npc, profile),
+                "NPC did not start or complete its sheep-shearing task");
+        require(!sheep.readyForShearing(), "sheep was not marked as sheared");
+        require(profile.countItem("minecraft:shears") == 1,
+                "NPC did not craft and retain shears from two iron ingots");
+        require(profile.shearsDamage == 1, "shears durability was not recorded");
+        require(profile.lastAction.contains("sheared a sheep"),
+                "NPC did not record the shearing action: " + profile.lastAction);
+        List<ItemEntity> woolDrops = level.getEntitiesOfClass(ItemEntity.class,
+                npc.getBoundingBox().inflate(4.0D),
+                item -> item.isAlive() && item.getItem().is(Items.WHITE_WOOL));
+        require(!woolDrops.isEmpty(), "real sheep shearing did not produce a wool ItemEntity");
+
+        npc.discard();
+        sheep.discard();
+        woolDrops.forEach(Entity::discard);
+        helper.succeed();
+    }
+
+    private static void verifyNpcBargainPurchase(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile buyer = new NpcProfile(
+                "00000000-0000-0000-0000-000000000784", "Bargain Miner", -1, 0, 64, 0);
+        buyer.profession = "miner";
+        buyer.equippedTool = "minecraft:wooden_pickaxe";
+        buyer.coins = 30L;
+        data.profiles.put(buyer.uuid, buyer);
+
+        UUID sellerId = UUID.fromString("00000000-0000-0000-0000-000000000785");
+        String encodedDiamond = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE,
+                new ItemStack(Items.DIAMOND)).getOrThrow().toString();
+        data.createListing(sellerId.toString(), "Player Seller", encodedDiamond, 1L);
+
+        require("minecraft:cobblestone".equals(NpcMarketplace.nextToolIngredient(buyer)),
+                "test buyer should still need cobblestone for its immediate next tool tier");
+        NpcMarketplace.buyUnderpricedUsefulGoods(buyer, data);
+
+        require(buyer.countItem("minecraft:diamond") == 1,
+                "NPC ignored an underpriced diamond listing");
+        require(buyer.coins == 29L, "NPC wallet was not debited by the exact bargain price");
+        require(data.getBalance(sellerId) == 1L, "NPC purchase did not credit the seller");
+        require(data.auction.isEmpty(), "purchased auction listing was not removed");
+        require(buyer.lastAction.contains("discounted"),
+                "NPC did not record a bargain purchase: " + buyer.lastAction);
+        data.profiles.remove(buyer.uuid);
+        data.changed();
         helper.succeed();
     }
 
