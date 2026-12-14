@@ -437,12 +437,19 @@ public final class ModGameTests {
                         && profile.equippedToolDamage == 137 && !profile.equippedToolData.isBlank(),
                 "equipped tool lost its collected durability or component data");
 
+        ItemStack bow = new ItemStack(Items.BOW);
+        bow.setDamageValue(51);
+        require(profile.addStack(bow) == 1, "rich inventory rejected the second test stack");
+        require(!profile.richInventory.isEmpty(), "unequipped rich item did not remain in inventory");
+
         data.profiles.put(profile.uuid, profile);
         data.markNpcDead(profile.uuid, "combat");
         require(profile.richInventory.isEmpty(), "death did not detach the old-life rich inventory");
         require(profile.pendingDeathInventoryStacks.size() == 1,
-                "death did not queue the old-life ItemStack");
-        require(profile.pendingDeathToolData.isBlank() == false
+                "death did not queue the remaining old-life ItemStack");
+        require(profile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 51,
+                "death queue lost the remaining ItemStack durability");
+        require(!profile.pendingDeathToolData.isBlank()
                         && new dev.shuterok.smartplayers.data.NpcStoredStack(profile.pendingDeathTool, 1,
                                 profile.pendingDeathToolData).toItemStack().getDamageValue() == 137,
                 "death queue lost the equipped tool durability or components");
@@ -454,7 +461,7 @@ public final class ModGameTests {
         NpcProfile restoredProfile = restored.profile(profile.uuid);
         require(restoredProfile != null && restoredProfile.pendingDeathInventoryStacks.size() == 1,
                 "rich death queue was not persisted");
-        require(restoredProfile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 137,
+        require(restoredProfile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 51,
                 "save/load round trip lost the damageable ItemStack data");
         require(new dev.shuterok.smartplayers.data.NpcStoredStack(restoredProfile.pendingDeathTool, 1,
                 restoredProfile.pendingDeathToolData).toItemStack().getDamageValue() == 137,

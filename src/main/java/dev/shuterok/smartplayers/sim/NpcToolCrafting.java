@@ -91,23 +91,14 @@ public final class NpcToolCrafting {
 
     private static void returnEquippedTool(NpcProfile profile) {
         if (profile.equippedTool == null || profile.equippedTool.isBlank()) return;
-        ItemStack previous = ItemStack.EMPTY;
-        if (profile.equippedToolData != null && !profile.equippedToolData.isBlank()) {
-            previous = new NpcStoredStack(profile.equippedTool, 1, profile.equippedToolData).toItemStack();
+        if (profile.equippedToolData == null || profile.equippedToolData.isBlank()) {
+            // Legacy and recipe-crafted tools have only an ID plus numeric durability.
+            // Keep the legacy ID representation unless component data actually exists.
+            profile.addItem(profile.equippedTool, 1);
+            return;
         }
-        if (previous.isEmpty()) {
-            try {
-                var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(profile.equippedTool));
-                if (item != net.minecraft.world.item.Items.AIR) {
-                    previous = new ItemStack(item);
-                    if (previous.getMaxDamage() > 0) {
-                        previous.setDamageValue(Math.min(previous.getMaxDamage() - 1,
-                                Math.max(0, profile.equippedToolDamage)));
-                    }
-                }
-            } catch (RuntimeException ignored) {
-            }
-        }
+        ItemStack previous = new NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData).toItemStack();
         if (!previous.isEmpty()) profile.addStack(previous);
     }
 
