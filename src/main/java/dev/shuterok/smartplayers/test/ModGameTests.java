@@ -88,6 +88,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FARM_CYCLE =
             TEST_FUNCTIONS.register("npc_farmstead_cycle", () -> ModGameTests::verifyFarmsteadCycle);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SLOPE_EXCAVATION =
+            TEST_FUNCTIONS.register("npc_slope_excavation", () -> ModGameTests::verifySlopeExcavation);
+
     private ModGameTests() {
     }
 
@@ -119,6 +122,7 @@ public final class ModGameTests {
         registerTest(event, "npc_settlement_builder", SETTLEMENT_BUILDER, data);
         registerTest(event, "npc_site_clearing_protection", SITE_CLEARING, data);
         registerTest(event, "npc_farmstead_cycle", FARM_CYCLE, data);
+        registerTest(event, "npc_slope_excavation", SLOPE_EXCAVATION, data);
     }
 
     private static void registerTest(
@@ -574,6 +578,80 @@ public final class ModGameTests {
         require(level.getBlockState(newSoil).is(Blocks.FARMLAND)
                         && level.getBlockState(newSoil.above()).is(Blocks.WHEAT),
                 "new farm tile was not tilled and seeded from its inventory");
+        helper.succeed();
+    }
+
+    private static void verifySlopeExcavation(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -32; dx <= 32; dx++) {
+            for (int dz = -32; dz <= 32; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -32; dx <= 32; dx++) {
+            for (int dz = -32; dz <= 32; dz++) {
+                level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        NpcProfile builder = new NpcProfile(
+                "00000000-0000-0000-0000-000000000781", "Slope Builder", -1,
+                center.getX(), center.getY() + 1, center.getZ());
+        builder.profession = "builder";
+        builder.homeBuilt = true;
+        builder.homeTier = NpcHouseBuilder.MAX_TIER;
+        builder.homeX = center.getX();
+        builder.homeY = center.getY();
+        builder.homeZ = center.getZ();
+        builder.homeStyle = "oak";
+        builder.homeStoneStyle = "cobblestone";
+        builder.addItem("minecraft:oak_log", 20);
+        builder.addItem("minecraft:cobblestone", 32);
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(256.0D);
+            BlockPos flatCandidate = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 26, builder.uuid);
+            require(flatCandidate != null, "could not find the initial flat construction plot");
+
+            // Two natural terrain layers create a two-block rise inside the intended footprint.
+            level.setBlock(flatCandidate.offset(0, 1, 0), Blocks.DIRT.defaultBlockState(), 3);
+            level.setBlock(flatCandidate.offset(0, 2, 0), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+            BlockPos selected = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 26, builder.uuid);
+            require(flatCandidate.equals(selected),
+                    "the builder rejected a two-block natural slope instead of planning excavation");
+
+            require(NpcSettlementBuilder.buildNextLive(level, center.above(), builder),
+                    "builder did not start a slope excavation job");
+            require("clearing".equals(builder.constructionPhase),
+                    "slope job skipped its terrain-preparation phase");
+            for (int tick = 0; tick < 20 && "clearing".equals(builder.constructionPhase); tick++) {
+                NpcSettlementBuilder.buildNextLive(level, center.above(), builder);
+            }
+            require("building".equals(builder.constructionPhase),
+                    "builder did not finish excavating the raised natural terrain; action=" + builder.lastAction);
+            require(level.getBlockState(flatCandidate.offset(0, 1, 0)).isAir()
+                            && level.getBlockState(flatCandidate.offset(0, 2, 0)).isAir(),
+                    "builder left natural hill blocks above the levelled foundation");
+            require(NpcConstructionManager.site(builder).getY() == center.getY(),
+                    "foundation was not aligned to the lowest natural ground level");
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
         helper.succeed();
     }
 
