@@ -15,6 +15,14 @@ public final class NpcProfile {
     public String equippedTool = "";
     /** Vanilla-like damage accumulated by the currently equipped NPC tool. */
     public int equippedToolDamage;
+    public String helmet = "";
+    public String chestplate = "";
+    public String leggings = "";
+    public String boots = "";
+    public int helmetDamage;
+    public int chestplateDamage;
+    public int leggingsDamage;
+    public int bootsDamage;
     public String commandMode = "autonomous";
     public String commandPlayerId = "";
     public int commandX;

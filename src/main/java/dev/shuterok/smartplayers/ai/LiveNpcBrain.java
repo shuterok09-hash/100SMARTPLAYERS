@@ -44,6 +44,8 @@ public final class LiveNpcBrain {
         craftFood(profile);
         craftTools(profile);
         equipTool(npc, profile);
+        NpcArmorCrafting.craftBestArmor(profile);
+        equipArmor(npc, profile);
         maintainHunger(level, npc, profile);
         if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) return;
         if (npc.getTarget() != null) return;
@@ -303,6 +305,49 @@ public final class LiveNpcBrain {
         craftTools(profile);
         equipTool(npc, profile);
         data.changed();
+    }
+
+    public static void onDamaged(SmartPlayerEntity npc) {
+        if (!(npc.level() instanceof ServerLevel level)) return;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile profile = data.profile(npc.getUUID().toString());
+        if (profile == null) return;
+        NpcArmorCrafting.damageRandomPiece(profile,
+                RandomSource.create(level.getSeed() ^ level.getGameTime() ^ npc.getUUID().hashCode()));
+        equipArmor(npc, profile);
+        data.changed();
+    }
+
+    private static void equipArmor(SmartPlayerEntity npc, NpcProfile profile) {
+        equipArmorSlot(npc, EquipmentSlot.HEAD, profile.helmet, profile.helmetDamage);
+        equipArmorSlot(npc, EquipmentSlot.CHEST, profile.chestplate, profile.chestplateDamage);
+        equipArmorSlot(npc, EquipmentSlot.LEGS, profile.leggings, profile.leggingsDamage);
+        equipArmorSlot(npc, EquipmentSlot.FEET, profile.boots, profile.bootsDamage);
+    }
+
+    private static void equipArmorSlot(SmartPlayerEntity npc, EquipmentSlot slot,
+                                       String itemId, int damage) {
+        ItemStack current = npc.getItemBySlot(slot);
+        if (itemId == null || itemId.isBlank()) {
+            if (!current.isEmpty()) npc.setItemSlot(slot, ItemStack.EMPTY);
+            return;
+        }
+        net.minecraft.world.item.Item item;
+        try {
+            item = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(itemId));
+        } catch (RuntimeException exception) {
+            return;
+        }
+        if (item == Items.AIR) return;
+        ItemStack desired = new ItemStack(item);
+        if (desired.getMaxDamage() > 0) {
+            desired.setDamageValue(Math.min(desired.getMaxDamage() - 1, Math.max(0, damage)));
+        }
+        boolean sameItem = !current.isEmpty()
+                && BuiltInRegistries.ITEM.getKey(current.getItem()).toString().equals(itemId);
+        if (!sameItem || current.getDamageValue() != desired.getDamageValue()) {
+            npc.setItemSlot(slot, desired);
+        }
     }
 
     private static void damageTool(SmartPlayerEntity npc, NpcProfile profile) {

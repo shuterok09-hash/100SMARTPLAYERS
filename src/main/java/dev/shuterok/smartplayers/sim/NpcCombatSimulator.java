@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.sim;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
+import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 
@@ -32,8 +33,11 @@ public final class NpcCombatSimulator {
 
                 NpcProfile attacker = random.nextBoolean() ? first : second;
                 NpcProfile victim = attacker == first ? second : first;
-                int damage = 2 + random.nextInt(4);
+                int rawDamage = 2 + random.nextInt(4);
+                int armorPoints = NpcArmorCrafting.armorPoints(victim);
+                int damage = Math.max(1, (int) Math.ceil(rawDamage * (1.0D - Math.min(0.80D, armorPoints * 0.04D))));
                 victim.health = Math.max(0, victim.health - damage);
+                NpcArmorCrafting.damageRandomPiece(victim, random);
                 if (attacker.equippedTool != null && attacker.equippedTool.endsWith("_sword")) {
                     NpcToolCrafting.damageTool(attacker);
                 }

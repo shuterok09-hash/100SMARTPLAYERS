@@ -193,7 +193,9 @@ public final class SmartPlayersSavedData extends SavedData {
         profile.deaths++;
         profile.deathCause = cause == null ? "unknown" : cause;
         profile.pendingDeathDrops = !profile.inventory.isEmpty()
-                || (profile.equippedTool != null && !profile.equippedTool.isBlank());
+                || (profile.equippedTool != null && !profile.equippedTool.isBlank())
+                || !profile.helmet.isBlank() || !profile.chestplate.isBlank()
+                || !profile.leggings.isBlank() || !profile.boots.isBlank();
         profile.lastAction = "died";
         removeNpcFromClan(npcUuid);
         setDirty();
@@ -465,6 +467,14 @@ public final class SmartPlayersSavedData extends SavedData {
             else profile.equippedToolDamage = Math.max(0,
                     Math.min(profile.equippedToolDamage,
                             Math.max(0, dev.shuterok.smartplayers.sim.NpcToolCrafting.maxDurability(profile.equippedTool) - 1)));
+            profile.helmet = profile.helmet == null ? "" : profile.helmet;
+            profile.chestplate = profile.chestplate == null ? "" : profile.chestplate;
+            profile.leggings = profile.leggings == null ? "" : profile.leggings;
+            profile.boots = profile.boots == null ? "" : profile.boots;
+            profile.helmetDamage = clampArmorDamage(profile.helmet, profile.helmetDamage);
+            profile.chestplateDamage = clampArmorDamage(profile.chestplate, profile.chestplateDamage);
+            profile.leggingsDamage = clampArmorDamage(profile.leggings, profile.leggingsDamage);
+            profile.bootsDamage = clampArmorDamage(profile.boots, profile.bootsDamage);
             if (profile.commandMode == null || !Set.of("autonomous", "follow", "guard", "stay").contains(profile.commandMode)) {
                 profile.commandMode = "autonomous";
             }
@@ -558,6 +568,12 @@ public final class SmartPlayersSavedData extends SavedData {
         nextListingId = Math.max(1L, nextListingId);
         offlineCursor = Math.max(0, offlineCursor);
         socialCursor = Math.max(0, socialCursor);
+    }
+
+    private static int clampArmorDamage(String itemId, int damage) {
+        if (itemId == null || itemId.isBlank()) return 0;
+        return Math.max(0, Math.min(damage,
+                Math.max(0, dev.shuterok.smartplayers.sim.NpcArmorCrafting.maxDurability(itemId) - 1)));
     }
 
     public void changed() {

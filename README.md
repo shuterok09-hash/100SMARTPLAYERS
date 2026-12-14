@@ -25,10 +25,10 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 - Persists NPC identity, health, hunger, inventory, profession, home, wallet, social state and commands.
 
 ### Survival and AI
-- Live NPCs navigate, gather logs, forage crops and berries, hunt animals when food is low, fight hostiles and build basic wooden shelters. All play styles can keep gathering and surviving instead of being locked to one job.
+- Live NPCs navigate, gather logs, forage crops and berries, hunt animals when food is low, fight hostiles and build basic wooden shelters. They craft and upgrade armor from real inventory materials; armor reduces damage and wears down in combat.
 - Preferred play styles influence resource priorities; NPCs craft tools from real inventory materials, upgrade from wood to stone, iron, diamond and netherite, and tools wear out with use.
 - Off-screen profiles continue a bounded simulation for needs, movement, clan combat and economy without force-generating unloaded chunks. Their virtual gathering uses the seed-derived biome at their current coordinates (for example, desert NPCs do not conjure oak logs).
-- NPCs can be ordered to follow, guard a position, stay or return to autonomous behavior.
+- NPCs can be ordered to follow, guard a position, stay or return to autonomous behavior. Tool and armor durability are saved and death drops preserve remaining durability.
 
 ### Groups, relations and clans
 - NPC-to-NPC and NPC-to-player relationship scores.

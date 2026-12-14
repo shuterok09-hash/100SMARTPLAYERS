@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.event;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
@@ -178,6 +179,7 @@ public final class CommonEvents {
         }
 
         if (victim instanceof SmartPlayerEntity npcVictim) {
+            LiveNpcBrain.onDamaged(npcVictim);
             SmartPlayersSavedData data = SmartPlayersSavedData.get(npcVictim.level().getServer());
             NpcProfile victimProfile = data.profile(npcVictim.getUUID().toString());
             if (victimProfile == null) return;
@@ -343,7 +345,30 @@ public final class CommonEvents {
             profile.equippedTool = "";
             profile.equippedToolDamage = 0;
         }
+        dropArmorItem(level, npc.getX(), npc.getY(), npc.getZ(), profile, "helmet");
+        dropArmorItem(level, npc.getX(), npc.getY(), npc.getZ(), profile, "chestplate");
+        dropArmorItem(level, npc.getX(), npc.getY(), npc.getZ(), profile, "leggings");
+        dropArmorItem(level, npc.getX(), npc.getY(), npc.getZ(), profile, "boots");
         profile.pendingDeathDrops = false;
+    }
+
+    private static void dropArmorItem(net.minecraft.server.level.ServerLevel level,
+                                      double x, double y, double z, NpcProfile profile, String slot) {
+        String itemId = NpcArmorCrafting.item(profile, slot);
+        if (itemId.isBlank()) return;
+        try {
+            Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId));
+            if (item == Items.AIR) return;
+            ItemStack stack = new ItemStack(item);
+            if (stack.getMaxDamage() > 0) {
+                stack.setDamageValue(Math.min(stack.getMaxDamage() - 1,
+                        Math.max(0, NpcArmorCrafting.damage(profile, slot))));
+            }
+            level.addFreshEntity(new ItemEntity(level, x, y, z, stack));
+        } catch (RuntimeException ignored) {
+        }
+        NpcArmorCrafting.setItem(profile, slot, "");
+        NpcArmorCrafting.setDamage(profile, slot, 0);
     }
 
     private static long killReward(Entity victim) {

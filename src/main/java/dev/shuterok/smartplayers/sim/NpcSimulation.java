@@ -277,11 +277,36 @@ public final class NpcSimulation {
             profile.equippedTool = "";
             profile.equippedToolDamage = 0;
         }
+        dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "helmet");
+        dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "chestplate");
+        dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "leggings");
+        dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "boots");
 
         profile.pendingDeathDrops = false;
         profile.y = dropY;
         profile.lastAction = "dropped inventory at death location";
         data.changed();
+    }
+
+    private static void dropPendingArmor(ServerLevel level, double x, double y, double z,
+                                          NpcProfile profile, String slot) {
+        String itemId = NpcArmorCrafting.item(profile, slot);
+        if (itemId.isBlank()) return;
+        try {
+            net.minecraft.world.item.Item item = BuiltInRegistries.ITEM.getValue(
+                    net.minecraft.resources.Identifier.parse(itemId));
+            if (item != net.minecraft.world.item.Items.AIR) {
+                net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(item);
+                if (stack.getMaxDamage() > 0) {
+                    stack.setDamageValue(Math.min(stack.getMaxDamage() - 1,
+                            Math.max(0, NpcArmorCrafting.damage(profile, slot))));
+                }
+                level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level, x, y, z, stack));
+            }
+        } catch (RuntimeException ignored) {
+        }
+        NpcArmorCrafting.setItem(profile, slot, "");
+        NpcArmorCrafting.setDamage(profile, slot, 0);
     }
 
     private static void advance(ServerLevel level, SmartPlayersSavedData data, NpcProfile profile) {
@@ -323,6 +348,7 @@ public final class NpcSimulation {
         }
 
         craftBasicTools(profile);
+        NpcArmorCrafting.craftBestArmor(profile);
         boolean shelterAction = false;
         if (!profile.homeBuilt && profile.totalLogs() >= 9) {
             shelterAction = chunkLoaded
