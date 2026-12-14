@@ -267,6 +267,13 @@ public final class NpcSettlementBuilder {
         return new BlockPos(profile.homeX + dx, profile.homeY, profile.homeZ + dz);
     }
 
+    /** Exposes deterministic site selection for integration tests and settlement map previews. */
+    public static BlockPos previewSite(ServerLevel level, int centerX, int referenceY,
+                                       int centerZ, String id, int minRadius, int maxRadius,
+                                       String stableId) {
+        return findSite(level, centerX, referenceY, centerZ, id, minRadius, maxRadius, stableId);
+    }
+
     private static BlockPos findSite(ServerLevel level, int centerX, int referenceY, int centerZ,
                                      String id, int minRadius, int maxRadius, String stableId) {
         Spec spec = SPECS.get(id);
