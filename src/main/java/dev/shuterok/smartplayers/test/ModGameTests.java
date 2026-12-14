@@ -260,9 +260,14 @@ public final class ModGameTests {
         BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
         // GameTest's invisible barrier roof is part of the harness, not terrain.
         // Put a real stone platform on the first free layer above it.
-        int plotY = level.getHeight(
-                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                templateCenter.getX(), templateCenter.getZ());
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
         BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
 
         // A naturally loaded, flat building plot. The builder must not load other chunks.
