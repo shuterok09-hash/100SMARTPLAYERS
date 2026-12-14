@@ -101,6 +101,33 @@ class NpcToolCraftingTest {
     }
 
     @Test
+    void shearsAreCraftedOnlyFromTwoStoredIronIngots() {
+        NpcProfile hunter = new NpcProfile("shearer", "Shearer", -1, 0, 64, 0);
+        hunter.addItem("minecraft:iron_ingot", 1);
+        assertFalse(NpcToolCrafting.ensureShears(hunter));
+        assertEquals(1, hunter.countItem("minecraft:iron_ingot"));
+        assertEquals(0, hunter.countItem("minecraft:shears"));
+
+        hunter.addItem("minecraft:iron_ingot", 1);
+        assertTrue(NpcToolCrafting.ensureShears(hunter));
+        assertEquals(1, hunter.countItem("minecraft:shears"));
+        assertEquals(0, hunter.countItem("minecraft:iron_ingot"));
+        assertEquals(0, hunter.shearsDamage);
+    }
+
+    @Test
+    void homeFurnishingCanConvertItsCommittedLogsIntoPlanks() {
+        NpcProfile builder = new NpcProfile("home-planks", "Builder", -1, 0, 64, 0);
+        builder.homeBuilt = true;
+        builder.homeTier = 1;
+        builder.addItem("minecraft:oak_log", 1);
+
+        assertTrue(NpcToolCrafting.preparePlanksForHome(builder, 3));
+        assertEquals(0, builder.totalLogs());
+        assertEquals(4, builder.countItem("minecraft:oak_planks"));
+    }
+
+    @Test
     void noFreeToolIsCreatedWithoutMaterials() {
         NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
