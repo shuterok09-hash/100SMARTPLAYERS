@@ -49,6 +49,8 @@ public final class NpcProfile {
     public int y;
     public int z;
     public long coins;
+    /** Persistent vanilla-style total experience points; levels are derived from this value. */
+    public long experiencePoints;
     public long lastSimTick;
     public long lastFoodTick;
     public long lastPlantTick;

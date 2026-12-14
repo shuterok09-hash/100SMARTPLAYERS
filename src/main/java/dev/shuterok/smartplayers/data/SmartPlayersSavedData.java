@@ -645,6 +645,7 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.combatTargetId == null) profile.combatTargetId = "";
             if (!Float.isFinite(profile.combatTargetHealth)) profile.combatTargetHealth = -1.0F;
             profile.combatLastProgressTick = Math.max(0L, profile.combatLastProgressTick);
+            profile.experiencePoints = Math.max(0L, Math.min(1_000_000_000L, profile.experiencePoints));
             profile.lastThreatTick = Math.max(0L, profile.lastThreatTick);
             profile.constructionClearingProgress = Math.max(0, profile.constructionClearingProgress);
             Map<String, Integer> sanitizedDeathInventory = new LinkedHashMap<>();

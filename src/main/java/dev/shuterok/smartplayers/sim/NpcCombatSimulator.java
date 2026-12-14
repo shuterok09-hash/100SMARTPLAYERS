@@ -48,6 +48,7 @@ public final class NpcCombatSimulator {
                     String victimClanId = victim.clanId;
                     data.markNpcDead(victim.uuid, "combat with " + attacker.name, tick);
                     attacker.kills++;
+                    NpcExperienceProgression.grant(attacker, 12);
                     attacker.coins = SmartPlayersSavedData.saturatingAdd(
                             attacker.coins, 15L, Long.MAX_VALUE / 2L);
                     attacker.lastAction = "defeated " + victim.name;

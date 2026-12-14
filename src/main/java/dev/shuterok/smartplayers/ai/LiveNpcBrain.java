@@ -12,6 +12,7 @@ import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
+import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import dev.shuterok.smartplayers.sim.NpcLootCollection;
@@ -310,6 +311,7 @@ public final class LiveNpcBrain {
                     level.getSeed() ^ level.getGameTime() ^ target.asLong());
             NpcLootCollection.collectOrDrop(level, target, profile,
                     NpcLootTable.dropsForBlock(blockId, dropRandom));
+            NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
             NpcTaskPlanner.complete(profile);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
             profile.lastAction = "gathered " + blockId;

@@ -558,6 +558,7 @@ public final class NpcSimulation {
                                 level.getSeed() ^ level.getGameTime() ^ resource.asLong());
                         NpcLootCollection.collectOrDrop(level, resource, profile,
                                 NpcLootTable.dropsForBlock(blockId, dropRandom));
+                        NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
                         profile.coins = SmartPlayersSavedData.saturatingAdd(
                                 profile.coins, NpcLootTable.coinReward(blockId), Long.MAX_VALUE / 2L);
                         profile.lastAction = ("miner".equals(profile.profession) ? "mined " : "gathered ") + blockId;
