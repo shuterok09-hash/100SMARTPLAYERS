@@ -112,7 +112,8 @@ public final class LiveNpcBrain {
             }
         }
 
-        if (!profile.virtualHomePending && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
+        if (profile.homeFurnished && !profile.virtualHomePending
+                && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
             NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
             if (NpcHouseBuilder.isConstructing(profile)) {
                 handleConstructionWork(level, npc, profile, data);
@@ -120,7 +121,8 @@ public final class LiveNpcBrain {
             }
         }
 
-        if (!profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank()) {
+        if (profile.homeFurnished && !profile.virtualHomePending
+                && !NpcSettlementBuilder.nextFacilityId(profile).isBlank()) {
             NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
             if (NpcSettlementBuilder.isConstructing(profile)) {
                 handleConstructionWork(level, npc, profile, data);
