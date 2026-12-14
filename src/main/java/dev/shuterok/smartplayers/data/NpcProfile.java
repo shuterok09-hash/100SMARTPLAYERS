@@ -52,6 +52,8 @@ public final class NpcProfile {
     public int homeTier;
     /** Saved wood palette (oak, spruce, birch, etc.) so later upgrades match the first house. */
     public String homeStyle = "";
+    /** Saved stone palette: cobblestone, stone_bricks or deepslate_bricks. */
+    public String homeStoneStyle = "";
     /** Rate-limit failed live build-site searches. */
     public long nextHomeBuildAttempt;
     /** A paid-for virtual house plan awaiting safe placement in a naturally loaded chunk. */
