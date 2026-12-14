@@ -30,7 +30,9 @@ import java.util.UUID;
 
 public final class NpcSimulation {
     public static final int NPC_COUNT = 100;
-    public static final int WORLD_SIZE = 1000;
+    public static final int WORLD_SIZE = WorldBoundaryWalls.WORLD_SIZE;
+    public static final int MIN_TRAVEL_COORD = WorldBoundaryWalls.MIN_TRAVEL_BLOCK;
+    public static final int MAX_TRAVEL_COORD = WorldBoundaryWalls.MAX_TRAVEL_BLOCK;
     private static final String[] FIRST_NAMES = {
             "Alex", "Steve", "Sam", "Taylor", "Morgan", "Jordan", "Casey", "Riley", "Jamie", "Avery",
             "Drew", "Robin", "Cameron", "Logan", "Quinn", "Charlie", "Sky", "Rowan", "Elliot", "Kai",
@@ -47,11 +49,8 @@ public final class NpcSimulation {
 
     public static void initializeWorld(MinecraftServer server) {
         ServerLevel overworld = server.overworld();
-        // Keep the entire survival session inside the same seed-generated 1000 x 1000 play area.
-        for (ServerLevel dimension : server.getAllLevels()) {
-            dimension.getWorldBorder().setCenter(0.0D, 0.0D);
-            dimension.getWorldBorder().setSize(WORLD_SIZE);
-        }
+        // The border is 1000 blocks from spawn on each X/Z axis: 2000 x 2000 total.
+        WorldBoundaryWalls.configureWorldBorders(server.getAllLevels());
 
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
         if (data.populationCreated) {
@@ -71,8 +70,9 @@ public final class NpcSimulation {
         Set<String> usedNames = new HashSet<>();
 
         for (int i = 0; i < NPC_COUNT; i++) {
-            int x = random.nextInt(WORLD_SIZE - 1) - (WORLD_SIZE / 2 - 1);
-            int z = random.nextInt(WORLD_SIZE - 1) - (WORLD_SIZE / 2 - 1);
+            int spawnWidth = MAX_TRAVEL_COORD - MIN_TRAVEL_COORD + 1;
+            int x = MIN_TRAVEL_COORD + random.nextInt(spawnWidth);
+            int z = MIN_TRAVEL_COORD + random.nextInt(spawnWidth);
             String name = createName(random, i, usedNames);
             UUID uuid = UUID.randomUUID();
 
@@ -805,7 +805,8 @@ public final class NpcSimulation {
             for (int dz = -radius; dz <= radius; dz++) {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
-                if (Math.abs(x) > 499 || Math.abs(z) > 499) continue;
+                if (x < MIN_TRAVEL_COORD || x > MAX_TRAVEL_COORD
+                        || z < MIN_TRAVEL_COORD || z > MAX_TRAVEL_COORD) continue;
                 if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
                 for (int dy = 0; dy <= 7; dy++) {
@@ -830,6 +831,6 @@ public final class NpcSimulation {
     }
 
     static int clamp(int coord) {
-        return Math.max(-499, Math.min(498, coord));
+        return Math.max(MIN_TRAVEL_COORD, Math.min(MAX_TRAVEL_COORD, coord));
     }
 }
