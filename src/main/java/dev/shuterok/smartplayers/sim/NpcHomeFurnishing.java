@@ -36,9 +36,23 @@ public final class NpcHomeFurnishing {
     }
 
     public static boolean needsWool(NpcProfile profile) {
-        return profile != null && profile.homeBuilt && !profile.homeFurnished
-                && !isBuilt(profile, BED) && !hasBedItem(profile)
-                && findWoolColor(profile) == null;
+        return !neededWoolItemId(profile).isBlank();
+    }
+
+    /** Chooses one consistent wool color until the bed recipe is complete. */
+    public static String neededWoolItemId(NpcProfile profile) {
+        if (profile == null || !profile.homeBuilt || profile.homeFurnished || profile.virtualHomePending
+                || isBuilt(profile, BED) || hasBedItem(profile) || findWoolColor(profile) != null) return "";
+        String selectedColor = "white";
+        int selectedCount = 0;
+        for (String color : WOOL_COLORS) {
+            int count = profile.countItem("minecraft:" + color + "_wool");
+            if (count > selectedCount) {
+                selectedColor = color;
+                selectedCount = count;
+            }
+        }
+        return "minecraft:" + selectedColor + "_wool";
     }
 
     public static int woolCount(NpcProfile profile) {
