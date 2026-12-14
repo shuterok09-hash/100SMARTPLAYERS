@@ -8,16 +8,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NpcArmorCraftingTest {
     @Test
-    void armorUpgradeIsBlockedWhenTheOldPieceCannotBeReturnedToInventory() {
+    void armorUpgradeAtCapacityConsumesIngredientsBeforeReturningTheOldPiece() {
         NpcProfile profile = new NpcProfile("armor-full", "Armor", -1, 0, 64, 0);
         profile.helmet = "minecraft:leather_helmet";
         profile.addItem("minecraft:iron_ingot", 5);
         profile.addItem("minecraft:oak_log", NpcProfile.MAX_INVENTORY_ITEMS - 5);
 
         assertEquals(NpcProfile.MAX_INVENTORY_ITEMS, profile.totalItems());
-        assertFalse(NpcArmorCrafting.craftBestArmor(profile));
-        assertEquals("minecraft:leather_helmet", profile.helmet);
-        assertEquals(5, profile.countItem("minecraft:iron_ingot"));
+        assertTrue(NpcArmorCrafting.craftBestArmor(profile));
+        assertEquals("minecraft:iron_helmet", profile.helmet);
+        assertEquals(0, profile.countItem("minecraft:iron_ingot"));
+        assertEquals(1, profile.countItem("minecraft:leather_helmet"));
+        assertEquals(NpcProfile.MAX_INVENTORY_ITEMS - 4, profile.totalItems());
     }
 
     @Test

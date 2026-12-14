@@ -385,13 +385,8 @@ public final class ModGameTests {
         ItemEntity gravel = new ItemEntity(level,
                 npc.getX() + 0.35D, npc.getY(), npc.getZ() + 0.35D,
                 new ItemStack(Items.GRAVEL));
-        ItemStack damagedPickaxeStack = new ItemStack(Items.DIAMOND_PICKAXE);
-        damagedPickaxeStack.setDamageValue(137);
-        ItemEntity damagedPickaxe = new ItemEntity(level,
-                npc.getX() + 0.65D, npc.getY(), npc.getZ() + 0.65D, damagedPickaxeStack);
         require(level.addFreshEntity(diamondBlock), "server rejected diamond-block drop");
         require(level.addFreshEntity(gravel), "server rejected gravel drop");
-        require(level.addFreshEntity(damagedPickaxe), "server rejected damaged pickaxe drop");
         require(npc.getUUID().toString().equals(profile.uuid),
                 "pickup test entity UUID does not match the selected profile");
         require(data.profile(npc.getUUID().toString()) == profile,
@@ -414,17 +409,27 @@ public final class ModGameTests {
                             + ", inventory=" + profile.inventory);
             require(diamondBlock.isRemoved() || diamondBlock.getItem().isEmpty(),
                     "diamond-block ItemEntity still contains the collected item");
+            require(profile.countItem("minecraft:gravel") == 0
+                            && gravel.isAlive() && gravel.getItem().getCount() == 1,
+                    "low-priority gravel was collected or lost; profileCount="
+                            + profile.countItem("minecraft:gravel") + ", alive=" + gravel.isAlive()
+                            + ", stack=" + gravel.getItem() + ", lastAction=" + profile.lastAction);
+
+            // Now isolate the full ItemStack transfer path from target competition.
+            ItemStack damagedPickaxeStack = new ItemStack(Items.DIAMOND_PICKAXE);
+            damagedPickaxeStack.setDamageValue(137);
+            ItemEntity damagedPickaxe = new ItemEntity(level,
+                    npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D, damagedPickaxeStack);
+            require(level.addFreshEntity(damagedPickaxe), "server rejected damaged pickaxe drop");
+            npc.getNavigation().stop();
+            npc.setPickupTarget(damagedPickaxe);
+            LiveNpcBrain.tick(npc);
             require(profile.richInventory.stream().anyMatch(stack -> stack != null
                             && "minecraft:diamond_pickaxe".equals(stack.itemId)
                             && stack.toItemStack().getDamageValue() == 137),
                     "live NPC did not preserve the damaged pickaxe components in its rich inventory");
             require(damagedPickaxe.isRemoved() || damagedPickaxe.getItem().isEmpty(),
                     "damaged pickaxe ItemEntity still contains the collected tool");
-            require(profile.countItem("minecraft:gravel") == 0
-                            && gravel.isAlive() && gravel.getItem().getCount() == 1,
-                    "low-priority gravel was collected or lost; profileCount="
-                            + profile.countItem("minecraft:gravel") + ", alive=" + gravel.isAlive()
-                            + ", stack=" + gravel.getItem() + ", lastAction=" + profile.lastAction);
             npc.discard();
             diamondBlock.discard();
             gravel.discard();
