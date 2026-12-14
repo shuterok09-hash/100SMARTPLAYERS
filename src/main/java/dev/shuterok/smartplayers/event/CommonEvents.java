@@ -157,8 +157,18 @@ public final class CommonEvents {
         NpcProfile hunter = data.profile(npc.getUUID().toString());
         if (hunter == null || !hunter.alive) return;
 
-        // Animal meat is stored in the NPC profile by onLivingDeath; do not also spawn vanilla drops.
+        // Transfer the actual vanilla loot-table drops to the NPC inventory.
+        // This preserves species-specific drops such as leather, wool, feathers and rabbit hide.
+        for (ItemEntity drop : event.getDrops()) {
+            ItemStack stack = drop.getItem();
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            hunter.addItem(itemId, stack.getCount());
+        }
         event.getDrops().clear();
+        String animalId = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath();
+        hunter.lastAction = "collected drops from " + animalId;
+        data.changed();
     }
 
     @SubscribeEvent
@@ -190,9 +200,7 @@ public final class CommonEvents {
             if (profile != null) {
                 data.addNpcCoins(profile.uuid, killReward(victim));
                 profile.kills++;
-                String meat = meatFor(victim);
-                if (!meat.isBlank()) profile.addItem("minecraft:" + meat, 1 + (int) (profile.kills % 2));
-                profile.lastAction = meat.isBlank() ? "won a fight" : "hunted " + meat;
+                if (!(victim instanceof Animal)) profile.lastAction = "won a fight";
                 if (victim instanceof SmartPlayerEntity victimNpc) {
                     NpcProfile victimProfile = data.profile(victimNpc.getUUID().toString());
                     if (victimProfile != null) {
@@ -253,19 +261,6 @@ public final class CommonEvents {
         if (victim instanceof Monster) return 3L;
         if (victim instanceof Animal) return 2L;
         return 0L;
-    }
-
-    private static String meatFor(Entity victim) {
-        if (!(victim instanceof Animal)) return "";
-        String id = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType()).getPath();
-        return switch (id) {
-            case "cow", "mooshroom" -> "beef";
-            case "pig" -> "porkchop";
-            case "sheep" -> "mutton";
-            case "chicken" -> "chicken";
-            case "rabbit" -> "rabbit";
-            default -> "";
-        };
     }
 
     private static long oreReward(BlockState state) {

@@ -168,11 +168,15 @@ public final class LiveNpcBrain {
 
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
-        if ("hunter".equals(profile.profession)) {
-            for (Animal animal : level.getEntitiesOfClass(Animal.class, npc.getBoundingBox().inflate(14.0D),
+        int foodReserve = "hunter".equals(profile.profession) ? 8 : 2;
+        boolean shouldHunt = profile.totalFood() < foodReserve
+                && ("hunter".equals(profile.profession) || profile.hunger <= 50);
+        if (shouldHunt) {
+            double huntRadius = "hunter".equals(profile.profession) ? 14.0D : 10.0D;
+            for (Animal animal : level.getEntitiesOfClass(Animal.class, npc.getBoundingBox().inflate(huntRadius),
                     candidate -> isHuntable(candidate))) {
                 npc.setTarget(animal);
-                profile.lastAction = "hunting";
+                profile.lastAction = "hunting for food";
                 return true;
             }
         }
