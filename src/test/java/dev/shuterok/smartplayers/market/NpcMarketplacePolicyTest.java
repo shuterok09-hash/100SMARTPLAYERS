@@ -146,4 +146,15 @@ class NpcMarketplacePolicyTest {
         assertEquals(2, NpcMarketplace.reserveFor(npc, "minecraft:stone", 8),
                 "other stone types already cover the house budget, so only the safety reserve remains");
     }
+
+    @Test
+    void minerKeepsCobblestoneForToolCraftingAfterHouseReservesAreMet() {
+        NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.homeBuilt = true;
+        miner.homeTier = 4;
+        miner.equippedTool = "minecraft:wooden_pickaxe";
+
+        assertEquals(3, NpcMarketplace.reserveFor(miner, "minecraft:cobblestone", 20));
+    }
 }
