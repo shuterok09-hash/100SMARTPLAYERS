@@ -92,18 +92,33 @@ public final class NpcToolCrafting {
     }
 
     private static boolean ensurePlanks(NpcProfile profile, int needed) {
+        return ensurePlanks(profile, needed, false);
+    }
+
+    /**
+     * Home furnishing is a committed survival task, so it may consume the wood budget
+     * that would otherwise be reserved for a later house upgrade.
+     */
+    public static boolean preparePlanksForHome(NpcProfile profile, int needed) {
+        return profile != null && ensurePlanks(profile, needed, true);
+    }
+
+    private static boolean ensurePlanks(NpcProfile profile, int needed, boolean forHome) {
+        if (profile == null || needed < 0) return false;
         int missingPlanks = Math.max(0, needed - totalPlanks(profile));
         int logsRequired = (missingPlanks + 3) / 4;
-        int protectedLogs;
-        if (!profile.homeBuilt) {
-            protectedLogs = 14; // Full starter hut budget, not the old nine-log partial reserve.
-        } else {
-            int houseReserve = NpcHouseBuilder.requiredLogsForNextTier(profile);
-            protectedLogs = houseReserve > 0
-                    ? houseReserve : NpcSettlementBuilder.requiredLogsForNext(profile);
+        int protectedLogs = 0;
+        if (!forHome) {
+            if (!profile.homeBuilt) {
+                protectedLogs = 14; // Full starter hut budget, not the old nine-log partial reserve.
+            } else {
+                int houseReserve = NpcHouseBuilder.requiredLogsForNextTier(profile);
+                protectedLogs = houseReserve > 0
+                        ? houseReserve : NpcSettlementBuilder.requiredLogsForNext(profile);
+            }
+            // Tool recipes may use only true surplus above the next committed building budget.
+            if (profile.totalLogs() - protectedLogs < logsRequired) return false;
         }
-        // Tool recipes may use only true surplus above the next committed building budget.
-        if (profile.totalLogs() - protectedLogs < logsRequired) return false;
 
         while (totalPlanks(profile) < needed) {
             String logId = profile.inventory.keySet().stream()
@@ -114,6 +129,17 @@ public final class NpcToolCrafting {
             profile.addItem(planksForLog(logId), 4);
         }
         return totalPlanks(profile) >= needed;
+    }
+
+    /** Crafts one inventory-backed pair of shears from two iron ingots when needed. */
+    public static boolean ensureShears(NpcProfile profile) {
+        if (profile == null) return false;
+        if (profile.countItem("minecraft:shears") > 0) return true;
+        if (!profile.takeItem("minecraft:iron_ingot", 2)) return false;
+        profile.addItem("minecraft:shears", 1);
+        profile.shearsDamage = 0;
+        profile.lastAction = "crafted shears for sheep wool";
+        return true;
     }
 
     private static int totalPlanks(NpcProfile profile) {
