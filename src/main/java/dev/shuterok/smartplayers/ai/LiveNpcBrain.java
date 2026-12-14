@@ -669,9 +669,13 @@ public final class LiveNpcBrain {
                 int score = NpcItemPickupPolicy.score(itemId, profile.profession,
                         profile.hunger, profile.countItem(itemId));
                 if (score < 24) continue;
-                Path path = npc.getNavigation().createPath(candidate, 0);
-                if (path == null || !path.canReach()) continue;
-                double rank = score * 0.1D - npc.distanceToSqr(candidate);
+                double itemDistance = npc.distanceToSqr(candidate);
+                if (itemDistance > 2.25D) {
+                    Path path = npc.getNavigation().createPath(candidate, 0);
+                    if (path == null || !path.canReach()) continue;
+                }
+                // Items already within pickup reach do not need an A* route.
+                double rank = score * 0.1D - itemDistance;
                 if (rank > bestScore) {
                     best = candidate;
                     bestScore = rank;
