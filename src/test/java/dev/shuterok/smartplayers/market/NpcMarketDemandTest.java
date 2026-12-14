@@ -42,6 +42,19 @@ class NpcMarketDemandTest {
     }
 
     @Test
+    void woolMarketDemandMatchesTheColorNeededForTheNpcsBed() {
+        NpcProfile builder = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
+        builder.profession = "builder";
+        builder.homeBuilt = true;
+        builder.homeTier = 1;
+        builder.addItem("minecraft:black_wool", 2);
+
+        assertEquals(1, NpcMarketDemand.wantedQuantity(builder, "minecraft:black_wool"));
+        assertEquals(0, NpcMarketDemand.wantedQuantity(builder, "minecraft:white_wool"));
+        assertEquals(3, NpcMarketplace.minimumLotSize("minecraft:black_wool"));
+    }
+
+    @Test
     void onlyProfilesWithARealNeedRequestProfessionSpecificGoods() {
         NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
