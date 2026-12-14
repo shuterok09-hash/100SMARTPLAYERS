@@ -550,22 +550,21 @@ public final class LiveNpcBrain {
     }
 
     private static void equipArmor(SmartPlayerEntity npc, NpcProfile profile) {
-        equipArmorSlot(npc, EquipmentSlot.HEAD, "helmet", profile.helmet, profile.helmetDamage);
-        equipArmorSlot(npc, EquipmentSlot.CHEST, "chestplate", profile.chestplate, profile.chestplateDamage);
-        equipArmorSlot(npc, EquipmentSlot.LEGS, "leggings", profile.leggings, profile.leggingsDamage);
-        equipArmorSlot(npc, EquipmentSlot.FEET, "boots", profile.boots, profile.bootsDamage);
+        equipArmorSlot(npc, profile, EquipmentSlot.HEAD, "helmet");
+        equipArmorSlot(npc, profile, EquipmentSlot.CHEST, "chestplate");
+        equipArmorSlot(npc, profile, EquipmentSlot.LEGS, "leggings");
+        equipArmorSlot(npc, profile, EquipmentSlot.FEET, "boots");
     }
 
-    private static void equipArmorSlot(SmartPlayerEntity npc, EquipmentSlot slot,
-                                       String profileSlot, String itemId, int damage) {
+    private static void equipArmorSlot(SmartPlayerEntity npc, NpcProfile profile,
+                                       EquipmentSlot slot, String profileSlot) {
         ItemStack current = npc.getItemBySlot(slot);
+        String itemId = NpcArmorCrafting.item(profile, profileSlot);
         if (itemId == null || itemId.isBlank()) {
             if (!current.isEmpty()) npc.setItemSlot(slot, ItemStack.EMPTY);
             return;
         }
-        ItemStack desired = NpcArmorCrafting.equippedStack(
-                SmartPlayersSavedData.get(((ServerLevel) npc.level()).getServer()).profile(npc.getUUID().toString()),
-                profileSlot);
+        ItemStack desired = NpcArmorCrafting.equippedStack(profile, profileSlot);
         if (desired.isEmpty()) return;
         if (!ItemStack.matches(current, desired)) {
             npc.setItemSlot(slot, desired);
