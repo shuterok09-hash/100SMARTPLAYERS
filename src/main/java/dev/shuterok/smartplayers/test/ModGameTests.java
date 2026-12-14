@@ -580,6 +580,9 @@ public final class ModGameTests {
                         + ", soil=" + level.getBlockState(newSoil)
                         + ", crop=" + level.getBlockState(newSoil.above())
                         + ", water=" + level.getBlockState(water)
+                        + ", fluidSource=" + level.getFluidState(water).isSource()
+                        + ", waterLoaded=" + level.hasChunkAt(water)
+                        + ", irrigated=" + NpcFarming.hasNearbySourceWater(level, newSoil)
                         + ", center=" + NpcFarming.farmCenter(farmer)
                         + ", lastFarmTick=" + farmer.lastFarmTick
                         + ", now=" + level.getGameTime());
