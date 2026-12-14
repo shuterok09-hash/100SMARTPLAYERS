@@ -14,13 +14,14 @@ class NpcSurvivalNeedsTest {
             profile.hunger = 3;
             profile.health = 12;
             profile.lastFoodTick = 1_000L;
-            profile.lastStarvationTick = 1_000L;
+            profile.lastStarvationTick = -1L;
         }
 
         long now = 1_000L + 1_200L * 6L + 400L;
         for (NpcProfile profile : new NpcProfile[]{live, offscreen}) {
             NpcSurvivalNeeds.advanceHunger(profile, now);
-            int damage = NpcSurvivalNeeds.advanceStarvation(profile, now);
+            assertEquals(0, NpcSurvivalNeeds.advanceStarvation(profile, now));
+            int damage = NpcSurvivalNeeds.advanceStarvation(profile, now + 400L);
             profile.health = Math.max(0, profile.health - damage);
         }
 

@@ -73,18 +73,22 @@ public final class LiveNpcBrain {
         long now = level.getGameTime();
         if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) {
             NpcTaskPlanner.activate(profile, "combat", now);
+            NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
         }
         if (npc.getTarget() != null) {
             NpcTaskPlanner.activate(profile, "combat", now);
+            NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
         }
         if (obeyPlayerCommand(level, npc, profile)) {
             NpcTaskPlanner.activate(profile, "command", now);
+            NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
         }
         if (handleGroundPickup(level, npc, profile, data)) {
             NpcTaskPlanner.activate(profile, "pickup", now);
+            NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
         }
 
@@ -117,11 +121,15 @@ public final class LiveNpcBrain {
         // installed its bed, storage, workbench, furnace and lighting from real materials.
         if ("home_furnishing".equals(selectedTask)
                 && profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished) {
-            if (NpcHomeFurnishing.prepareNextItem(profile)) data.changed();
+            if (NpcHomeFurnishing.prepareNextItem(profile)) {
+                data.changed();
+                NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+            }
 
             if (NpcHomeFurnishing.needsWool(profile)
                     && NpcShearingTask.tick(level, npc, profile)) {
                 data.changed();
+                NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
                 return;
             }
 
@@ -139,12 +147,16 @@ public final class LiveNpcBrain {
                             NpcTaskPlanner.fail(profile, level.getGameTime());
                         } else {
                             profile.lastAction = "returning home with prepared furniture";
+                            NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
                             return;
                         }
                     } else {
                         npc.getNavigation().stop();
                         npc.resetNavigationProgress();
-                        if (NpcHomeFurnishing.placeNext(level, profile)) return;
+                        if (NpcHomeFurnishing.placeNext(level, profile)) {
+                            NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                            return;
+                        }
                     }
                 }
             }
@@ -182,6 +194,7 @@ public final class LiveNpcBrain {
                         profile.lastAction = "changed task after an unreachable food source";
                         NpcTaskPlanner.fail(profile, level.getGameTime());
                     } else {
+                        NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
                         return;
                     }
                 } else {
@@ -240,6 +253,7 @@ public final class LiveNpcBrain {
             npc.setTargetLog(null);
             npc.setNextResourceSearch(level.getGameTime() + 10L);
             profile.lastAction = "looking for an accessible resource";
+            NpcTaskPlanner.fail(profile, level.getGameTime());
             return;
         }
 
@@ -256,6 +270,8 @@ public final class LiveNpcBrain {
                 profile.lastAction = "changed task after a blocked route";
                 NpcTaskPlanner.fail(profile, level.getGameTime());
                 data.changed();
+            } else {
+                NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
             }
             return;
         }
@@ -305,17 +321,18 @@ public final class LiveNpcBrain {
                 profile.lastAction = "finding another approach to the construction site";
                 NpcTaskPlanner.fail(profile, level.getGameTime());
                 data.changed();
+            } else {
+                NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
             }
             return;
         }
 
         npc.getNavigation().stop();
         npc.resetNavigationProgress();
-        if (NpcHouseBuilder.isConstructing(profile)) {
-            NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
-        } else {
-            NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
-        }
+        boolean progressed = NpcHouseBuilder.isConstructing(profile)
+                ? NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile)
+                : NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        if (progressed) NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
         data.changed();
     }
 
