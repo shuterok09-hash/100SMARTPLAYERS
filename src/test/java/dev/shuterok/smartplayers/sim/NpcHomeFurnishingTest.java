@@ -41,12 +41,14 @@ class NpcHomeFurnishingTest {
 
         assertTrue(NpcHomeFurnishing.prepareNextItem(npc));
         assertEquals(1, npc.countItem("minecraft:chest"));
-        assertEquals(0, npc.countItem("minecraft:oak_log"));
-        assertEquals(4, npc.countItem("minecraft:oak_planks"));
+        assertEquals(1, npc.countItem("minecraft:oak_log"),
+                "the recipe must not convert or consume a third log unnecessarily");
+        assertEquals(0, npc.countItem("minecraft:oak_planks"));
 
         assertTrue(NpcHomeFurnishing.prepareNextItem(npc));
         assertEquals(1, npc.countItem("minecraft:crafting_table"));
         assertEquals(0, npc.countItem("minecraft:oak_planks"));
+        assertEquals(0, npc.countItem("minecraft:oak_log"));
     }
 
     @Test
