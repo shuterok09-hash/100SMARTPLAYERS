@@ -335,6 +335,11 @@ public final class SmartPlayersSavedData extends SavedData {
         profile.health = 0;
         profile.deaths++;
         profile.deathCause = cause == null ? "unknown" : cause;
+        profile.activeTask = "idle";
+        profile.activeTaskSince = 0L;
+        profile.activeTaskDeadline = 0L;
+        if (profile.taskCooldowns != null) profile.taskCooldowns.clear();
+        if (profile.taskFailures != null) profile.taskFailures.clear();
         profile.pendingDeathDrops = !profile.pendingDeathInventory.isEmpty()
                 || !profile.pendingDeathInventoryStacks.isEmpty()
                 || !profile.pendingDeathTool.isBlank()

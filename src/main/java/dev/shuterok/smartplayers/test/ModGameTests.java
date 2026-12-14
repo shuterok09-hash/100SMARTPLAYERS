@@ -1063,6 +1063,12 @@ public final class ModGameTests {
         profile.homeY = 64;
         profile.homeZ = -80;
         profile.structureSites.put("smithy", "built|130|64|-80");
+        profile.activeTask = "resource_gather";
+        profile.activeTaskSince = 2_500L;
+        profile.activeTaskDeadline = 3_700L;
+        profile.taskCooldowns.put("food", 4_000L);
+        data.resourcePools.put("minecraft:forest|0|0|wood",
+                new dev.shuterok.smartplayers.data.NpcResourcePool(17, 2_000L));
 
         UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000000123");
         data.ensureStartingBalance(playerId, 321L);
@@ -1087,6 +1093,13 @@ public final class ModGameTests {
                 "NPC house progression and material palettes were not persisted");
         require("built|130|64|-80".equals(restoredProfile.structureSites.get("smithy")),
                 "NPC settlement buildings were not preserved by JSON round-trip");
+        require("resource_gather".equals(restoredProfile.activeTask)
+                        && restoredProfile.activeTaskSince == 2_500L
+                        && restoredProfile.taskCooldowns.get("food") == 4_000L,
+                "NPC task planner state was not preserved by JSON round-trip");
+        require(restored.resourcePools.containsKey("minecraft:forest|0|0|wood")
+                        && restored.resourcePools.get("minecraft:forest|0|0|wood").stock == 17,
+                "shared regional resource pools were not persisted");
         require(restored.getBalance(playerId) == 321L, "player wallet was not persisted");
         require(restored.auction.containsKey(listingId), "auction listing was not persisted");
 

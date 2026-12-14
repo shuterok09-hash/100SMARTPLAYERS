@@ -60,6 +60,11 @@ public final class NpcRespawnManager {
         profile.lastStarvationTick = -1L;
         profile.respawnAtTick = 0L;
         profile.respawnCount++;
+        profile.activeTask = "idle";
+        profile.activeTaskSince = 0L;
+        profile.activeTaskDeadline = 0L;
+        if (profile.taskCooldowns != null) profile.taskCooldowns.clear();
+        if (profile.taskFailures != null) profile.taskFailures.clear();
         profile.clanId = "";
         profile.lastAction = "respawned after death #" + profile.deaths;
         return true;

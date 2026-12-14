@@ -851,7 +851,7 @@ public final class NpcSimulation {
             gatherOfflineFood(level, profile);
         }
         if (profile.hunger <= 65) {
-            for (String itemId : new ArrayList<>(profile.inventory.keySet())) {
+            for (String itemId : profile.foodItemIds()) {
                 if (!NpcProfile.isFood(itemId) || !profile.takeItem(itemId, 1)) continue;
                 profile.hunger = Math.min(100, profile.hunger + foodValue(itemId));
                 profile.health = Math.min(20, profile.health + 2);

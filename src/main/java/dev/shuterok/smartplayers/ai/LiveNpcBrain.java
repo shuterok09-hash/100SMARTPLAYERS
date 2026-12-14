@@ -411,7 +411,7 @@ public final class LiveNpcBrain {
         }
 
         if (profile.hunger <= 65 && profile.totalFood() > 0) {
-            for (String itemId : new java.util.ArrayList<>(profile.inventory.keySet())) {
+            for (String itemId : profile.foodItemIds()) {
                 if (!NpcProfile.isFood(itemId) || !profile.takeItem(itemId, 1)) continue;
                 profile.hunger = Math.min(100, profile.hunger + foodValue(itemId));
                 npc.heal(3.0F);

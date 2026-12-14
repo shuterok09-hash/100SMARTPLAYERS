@@ -265,7 +265,7 @@ public final class NpcProfile {
                 .filter(entry -> entry.getKey() != null
                         && (entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem")
                         || entry.getKey().endsWith("_hyphae")))
-                .mapToLong(entry -> Math.max(0, entry.getValue()))
+                .mapToLong(entry -> entry.getValue() == null ? 0 : Math.max(0, entry.getValue()))
                 .sum();
         if (richInventory != null) {
             total += richInventory.stream().filter(stack -> stack != null && stack.itemId != null
@@ -276,10 +276,25 @@ public final class NpcProfile {
         return (int) Math.min(Integer.MAX_VALUE, total);
     }
 
+    public List<String> foodItemIds() {
+        Set<String> result = new LinkedHashSet<>();
+        if (inventory != null) {
+            for (String id : inventory.keySet()) {
+                if (isFood(id)) result.add(id);
+            }
+        }
+        if (richInventory != null) {
+            for (NpcStoredStack stack : richInventory) {
+                if (stack != null && isFood(stack.itemId)) result.add(stack.itemId);
+            }
+        }
+        return new ArrayList<>(result);
+    }
+
     public int totalFood() {
         long total = inventory == null ? 0L : inventory.entrySet().stream()
                 .filter(entry -> isFood(entry.getKey()))
-                .mapToLong(entry -> Math.max(0, entry.getValue()))
+                .mapToLong(entry -> entry.getValue() == null ? 0 : Math.max(0, entry.getValue()))
                 .sum();
         if (richInventory != null) {
             total += richInventory.stream().filter(stack -> stack != null && isFood(stack.itemId))
