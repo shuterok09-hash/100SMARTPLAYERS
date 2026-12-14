@@ -141,6 +141,11 @@ public class SmartPlayerEntity extends PathfinderMob {
     protected void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
         disableEquipmentDrops();
+        this.smartPlayersEquipmentInitialized = !this.getMainHandItem().isEmpty()
+                || !this.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
+                || !this.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+                || !this.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
+                || !this.getItemBySlot(EquipmentSlot.FEET).isEmpty();
         this.groupId = input.getIntOr("SmartPlayersGroup", -1);
         this.npcName = input.getStringOr("SmartPlayersName", "Player");
         if (!this.npcName.isBlank()) {
