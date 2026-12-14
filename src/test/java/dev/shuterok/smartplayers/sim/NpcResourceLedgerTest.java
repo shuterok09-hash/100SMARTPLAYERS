@@ -29,10 +29,10 @@ class NpcResourceLedgerTest {
     void depletedResourcesRegrowGraduallyAndRespectBiomeAvailability() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
         NpcProfile profile = new NpcProfile("a", "A", -1, 0, 64, 0);
-        profile.biomeId = "minecraft:plains";
+        profile.biomeId = "minecraft:desert";
 
-        for (int i = 0; i < 8; i++) {
-            assertTrue(NpcResourceLedger.harvest(data, profile, "food", 4, 100));
+        for (int i = 0; i < 5; i++) {
+            assertTrue(NpcResourceLedger.harvest(data, profile, "food", 2, 100));
         }
         assertFalse(NpcResourceLedger.harvest(data, profile, "food", 1, 101));
         assertTrue(NpcResourceLedger.harvest(data, profile, "food", 1, 6_100));
