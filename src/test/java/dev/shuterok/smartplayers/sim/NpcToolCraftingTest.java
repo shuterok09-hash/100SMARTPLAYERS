@@ -133,6 +133,22 @@ class NpcToolCraftingTest {
     }
 
     @Test
+    void netheriteUpgradeDoesNotStripExistingToolComponents() {
+        NpcProfile miner = new NpcProfile("miner-rich-tool", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:diamond_pickaxe";
+        miner.equippedToolDamage = 74;
+        miner.equippedToolData = "component-payload";
+        miner.addItem("minecraft:netherite_ingot", 1);
+
+        assertFalse(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("minecraft:diamond_pickaxe", miner.equippedTool);
+        assertEquals(74, miner.equippedToolDamage);
+        assertEquals("component-payload", miner.equippedToolData);
+        assertEquals(1, miner.countItem("minecraft:netherite_ingot"));
+    }
+
+    @Test
     void firstToolDoesNotConsumeTheFourteenLogsReservedForStarterHome() {
         NpcProfile lumberjack = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         lumberjack.profession = "lumberjack";
