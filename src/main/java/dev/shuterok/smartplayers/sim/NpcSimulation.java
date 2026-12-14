@@ -8,6 +8,7 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
+import dev.shuterok.smartplayers.sim.NpcFarming;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -349,6 +350,7 @@ public final class NpcSimulation {
 
         craftBasicTools(profile);
         NpcArmorCrafting.craftBestArmor(profile);
+        if (chunkLoaded) NpcFarming.plantNearby(level, current, profile);
         boolean shelterAction = false;
         if (!profile.homeBuilt && profile.totalLogs() >= 9) {
             shelterAction = chunkLoaded
@@ -696,7 +698,8 @@ public final class NpcSimulation {
                             continue;
                         }
                     }
-                    level.setBlock(candidate, state.setValue(CropBlock.AGE, 0), 3);
+                    level.setBlock(candidate, Blocks.AIR.defaultBlockState(), 3);
+                    NpcFarming.plantAt(level, candidate, profile);
                     if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
                     else profile.lastAction = "harvested " + cropId;
                     return;

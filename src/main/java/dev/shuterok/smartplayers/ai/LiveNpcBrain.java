@@ -6,6 +6,7 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
 import dev.shuterok.smartplayers.sim.NpcLootTable;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
+import dev.shuterok.smartplayers.sim.NpcFarming;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -42,6 +43,7 @@ public final class LiveNpcBrain {
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
         craftFood(profile);
+        NpcFarming.plantNearby(level, npc.blockPosition(), profile);
         craftTools(profile);
         equipTool(npc, profile);
         NpcArmorCrafting.craftBestArmor(profile);
@@ -462,8 +464,9 @@ public final class LiveNpcBrain {
                 return;
             }
         }
-        level.setBlock(position, state.setValue(CropBlock.AGE, 0), 3);
+        level.setBlock(position, Blocks.AIR.defaultBlockState(), 3);
         craftFood(profile);
+        NpcFarming.plantAt(level, position, profile);
         profile.lastAction = "harvested " + cropId;
         data.changed();
     }
