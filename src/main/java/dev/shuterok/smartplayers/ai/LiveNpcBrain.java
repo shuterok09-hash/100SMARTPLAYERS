@@ -716,7 +716,8 @@ public final class LiveNpcBrain {
         for (int attempt = 0; attempt < 8; attempt++) {
             int x = origin.getX() + random.nextInt(17) - 8;
             int z = origin.getZ() + random.nextInt(17) - 8;
-            if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+            if (x < WorldBoundaryWalls.MIN_TRAVEL_BLOCK || x > WorldBoundaryWalls.MAX_TRAVEL_BLOCK
+                    || z < WorldBoundaryWalls.MIN_TRAVEL_BLOCK || z > WorldBoundaryWalls.MAX_TRAVEL_BLOCK) continue;
             // Do not query heightmaps in unloaded chunks and accidentally load/generate terrain.
             if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
