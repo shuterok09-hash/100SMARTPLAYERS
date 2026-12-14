@@ -85,7 +85,7 @@ public final class ModGameTests {
             TestData<Holder<TestEnvironmentDefinition<?>>> data
     ) {
         Identifier id = Identifier.fromNamespaceAndPath(SmartPlayersMod.MOD_ID, name);
-        ResourceKey<Consumer<GameTestHelper>> functionKey = function.getKey();
+        ResourceKey<Consumer<GameTestHelper>> functionKey = ResourceKey.create(\n                net.minecraft.core.registries.Registries.TEST_FUNCTION, function.getId());
         event.registerTest(id, new FunctionGameTestInstance(functionKey, data));
     }
 
@@ -143,7 +143,7 @@ public final class ModGameTests {
     }
 
     private static void verifyCommands(GameTestHelper helper) {
-        var dispatcher = helper.getLevel().getServer().getCommands().getDispatcher();
+        var dispatcher = helper.getLevel().getServer().getCommands().dispatcher();
         require(dispatcher.getRoot().getChild("sp") != null, "root command /sp was not registered");
         require(dispatcher.getRoot().getChild("money") != null, "root command /money was not registered");
         require(dispatcher.getRoot().getChild("ah") != null, "root command /ah was not registered");
