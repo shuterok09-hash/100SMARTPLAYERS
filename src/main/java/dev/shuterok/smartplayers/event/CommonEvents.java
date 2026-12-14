@@ -219,9 +219,10 @@ public final class CommonEvents {
     @SubscribeEvent
     public void onRewardableBlockPlaced(BlockEvent.EntityPlaceEvent event) {
         if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
-        String blockId = BuiltInRegistries.BLOCK.getKey(event.getPlacedBlock().getBlock()).toString();
-        if (!MiningRewards.isRewardable(blockId)) return;
+        if (!(event.getEntity() instanceof ServerPlayer)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        // Track every player-placed block, not only rewardable ores/logs. NPC site clearing
+        // may remove natural vegetation and trees, but must never overwrite a player build.
         data.trackPlacedRewardBlock(level.dimension().identifier().toString(), event.getPos());
     }
 
