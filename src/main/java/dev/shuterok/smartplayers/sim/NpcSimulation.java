@@ -45,8 +45,11 @@ public final class NpcSimulation {
 
     public static void initializeWorld(MinecraftServer server) {
         ServerLevel overworld = server.overworld();
-        overworld.getWorldBorder().setCenter(0.0D, 0.0D);
-        overworld.getWorldBorder().setSize(WORLD_SIZE);
+        // Keep the entire survival session inside the same seed-generated 1000 x 1000 play area.
+        for (ServerLevel dimension : server.getAllLevels()) {
+            dimension.getWorldBorder().setCenter(0.0D, 0.0D);
+            dimension.getWorldBorder().setSize(WORLD_SIZE);
+        }
 
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
         if (data.populationCreated) {
@@ -65,8 +68,8 @@ public final class NpcSimulation {
         Set<String> usedNames = new HashSet<>();
 
         for (int i = 0; i < NPC_COUNT; i++) {
-            int x = random.nextInt(WORLD_SIZE - 40) - (WORLD_SIZE / 2 - 20);
-            int z = random.nextInt(WORLD_SIZE - 40) - (WORLD_SIZE / 2 - 20);
+            int x = random.nextInt(WORLD_SIZE - 1) - (WORLD_SIZE / 2 - 1);
+            int z = random.nextInt(WORLD_SIZE - 1) - (WORLD_SIZE / 2 - 1);
             String name = createName(random, i, usedNames);
             UUID uuid = UUID.randomUUID();
 
@@ -611,7 +614,7 @@ public final class NpcSimulation {
             for (int dz = -radius; dz <= radius; dz++) {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
-                if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+                if (Math.abs(x) > 499 || Math.abs(z) > 499) continue;
                 if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
                 for (int dy = 0; dy <= 7; dy++) {
@@ -691,7 +694,7 @@ public final class NpcSimulation {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
                     int x = profile.homeX + dx;
                     int z = profile.homeZ + dz;
-                    if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+                    if (Math.abs(x) > 499 || Math.abs(z) > 499) continue;
                     BlockPos probe = new BlockPos(x, profile.homeY, z);
                     if (!level.hasChunkAt(probe)) continue;
                     int baseY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
@@ -755,6 +758,6 @@ public final class NpcSimulation {
     }
 
     private static int clamp(int coord) {
-        return Math.max(-490, Math.min(490, coord));
+        return Math.max(-499, Math.min(499, coord));
     }
 }
