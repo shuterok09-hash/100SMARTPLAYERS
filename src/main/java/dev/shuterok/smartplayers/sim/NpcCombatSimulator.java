@@ -46,7 +46,7 @@ public final class NpcCombatSimulator {
                 if (victim.health == 0) {
                     String attackerClanId = attacker.clanId;
                     String victimClanId = victim.clanId;
-                    data.markNpcDead(victim.uuid, "combat with " + attacker.name);
+                    data.markNpcDead(victim.uuid, "combat with " + attacker.name, tick);
                     attacker.kills++;
                     attacker.coins = SmartPlayersSavedData.saturatingAdd(
                             attacker.coins, 15L, Long.MAX_VALUE / 2L);
