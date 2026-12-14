@@ -22,6 +22,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.border.WorldBorder;
 import net.neoforged.bus.api.IEventBus;
@@ -61,6 +65,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> TICK =
             TEST_FUNCTIONS.register("simulation_ticks", () -> ModGameTests::verifySimulationTicks);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
+            TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
+
     private ModGameTests() {
     }
 
@@ -87,6 +94,7 @@ public final class ModGameTests {
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
+        registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
     }
 
     private static void registerTest(
@@ -152,6 +160,49 @@ public final class ModGameTests {
         require(level.getEntity(npc.getUUID()) == npc, "spawned NPC is not present in the server level");
         npc.discard();
         helper.succeed();
+    }
+
+    private static void verifyGroundItemPickup(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create NPC for ground-item pickup test");
+        npc.initializeProfile("Pickup Test NPC", -1);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D,
+                floor.getZ() + 0.5D, 0.0F, 0.0F);
+
+        NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "Pickup Test NPC",
+                -1, floor.getX(), floor.getY() + 1, floor.getZ());
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+        require(level.addFreshEntity(npc), "server rejected pickup-test NPC");
+
+        ItemEntity diamondBlock = new ItemEntity(level,
+                npc.getX() + 1.0D, npc.getY(), npc.getZ(),
+                new ItemStack(Items.DIAMOND_BLOCK));
+        ItemEntity gravel = new ItemEntity(level,
+                npc.getX(), npc.getY(), npc.getZ() + 1.0D,
+                new ItemStack(Items.GRAVEL));
+        require(level.addFreshEntity(diamondBlock), "server rejected diamond-block drop");
+        require(level.addFreshEntity(gravel), "server rejected gravel drop");
+
+        helper.runAfterDelay(80, () -> {
+            require(profile.countItem("minecraft:diamond_block") == 1,
+                    "live NPC did not move the diamond block from ItemEntity into its profile");
+            require(diamondBlock.isRemoved() || diamondBlock.getItem().isEmpty(),
+                    "diamond-block ItemEntity still contains the collected item");
+            require(gravel.isAlive() && gravel.getItem().getCount() == 1,
+                    "low-priority gravel was collected without a concrete need");
+            npc.discard();
+            diamondBlock.discard();
+            gravel.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            helper.succeed();
+        });
     }
 
     private static void verifyCommands(GameTestHelper helper) {
