@@ -1,0 +1,67 @@
+package dev.shuterok.smartplayers.market;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
+import dev.shuterok.smartplayers.sim.NpcToolCrafting;
+
+/** Need-driven market demand shared by virtual survival buyers. */
+public final class NpcMarketDemand {
+    private NpcMarketDemand() {
+    }
+
+    /**
+     * Quantity a buyer can productively use in its current progression.
+     * Zero means the item is not currently useful to this NPC.
+     */
+    public static int wantedQuantity(NpcProfile buyer, String itemId) {
+        if (buyer == null || itemId == null || itemId.isBlank()) return 0;
+
+        if ("minecraft:diamond".equals(itemId)) {
+            int toolTier = NpcToolCrafting.tierOf(buyer.equippedTool);
+            int toolNeed = toolTier < 4 ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
+            int armorNeed = "minecraft:diamond".equals(NpcMarketplace.nextArmorIngredient(buyer))
+                    ? NpcMarketplace.nextArmorIngredientCount(buyer, itemId) : 0;
+            return Math.max(toolNeed, armorNeed);
+        }
+        if ("minecraft:netherite_ingot".equals(itemId)) {
+            boolean toolUpgrade = NpcToolCrafting.tierOf(buyer.equippedTool) == 4;
+            boolean armorUpgrade = "minecraft:netherite_ingot".equals(
+                    NpcMarketplace.nextArmorIngredient(buyer));
+            return toolUpgrade || armorUpgrade ? Math.max(0, 1 - buyer.countItem(itemId)) : 0;
+        }
+        if ("minecraft:iron_ingot".equals(itemId)) {
+            boolean toolUpgrade = "minecraft:iron_ingot".equals(NpcMarketplace.nextToolIngredient(buyer));
+            boolean armorUpgrade = "minecraft:iron_ingot".equals(NpcMarketplace.nextArmorIngredient(buyer));
+            if (!toolUpgrade && !armorUpgrade) return 0;
+            int toolNeed = toolUpgrade ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
+            int armorNeed = armorUpgrade
+                    ? NpcMarketplace.nextArmorIngredientCount(buyer, itemId) : 0;
+            return Math.max(toolNeed, armorNeed);
+        }
+        if ("minecraft:emerald".equals(itemId)) {
+            return "trader".equals(buyer.profession)
+                    ? Math.max(0, 4 - buyer.countItem(itemId)) : 0;
+        }
+        if ("minecraft:gold_ingot".equals(itemId)) {
+            return "trader".equals(buyer.profession)
+                    ? Math.max(0, 4 - buyer.countItem(itemId)) : 0;
+        }
+        if (NpcProfile.isFood(itemId)) {
+            return buyer.hunger < 80
+                    ? Math.max(0, 3 - buyer.totalFood()) : 0;
+        }
+        if ("minecraft:cobblestone".equals(itemId)) {
+            return "minecraft:cobblestone".equals(NpcMarketplace.nextToolIngredient(buyer))
+                    ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
+        }
+        return 0;
+    }
+
+    /** A listing must be at least 50% below the reference value to trigger a bargain buy. */
+    public static boolean isBargain(long totalPrice, int quantity, int fairUnitPrice) {
+        if (totalPrice <= 0L || quantity <= 0 || fairUnitPrice <= 0) return false;
+        long referenceValue = (long) fairUnitPrice * quantity;
+        long discountCeiling = Math.max(1L, referenceValue / 2L);
+        return totalPrice <= discountCeiling;
+    }
+}
