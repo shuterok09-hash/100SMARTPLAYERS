@@ -63,6 +63,8 @@ public final class NpcProfile {
     public int homeZ;
     public String lastAction = "spawned";
     public String deathCause = "";
+    /** Persisted live/virtual settlement buildings: pending|x|y|z or built|x|y|z. */
+    public Map<String, String> structureSites = new HashMap<>();
     public Map<String, Integer> inventory = new HashMap<>();
 
     public NpcProfile() {
