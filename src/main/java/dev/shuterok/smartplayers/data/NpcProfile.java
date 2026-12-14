@@ -63,6 +63,10 @@ public final class NpcProfile {
     public long activeTaskSince;
     public long activeTaskDeadline;
     public int taskSwitches;
+    /** Last live combat target and health snapshot for the combat-progress watchdog. */
+    public String combatTargetId = "";
+    public float combatTargetHealth = -1.0F;
+    public long combatLastProgressTick;
     /** Per-task exponential backoff after repeated unreachable or failed objectives. */
     public Map<String, Long> taskCooldowns = new HashMap<>();
     public Map<String, Integer> taskFailures = new HashMap<>();

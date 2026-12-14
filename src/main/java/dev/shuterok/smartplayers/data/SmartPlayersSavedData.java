@@ -642,6 +642,9 @@ public final class SmartPlayersSavedData extends SavedData {
             profile.taskFailures.entrySet().removeIf(task -> task.getKey() == null || task.getKey().isBlank()
                     || task.getValue() == null || task.getValue() <= 0);
             profile.taskFailures.replaceAll((task, failures) -> Math.min(10, failures));
+            if (profile.combatTargetId == null) profile.combatTargetId = "";
+            if (!Float.isFinite(profile.combatTargetHealth)) profile.combatTargetHealth = -1.0F;
+            profile.combatLastProgressTick = Math.max(0L, profile.combatLastProgressTick);
             profile.constructionClearingProgress = Math.max(0, profile.constructionClearingProgress);
             Map<String, Integer> sanitizedDeathInventory = new LinkedHashMap<>();
             for (Map.Entry<String, Integer> item : profile.pendingDeathInventory.entrySet()) {

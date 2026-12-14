@@ -26,6 +26,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
@@ -73,16 +74,32 @@ public final class LiveNpcBrain {
         }
         maintainHunger(level, npc, profile);
         long now = level.getGameTime();
-        if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) {
+        LivingEntity currentTarget = npc.getTarget();
+        if (currentTarget != null && NpcCombatTaskWatchdog.isRejected(
+                profile, currentTarget.getUUID().toString(), now)) {
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            currentTarget = null;
+        }
+        if (currentTarget == null) acquireHostileTarget(level, npc, profile, data);
+        currentTarget = npc.getTarget();
+        if (currentTarget != null) {
             NpcTaskPlanner.activate(profile, "combat", now);
-            NpcTaskPlanner.renew(profile, now, 1_200L);
+            boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
+                    currentTarget.getUUID().toString(), currentTarget.getHealth(), now);
+            if (NpcCombatTaskWatchdog.timedOut(profile, now, 1_200L)) {
+                NpcCombatTaskWatchdog.reject(profile, currentTarget.getUUID().toString(), now + 1_200L);
+                npc.setTarget(null);
+                npc.getNavigation().stop();
+                NpcTaskPlanner.fail(profile, now);
+                profile.lastAction = "abandoned unreachable combat target " + currentTarget.getName().getString();
+                data.changed();
+            } else if (combatProgress) {
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+            }
             return;
         }
-        if (npc.getTarget() != null) {
-            NpcTaskPlanner.activate(profile, "combat", now);
-            NpcTaskPlanner.renew(profile, now, 1_200L);
-            return;
-        }
+        NpcCombatTaskWatchdog.reset(profile);
         if (obeyPlayerCommand(level, npc, profile)) {
             NpcTaskPlanner.activate(profile, "command", now);
             NpcTaskPlanner.renew(profile, now, 1_200L);
@@ -102,7 +119,7 @@ public final class LiveNpcBrain {
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = profile.homeFurnished && !profile.virtualHomePending
                 && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
-        boolean inventoryHasRoom = profile.hasFreeInventorySlot();
+        boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
                 new NpcTaskPlanner.Candidate("construction",
@@ -398,11 +415,13 @@ public final class LiveNpcBrain {
                                                   NpcProfile profile, SmartPlayersSavedData data) {
         int foodReserve = "hunter".equals(profile.profession) ? 8 : 2;
         boolean shouldHunt = profile.totalFood() < foodReserve
-                && ("hunter".equals(profile.profession) || profile.hunger <= 50);
+                && ("hunter".equals(profile.profession) || profile.hunger <= 65);
         if (shouldHunt) {
             double huntRadius = "hunter".equals(profile.profession) ? 14.0D : 10.0D;
             for (Animal animal : level.getEntitiesOfClass(Animal.class, npc.getBoundingBox().inflate(huntRadius),
-                    candidate -> isHuntable(candidate))) {
+                    candidate -> isHuntable(candidate)
+                            && !NpcCombatTaskWatchdog.isRejected(profile,
+                                    candidate.getUUID().toString(), level.getGameTime()))) {
                 npc.setTarget(animal);
                 profile.lastAction = "hunting for food";
                 return true;
@@ -411,7 +430,9 @@ public final class LiveNpcBrain {
 
         for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
                 npc.getBoundingBox().inflate(16.0D),
-                candidate -> candidate != npc && candidate.isAlive())) {
+                candidate -> candidate != npc && candidate.isAlive()
+                        && !NpcCombatTaskWatchdog.isRejected(profile,
+                                candidate.getUUID().toString(), level.getGameTime()))) {
             NpcProfile otherProfile = data.profile(other.getUUID().toString());
             if (otherProfile != null && NpcClanEngine.isHostileToNpc(data, profile, otherProfile)) {
                 npc.setTarget(other);
@@ -421,7 +442,8 @@ public final class LiveNpcBrain {
         }
 
         for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class,
-                npc.getBoundingBox().inflate(14.0D))) {
+                npc.getBoundingBox().inflate(14.0D), candidate -> !NpcCombatTaskWatchdog.isRejected(
+                        profile, candidate.getUUID().toString(), level.getGameTime()))) {
             if (NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())) {
                 npc.setTarget(player);
                 profile.lastAction = "fighting " + player.getName().getString();
