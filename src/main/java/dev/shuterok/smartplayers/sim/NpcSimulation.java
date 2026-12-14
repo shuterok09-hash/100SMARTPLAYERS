@@ -191,6 +191,10 @@ public final class NpcSimulation {
 
     private static void materializeNearby(ServerLevel level, SmartPlayersSavedData data) {
         for (NpcProfile profile : data.profiles.values()) {
+            if (profile.pendingDeathDrops) {
+                materializePendingDeathLoot(level, data, profile);
+                continue;
+            }
             if (!profile.alive) continue;
 
             if (profile.virtualHomePending) {
@@ -219,6 +223,59 @@ public final class NpcSimulation {
             entity.setHealth(Math.max(1.0F, Math.min(20.0F, profile.health)));
             level.addFreshEntity(entity);
         }
+    }
+
+    private static void materializePendingDeathLoot(ServerLevel level, SmartPlayersSavedData data,
+                                                      NpcProfile profile) {
+        BlockPos savedPosition = new BlockPos(profile.x, profile.y, profile.z);
+        // Only use a chunk that is already loaded for ordinary gameplay. Never request one here.
+        if (!level.hasChunkAt(savedPosition)) return;
+
+        int dropY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.x, profile.z);
+        double dropX = profile.x + 0.5D;
+        double dropZ = profile.z + 0.5D;
+        for (var entry : new ArrayList<>(profile.inventory.entrySet())) {
+            Item item;
+            try {
+                item = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(entry.getKey()));
+            } catch (RuntimeException exception) {
+                profile.inventory.remove(entry.getKey());
+                continue;
+            }
+            if (item == net.minecraft.world.item.Items.AIR) {
+                profile.inventory.remove(entry.getKey());
+                continue;
+            }
+            int remaining = Math.max(0, entry.getValue());
+            int stackLimit = Math.max(1, new net.minecraft.world.item.ItemStack(item).getMaxStackSize());
+            while (remaining > 0) {
+                int count = Math.min(stackLimit, remaining);
+                level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
+                        level, dropX, dropY + 0.25D, dropZ,
+                        new net.minecraft.world.item.ItemStack(item, count)));
+                remaining -= count;
+            }
+            profile.inventory.remove(entry.getKey());
+        }
+
+        if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
+            try {
+                Item item = BuiltInRegistries.ITEM.getValue(
+                        net.minecraft.resources.Identifier.parse(profile.equippedTool));
+                if (item != net.minecraft.world.item.Items.AIR) {
+                    level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
+                            level, dropX, dropY + 0.25D, dropZ, new net.minecraft.world.item.ItemStack(item)));
+                }
+            } catch (RuntimeException ignored) {
+                // Invalid legacy equipment is discarded rather than keeping the death queue stuck forever.
+            }
+            profile.equippedTool = "";
+        }
+
+        profile.pendingDeathDrops = false;
+        profile.y = dropY;
+        profile.lastAction = "dropped inventory at death location";
+        data.changed();
     }
 
     private static void advance(ServerLevel level, SmartPlayersSavedData data, NpcProfile profile) {

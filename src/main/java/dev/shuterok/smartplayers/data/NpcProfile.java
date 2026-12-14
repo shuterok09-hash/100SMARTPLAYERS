@@ -33,6 +33,8 @@ public final class NpcProfile {
     public int health = 20;
     public int hunger = 100;
     public boolean alive = true;
+    /** Off-screen death loot must be spawned only when its chunk is naturally loaded. */
+    public boolean pendingDeathDrops;
     public boolean homeBuilt;
     /** A shelter planned in the virtual simulation, awaiting safe placement in a loaded chunk. */
     public boolean virtualHomePending;

@@ -333,6 +333,7 @@ public final class CommonEvents {
             }
             profile.equippedTool = "";
         }
+        profile.pendingDeathDrops = false;
     }
 
     private static long killReward(Entity victim) {

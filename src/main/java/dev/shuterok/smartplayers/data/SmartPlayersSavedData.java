@@ -192,6 +192,8 @@ public final class SmartPlayersSavedData extends SavedData {
         profile.health = 0;
         profile.deaths++;
         profile.deathCause = cause == null ? "unknown" : cause;
+        profile.pendingDeathDrops = !profile.inventory.isEmpty()
+                || (profile.equippedTool != null && !profile.equippedTool.isBlank());
         profile.lastAction = "died";
         removeNpcFromClan(npcUuid);
         setDirty();
