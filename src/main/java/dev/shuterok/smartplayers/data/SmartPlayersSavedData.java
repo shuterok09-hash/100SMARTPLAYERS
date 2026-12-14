@@ -293,11 +293,10 @@ public final class SmartPlayersSavedData extends SavedData {
     public void disbandClan(String clanId) {
         NpcClan clan = clans.remove(clanId);
         if (clan == null) return;
-        for (String npcUuid : clan.npcMembers) {
-            NpcProfile profile = profiles.get(npcUuid);
-            if (profile != null) profile.clanId = "";
+        for (NpcProfile profile : profiles.values()) {
+            if (clanId.equals(profile.clanId)) profile.clanId = "";
         }
-        for (String playerUuid : clan.playerMembers) playerClans.remove(playerUuid);
+        playerClans.entrySet().removeIf(entry -> clanId.equals(entry.getValue()));
         removeClanReferences(clanId);
         setDirty();
     }
@@ -453,7 +452,8 @@ public final class SmartPlayersSavedData extends SavedData {
             else clan.npcMembers.clear();
             if (clan.playerMembers == null) clan.playerMembers = new LinkedHashSet<>();
             else clan.playerMembers.clear();
-            clan.territoryRadius = clamp(clan.territoryRadius, 16, 512);
+            clan.territoryRadius = clan.territoryRadius <= 0
+                    ? 96 : clamp(clan.territoryRadius, 16, 512);
             clan.treasury = Math.max(0L, Math.min(clan.treasury, Long.MAX_VALUE / 2L));
         }
 

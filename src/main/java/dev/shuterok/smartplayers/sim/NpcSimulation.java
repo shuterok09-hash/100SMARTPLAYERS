@@ -240,7 +240,8 @@ public final class NpcSimulation {
                     String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
                     if (level.destroyBlock(resource, false)) {
                         profile.addItem(itemId, 1);
-                        profile.coins += oreReward(itemId);
+                        profile.coins = SmartPlayersSavedData.saturatingAdd(
+                                profile.coins, oreReward(itemId), Long.MAX_VALUE / 2L);
                         profile.lastAction = "gathered " + itemId;
                     }
                 }
@@ -274,13 +275,13 @@ public final class NpcSimulation {
             case "lumberjack", "builder" -> {
                 int amount = 1 + (random.nextInt(100) < 18 ? 1 : 0);
                 profile.addItem("minecraft:oak_log", amount);
-                profile.coins += amount;
+                profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, amount, Long.MAX_VALUE / 2L);
                 profile.lastAction = "gathered oak logs while travelling";
             }
             case "miner" -> {
                 if (profile.equippedTool == null || profile.equippedTool.isBlank()) {
                     profile.addItem("minecraft:oak_log", 1);
-                    profile.coins += 1L;
+                    profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 1L, Long.MAX_VALUE / 2L);
                     profile.lastAction = "collected wood for a mining tool";
                 } else {
                     int roll = random.nextInt(100);
@@ -290,7 +291,8 @@ public final class NpcSimulation {
                             : roll < 98 ? "minecraft:raw_gold"
                             : "minecraft:diamond";
                     profile.addItem(ore, 1);
-                    profile.coins += oreReward(ore);
+                    profile.coins = SmartPlayersSavedData.saturatingAdd(
+                            profile.coins, oreReward(ore), Long.MAX_VALUE / 2L);
                     profile.lastAction = "mined " + ore + " while off-screen";
                 }
             }
@@ -312,7 +314,7 @@ public final class NpcSimulation {
                     default -> "minecraft:chicken";
                 };
                 profile.addItem(meat, 1);
-                profile.coins += 2L;
+                profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
                 profile.lastAction = "hunted " + meat + " while off-screen";
             }
             case "trader" -> {
@@ -323,7 +325,7 @@ public final class NpcSimulation {
                     default -> "minecraft:oak_planks";
                 };
                 profile.addItem(good, 1 + (random.nextInt(100) < 20 ? 1 : 0));
-                profile.coins += 1L;
+                profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 1L, Long.MAX_VALUE / 2L);
                 profile.lastAction = "traded for " + good + " while off-screen";
             }
             default -> {

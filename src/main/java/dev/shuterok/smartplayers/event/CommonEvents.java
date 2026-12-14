@@ -168,7 +168,7 @@ public final class CommonEvents {
         } else if (attacker instanceof SmartPlayerEntity npc) {
             NpcProfile profile = data.profile(npc.getUUID().toString());
             if (profile != null) {
-                profile.coins += killReward(victim);
+                data.addNpcCoins(profile.uuid, killReward(victim));
                 profile.kills++;
                 String meat = meatFor(victim);
                 if (!meat.isBlank()) profile.addItem("minecraft:" + meat, 1 + (int) (profile.kills % 2));
@@ -206,8 +206,9 @@ public final class CommonEvents {
             }
             if (item == Items.AIR) continue;
             int remaining = entry.getValue();
+            int stackLimit = Math.max(1, new ItemStack(item).getMaxStackSize());
             while (remaining > 0) {
-                int count = Math.min(64, remaining);
+                int count = Math.min(stackLimit, remaining);
                 ItemStack stack = new ItemStack(item, count);
                 level.addFreshEntity(new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), stack));
                 remaining -= count;

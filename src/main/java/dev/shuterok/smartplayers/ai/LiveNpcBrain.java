@@ -92,7 +92,8 @@ public final class LiveNpcBrain {
         String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
         if (level.destroyBlock(target, false)) {
             profile.addItem(itemId, 1);
-            profile.coins += "miner".equals(profile.profession) ? oreReward(itemId) : 1L;
+            long reward = "miner".equals(profile.profession) ? oreReward(itemId) : 1L;
+            data.addNpcCoins(profile.uuid, reward);
             profile.lastAction = "gathered " + itemId;
             craftTools(profile);
             equipTool(npc, profile);
@@ -204,6 +205,7 @@ public final class LiveNpcBrain {
     }
 
     private static void equipTool(SmartPlayerEntity npc, NpcProfile profile) {
+        npc.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
         if (!npc.getMainHandItem().isEmpty() || profile.equippedTool == null) return;
         ItemStack tool = switch (profile.equippedTool) {
             case "minecraft:wooden_pickaxe" -> new ItemStack(Items.WOODEN_PICKAXE);

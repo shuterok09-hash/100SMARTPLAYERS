@@ -4,6 +4,7 @@ import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -32,6 +33,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
         this.setPersistenceRequired();
+        this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
         this.xpReward = 4;
     }
 
@@ -65,6 +67,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public void initializeProfile(String name, int groupId) {
+        this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
         this.npcName = name;
         this.groupId = groupId;
         this.setCustomName(Component.literal(name));
@@ -120,6 +123,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     @Override
     protected void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
+        this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
         this.groupId = input.getIntOr("SmartPlayersGroup", -1);
         this.npcName = input.getStringOr("SmartPlayersName", "Player");
         if (!this.npcName.isBlank()) {

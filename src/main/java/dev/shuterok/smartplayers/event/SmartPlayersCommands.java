@@ -225,8 +225,9 @@ public final class SmartPlayersCommands {
             if (item == net.minecraft.world.item.Items.AIR) continue;
 
             int remaining = amount;
+            int stackLimit = Math.max(1, new ItemStack(item).getMaxStackSize());
             while (remaining > 0) {
-                int count = Math.min(64, remaining);
+                int count = Math.min(stackLimit, remaining);
                 ItemStack stack = new ItemStack(item, count);
                 if (!player.getInventory().add(stack)) {
                     player.level().addFreshEntity(new ItemEntity(
