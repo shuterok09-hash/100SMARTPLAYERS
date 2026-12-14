@@ -12,7 +12,6 @@ permissions:
 
 jobs:
   build:
-    # Re-trigger hosted CI with the current repository visibility/settings.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -30,8 +29,12 @@ jobs:
       - name: Verify Gradle Wrapper
         run: ./gradlew --version
 
-      - name: Build and test
+      - name: Build and unit test
         run: ./gradlew --no-daemon clean build
+
+      - name: Run NeoForge world and gameplay integration tests
+        run: ./gradlew --no-daemon runGameTestServer
+        timeout-minutes: 15
 
       - name: Publish latest JAR to rolling GitHub Release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

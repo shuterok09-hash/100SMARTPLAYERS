@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers;
 import com.mojang.logging.LogUtils;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.event.CommonEvents;
+import dev.shuterok.smartplayers.test.ModGameTests;
 import org.slf4j.Logger;
 
 import net.neoforged.bus.api.IEventBus;
@@ -18,7 +19,9 @@ public final class SmartPlayersMod {
     public SmartPlayersMod(IEventBus modEventBus, ModContainer modContainer) {
         ModEntities.ENTITY_TYPES.register(modEventBus);
         modEventBus.addListener(ModEntities::registerAttributes);
+        ModGameTests.register(modEventBus);
         NeoForge.EVENT_BUS.register(new CommonEvents());
+        NeoForge.EVENT_BUS.addListener(ModGameTests::captureCommands);
         LOGGER.info("100 Smart Players loaded for Minecraft 26.4 / NeoForge.");
     }
 }

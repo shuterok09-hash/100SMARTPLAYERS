@@ -1,0 +1,234 @@
+package dev.shuterok.smartplayers.test;
+
+import com.mojang.serialization.JsonOps;
+import dev.shuterok.smartplayers.SmartPlayersMod;
+import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.entity.ModEntities;
+import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
+import com.mojang.brigadier.tree.RootCommandNode;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.gametest.framework.FunctionGameTestInstance;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.TestData;
+import net.minecraft.gametest.framework.TestEnvironmentDefinition;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.border.WorldBorder;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.RegisterGameTestsEvent;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/**
+ * Runtime smoke tests. Unlike the JUnit policy tests, these only pass after a real
+ * NeoForge GameTestServer has booted, loaded a world and run the mod lifecycle.
+ */
+public final class ModGameTests {
+    private static volatile RootCommandNode<CommandSourceStack> registeredCommandRoot;
+
+    private static final DeferredRegister<Consumer<GameTestHelper>> TEST_FUNCTIONS =
+            DeferredRegister.create(BuiltInRegistries.TEST_FUNCTION, SmartPlayersMod.MOD_ID);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> POPULATION =
+            TEST_FUNCTIONS.register("world_population", () -> ModGameTests::verifyPopulation);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ENTITY =
+            TEST_FUNCTIONS.register("npc_entity_spawn", () -> ModGameTests::verifyEntitySpawn);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMANDS =
+            TEST_FUNCTIONS.register("command_registration", () -> ModGameTests::verifyCommands);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PERSISTENCE =
+            TEST_FUNCTIONS.register("saved_data_round_trip", () -> ModGameTests::verifyPersistence);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> TICK =
+            TEST_FUNCTIONS.register("simulation_ticks", () -> ModGameTests::verifySimulationTicks);
+
+    private ModGameTests() {
+    }
+
+    public static void captureCommands(RegisterCommandsEvent event) {
+        registeredCommandRoot = event.getDispatcher().getRoot();
+    }
+
+    public static void register(IEventBus modEventBus) {
+        TEST_FUNCTIONS.register(modEventBus);
+        modEventBus.addListener(ModGameTests::registerTests);
+    }
+
+    private static void registerTests(RegisterGameTestsEvent event) {
+        Holder<TestEnvironmentDefinition<?>> environment = event.registerEnvironment(
+                Identifier.fromNamespaceAndPath(SmartPlayersMod.MOD_ID, "empty_world"),
+                new TestEnvironmentDefinition.AllOf(List.of())
+        );
+        TestData<Holder<TestEnvironmentDefinition<?>>> data = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 240, 0, true
+        );
+
+        registerTest(event, "world_population", POPULATION, data);
+        registerTest(event, "npc_entity_spawn", ENTITY, data);
+        registerTest(event, "command_registration", COMMANDS, data);
+        registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
+        registerTest(event, "simulation_ticks", TICK, data);
+    }
+
+    private static void registerTest(
+            RegisterGameTestsEvent event,
+            String name,
+            DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> function,
+            TestData<Holder<TestEnvironmentDefinition<?>>> data
+    ) {
+        Identifier id = Identifier.fromNamespaceAndPath(SmartPlayersMod.MOD_ID, name);
+        ResourceKey<Consumer<GameTestHelper>> functionKey = ResourceKey.create(
+                net.minecraft.core.registries.Registries.TEST_FUNCTION, function.getId());
+        event.registerTest(id, new FunctionGameTestInstance(functionKey, data));
+    }
+
+    private static void verifyPopulation(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
+        require(data.populationCreated, "populationCreated was not set during ServerStartedEvent");
+        require(data.profiles.size() == 100,
+                "expected exactly 100 NPC profiles, got " + data.profiles.size());
+        require(data.npcClansSeeded, "initial NPC clans were not seeded");
+
+        Set<String> names = new HashSet<>();
+        for (var entry : data.profiles.entrySet()) {
+            NpcProfile profile = entry.getValue();
+            require(profile != null, "null NPC profile in saved data");
+            require(entry.getKey().equals(profile.uuid), "profile map key does not match NPC UUID");
+            require(names.add(profile.name), "duplicate NPC name: " + profile.name);
+            require(NpcProfile.isProfession(profile.profession),
+                    "invalid NPC profession for " + profile.name + ": " + profile.profession);
+            require(profile.x >= -500 && profile.x <= 499, "NPC X coordinate outside world area");
+            require(profile.z >= -500 && profile.z <= 499, "NPC Z coordinate outside world area");
+            require(profile.groupId >= -1, "invalid starter-group ID");
+            UUID.fromString(profile.uuid);
+        }
+
+        WorldBorder border = server.overworld().getWorldBorder();
+        require(Math.abs(border.getSize() - 1000.0D) < 0.01D,
+                "world border size is not 1000 blocks: " + border.getSize());
+        require(Math.abs(border.getCenterX()) < 0.01D && Math.abs(border.getCenterZ()) < 0.01D,
+                "world border is not centered at 0,0");
+
+        for (var clan : data.clans.values()) {
+            for (String npcId : clan.npcMembers) {
+                NpcProfile member = data.profile(npcId);
+                require(member != null && member.alive && clan.id.equals(member.clanId),
+                        "NPC clan member index is inconsistent");
+            }
+        }
+        helper.succeed();
+    }
+
+    private static void verifyEntitySpawn(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "registered SmartPlayer entity type could not create an entity");
+
+        npc.initializeProfile("GameTest NPC", -1);
+        require(npc.getMaxHealth() > 0.0F, "NPC max-health attribute is missing");
+        var pos = helper.absolutePos(net.minecraft.core.BlockPos.ZERO).above();
+        npc.snapTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected a new SmartPlayer entity");
+        require(level.getEntity(npc.getUUID()) == npc, "spawned NPC is not present in the server level");
+        npc.discard();
+        helper.succeed();
+    }
+
+    private static void verifyCommands(GameTestHelper helper) {
+        RootCommandNode<CommandSourceStack> root = registeredCommandRoot;
+        require(root != null, "RegisterCommandsEvent was not observed");
+        require(root.getChild("sp") != null, "root command /sp was not registered");
+        require(root.getChild("money") != null, "root command /money was not registered");
+        require(root.getChild("ah") != null, "root command /ah was not registered");
+        helper.succeed();
+    }
+
+    private static void verifyPersistence(GameTestHelper helper) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(helper.getLevel().getServer());
+        NpcProfile profile = data.profiles.values().stream().findFirst()
+                .orElseThrow(() -> new IllegalStateException("there are no NPC profiles to save"));
+
+        profile.addItem("minecraft:oak_log", 12);
+        profile.equippedTool = "minecraft:wooden_pickaxe";
+        profile.equippedToolDamage = 9;
+
+        UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000000123");
+        data.ensureStartingBalance(playerId, 321L);
+        long listingId = data.createListing(playerId.toString(), "GameTestPlayer", "minecraft:diamond", 50L);
+
+        var encoded = SmartPlayersSavedData.CODEC.encodeStart(JsonOps.INSTANCE, data).result()
+                .orElseThrow(() -> new IllegalStateException("SavedData codec failed to encode"));
+        SmartPlayersSavedData restored = SmartPlayersSavedData.CODEC.parse(JsonOps.INSTANCE, encoded).result()
+                .orElseThrow(() -> new IllegalStateException("SavedData codec failed to decode"));
+
+        require(restored.populationCreated, "population flag was lost during save/load");
+        require(restored.profiles.size() == data.profiles.size(), "NPC population changed during save/load");
+        NpcProfile restoredProfile = restored.profile(profile.uuid);
+        require(restoredProfile != null, "NPC profile was lost during save/load");
+        require(restoredProfile.countItem("minecraft:oak_log") == 12, "NPC inventory was not persisted");
+        require(restoredProfile.equippedToolDamage == 9, "tool durability was not persisted");
+        require(restored.getBalance(playerId) == 321L, "player wallet was not persisted");
+        require(restored.auction.containsKey(listingId), "auction listing was not persisted");
+
+        var encodedNbt = SmartPlayersSavedData.CODEC.encodeStart(NbtOps.INSTANCE, data).result()
+                .orElseThrow(() -> new IllegalStateException("SavedData codec failed to encode as NBT"));
+        require(encodedNbt instanceof CompoundTag,
+                "SavedData must encode to a structured NBT compound, not a single UTF string");
+        SmartPlayersSavedData restoredFromNbt = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, encodedNbt).result()
+                .orElseThrow(() -> new IllegalStateException("SavedData codec failed to decode from NBT"));
+        require(restoredFromNbt.profiles.size() == data.profiles.size(),
+                "NPC profiles were lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.profile(profile.uuid).countItem("minecraft:oak_log") == 12,
+                "NPC inventory was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.getBalance(playerId) == 321L,
+                "wallet was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.auction.containsKey(listingId),
+                "auction listing was lost in the actual NBT codec round-trip");
+
+        var legacyString = net.minecraft.nbt.StringTag.valueOf(
+                "{\"nextListingId\":7,\"populationCreated\":true}");
+        SmartPlayersSavedData restoredLegacy = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, legacyString).result()
+                .orElseThrow(() -> new IllegalStateException("Legacy string save could not be decoded"));
+        require(restoredLegacy.populationCreated && restoredLegacy.nextListingId == 7L,
+                "legacy single-string save migration failed");
+        helper.succeed();
+    }
+
+    private static void verifySimulationTicks(GameTestHelper helper) {
+        helper.runAfterDelay(140, () -> {
+            SmartPlayersSavedData data = SmartPlayersSavedData.get(helper.getLevel().getServer());
+            require(data.profiles.size() == 100, "NPC profiles disappeared during server ticks");
+            for (NpcProfile profile : data.profiles.values()) {
+                require(profile.hunger >= 0 && profile.hunger <= 100,
+                        "NPC hunger escaped the valid range: " + profile.name);
+                require(profile.health >= 0.0F && profile.health <= 20.0F,
+                        "NPC health escaped the valid range: " + profile.name);
+            }
+            helper.succeed();
+        });
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new IllegalStateException(message);
+    }
+}
