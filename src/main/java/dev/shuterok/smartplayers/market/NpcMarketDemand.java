@@ -1,7 +1,6 @@
 package dev.shuterok.smartplayers.market;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
-import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 
 /** Need-driven market demand shared by virtual survival buyers. */
@@ -55,6 +54,12 @@ public final class NpcMarketDemand {
                     ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
         }
         return 0;
+    }
+
+    /** Keep a fixed survival reserve and never spend more than one third of the wallet per cycle. */
+    public static long spendableBudget(long coins) {
+        if (coins <= 5L) return 0L;
+        return Math.min(coins - 5L, Math.max(1L, coins / 3L));
     }
 
     /** A listing must be at least 50% below the reference value to trigger a bargain buy. */
