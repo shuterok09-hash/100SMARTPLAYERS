@@ -63,13 +63,14 @@ public final class LiveNpcBrain {
 
         BlockPos target = npc.getTargetLog();
         if (target != null && (!level.hasChunkAt(target)
-                || !isTargetResource(level.getBlockState(target), profile.profession))) {
+                || !isTargetResource(level.getBlockState(target), profile))) {
             npc.setTargetLog(null);
             target = null;
         }
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
             target = "miner".equals(profile.profession)
+                    && profile.equippedTool != null && !profile.equippedTool.isBlank()
                     ? findNearestOre(level, npc.blockPosition())
                     : findNearestLog(level, npc.blockPosition());
             npc.setNextResourceSearch(level.getGameTime() + 100L);
@@ -206,8 +207,9 @@ public final class LiveNpcBrain {
         if (!tool.isEmpty()) npc.setItemSlot(EquipmentSlot.MAINHAND, tool);
     }
 
-    private static boolean isTargetResource(BlockState state, String profession) {
-        if ("miner".equals(profession)) {
+    private static boolean isTargetResource(BlockState state, NpcProfile profile) {
+        if ("miner".equals(profile.profession) && profile.equippedTool != null
+                && !profile.equippedTool.isBlank()) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
             return path.endsWith("_ore");
         }

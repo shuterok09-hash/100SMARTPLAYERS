@@ -289,7 +289,11 @@ public final class NpcSimulation {
     }
 
     private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {
-        if ("miner".equals(profile.profession)) return findNearbyOre(level, profile);
+        if ("miner".equals(profile.profession)) {
+            return profile.equippedTool == null || profile.equippedTool.isBlank()
+                    ? findNearbyLog(level, profile, 7)
+                    : findNearbyOre(level, profile);
+        }
         if ("farmer".equals(profile.profession)) return findNearbyBerry(level, profile);
         if ("trader".equals(profile.profession) || "hunter".equals(profile.profession)) return null;
         return findNearbyLog(level, profile, 7);
