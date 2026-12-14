@@ -68,11 +68,9 @@ public final class NpcSettlementBuilder {
         List<String> order = new ArrayList<>();
         order.add(primaryFacilityId(profile));
         order.add("warehouse");
-        if ("builder".equals(profile.profession) || "trader".equals(profile.profession)) {
-            order.add("enchanting_hall");
-        } else if ("hunter".equals(profile.profession)) {
-            order.add("watchtower");
-        }
+        // Enchanting is a shared late-game progression goal for every profession.
+        order.add("enchanting_hall");
+        if ("hunter".equals(profile.profession)) order.add("watchtower");
         return order;
     }
 
@@ -117,13 +115,25 @@ public final class NpcSettlementBuilder {
         return state != null && state.startsWith(BUILT + "|");
     }
 
+    /** Returns the saved world position of a completed facility. */
+    public static BlockPos facilityPosition(NpcProfile profile, String id) {
+        if (!hasBuiltFacility(profile, id)) return null;
+        return decode(sites(profile).get(id));
+    }
+
+    /** Standing position immediately outside a completed facility entrance. */
+    public static BlockPos facilityWorkPosition(NpcProfile profile, String id) {
+        BlockPos base = facilityPosition(profile, id);
+        return base == null ? null : base.offset(0, 1, 5);
+    }
+
     public static boolean canAfford(NpcProfile profile, String id) {
         Spec spec = SPECS.get(id);
         if (profile == null || spec == null
                 || profile.totalLogs() < spec.logs()
                 || NpcHouseBuilder.totalStone(profile) < spec.stone()) return false;
         if ("enchanting_hall".equals(id)) {
-            return profile.countItem("minecraft:bookshelf") >= 8
+            return profile.countItem("minecraft:bookshelf") >= 15
                     && profile.countItem("minecraft:enchanting_table") >= 1
                     && profile.countItem("minecraft:diamond") >= 2
                     && profile.countItem("minecraft:obsidian") >= 4;

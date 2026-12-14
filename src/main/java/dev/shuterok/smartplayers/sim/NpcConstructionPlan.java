@@ -196,7 +196,11 @@ final class NpcConstructionPlan {
                 for (BlockPos shelf : List.of(base.offset(-2, 1, 0), base.offset(2, 1, 0),
                         base.offset(0, 1, -2), base.offset(0, 1, 2),
                         base.offset(-2, 1, -2), base.offset(2, 1, -2),
-                        base.offset(-2, 1, 2), base.offset(2, 1, 2))) {
+                        base.offset(-2, 1, 2), base.offset(2, 1, 2),
+                        base.offset(-2, 1, -1), base.offset(-2, 1, 1),
+                        base.offset(2, 1, -1), base.offset(2, 1, 1),
+                        base.offset(-1, 1, -2), base.offset(1, 1, -2),
+                        base.offset(-1, 1, 2))) {
                     put(blocks, shelf, Blocks.BOOKSHELF.defaultBlockState());
                 }
             }

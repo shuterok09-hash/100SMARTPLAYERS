@@ -55,7 +55,7 @@ class NpcSettlementBuilderTest {
         builder.structureSites.put("warehouse", "built|30|64|20");
         builder.addItem("minecraft:oak_log", 24);
         builder.addItem("minecraft:stone", 48);
-        builder.addItem("minecraft:bookshelf", 8);
+        builder.addItem("minecraft:bookshelf", 15);
         builder.addItem("minecraft:enchanting_table", 1);
         builder.addItem("minecraft:diamond", 2);
         builder.addItem("minecraft:obsidian", 4);
@@ -64,6 +64,21 @@ class NpcSettlementBuilderTest {
         assertTrue(NpcSettlementBuilder.canAfford(builder, "enchanting_hall"));
         assertFalse(NpcSettlementBuilder.canAfford(
                 new NpcProfile("poor-library", "Poor", -1, 0, 64, 0), "enchanting_hall"));
+    }
+
+    @Test
+    void everyProfessionGetsTheSharedEnchantingHallAfterItsWarehouse() {
+        for (String profession : new String[]{"farmer", "lumberjack", "miner", "hunter", "trader", "builder"}) {
+            NpcProfile profile = new NpcProfile("hall-" + profession, "Hall", -1, 0, 64, 0);
+            profile.homeBuilt = true;
+            profile.homeTier = NpcHouseBuilder.MAX_TIER;
+            profile.profession = profession;
+            profile.structureSites.put(
+                    NpcSettlementBuilder.primaryFacilityId(profile), "built|10|64|10");
+            assertEquals("warehouse", NpcSettlementBuilder.nextDesiredFacilityId(profile));
+            profile.structureSites.put("warehouse", "built|20|64|20");
+            assertEquals("enchanting_hall", NpcSettlementBuilder.nextDesiredFacilityId(profile));
+        }
     }
 
     @Test
