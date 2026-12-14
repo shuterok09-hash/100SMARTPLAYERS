@@ -9,6 +9,7 @@ import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
+import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -62,9 +63,12 @@ public final class LiveNpcBrain {
         if (obeyPlayerCommand(level, npc, profile)) return;
         if (handleGroundPickup(level, npc, profile, data)) return;
 
-        if (!profile.homeBuilt && profile.totalLogs() >= 9 && buildShelter(level, npc, profile)) {
+        if (!profile.virtualHomePending
+                && NpcHouseBuilder.nextAffordableTier(profile) > 0
+                && NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile)) {
             npc.getNavigation().stop();
             npc.setTargetLog(null);
+            npc.resetNavigationProgress();
             data.changed();
             return;
         }
@@ -735,55 +739,4 @@ public final class LiveNpcBrain {
         return true;
     }
 
-    private static boolean buildShelter(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
-        int x = npc.blockPosition().getX();
-        int y = npc.blockPosition().getY() - 1;
-        int z = npc.blockPosition().getZ();
-        BlockPos floor = new BlockPos(x, y, z);
-
-        if (!level.hasChunkAt(floor) || level.getBlockState(floor).isAir()) return false;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                for (int dy = 1; dy <= 3; dy++) {
-                    BlockPos check = new BlockPos(x + dx, y + dy, z + dz);
-                    if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) return false;
-                }
-            }
-        }
-
-        if (!takeLogs(profile, 9)) return false;
-
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                level.setBlock(new BlockPos(x + dx, y, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
-                level.setBlock(new BlockPos(x + dx, y + 3, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
-                for (int dy = 1; dy <= 2; dy++) {
-                    boolean perimeter = Math.abs(dx) == 1 || Math.abs(dz) == 1;
-                    boolean doorway = dz == 1 && dx == 0 && dy == 1;
-                    if (perimeter && !doorway) {
-                        level.setBlock(new BlockPos(x + dx, y + dy, z + dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
-                    }
-                }
-            }
-        }
-
-        profile.homeBuilt = true;
-        profile.homeX = x;
-        profile.homeY = y;
-        profile.homeZ = z;
-        profile.lastAction = "built a shelter";
-        return true;
-    }
-
-    private static boolean takeLogs(NpcProfile profile, int count) {
-        int remaining = count;
-        for (String itemId : new java.util.ArrayList<>(profile.inventory.keySet())) {
-            if (!(itemId.endsWith("_log") || itemId.endsWith("_stem"))) continue;
-            int take = Math.min(remaining, profile.countItem(itemId));
-            if (take > 0) profile.takeItem(itemId, take);
-            remaining -= take;
-            if (remaining <= 0) return true;
-        }
-        return false;
-    }
 }
