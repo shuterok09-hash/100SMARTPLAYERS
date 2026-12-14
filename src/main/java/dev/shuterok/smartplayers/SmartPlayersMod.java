@@ -21,6 +21,7 @@ public final class SmartPlayersMod {
         modEventBus.addListener(ModEntities::registerAttributes);
         ModGameTests.register(modEventBus);
         NeoForge.EVENT_BUS.register(new CommonEvents());
+        NeoForge.EVENT_BUS.addListener(ModGameTests::captureCommands);
         LOGGER.info("100 Smart Players loaded for Minecraft 26.4 / NeoForge.");
     }
 }
