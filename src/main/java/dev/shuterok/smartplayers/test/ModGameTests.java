@@ -4,6 +4,7 @@ import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
@@ -76,6 +77,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
             TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SETTLEMENT_BUILDER =
+            TEST_FUNCTIONS.register("npc_settlement_builder", () -> ModGameTests::verifySettlementBuilder);
+
     private ModGameTests() {
     }
 
@@ -104,6 +108,7 @@ public final class ModGameTests {
         registerTest(event, "simulation_ticks", TICK, data);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
+        registerTest(event, "npc_settlement_builder", SETTLEMENT_BUILDER, data);
     }
 
     private static void registerTest(
@@ -365,6 +370,70 @@ public final class ModGameTests {
         helper.succeed();
     }
 
+    private static void verifySettlementBuilder(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -16; dx <= 16; dx++) {
+            for (int dz = -16; dz <= 16; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -16; dx <= 16; dx++) {
+            for (int dz = -16; dz <= 16; dz++) {
+                level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        NpcProfile profile = new NpcProfile(
+                "00000000-0000-0000-0000-000000000778", "Workshop Builder", -1,
+                center.getX(), center.getY() + 1, center.getZ());
+        profile.profession = "builder";
+        profile.homeBuilt = true;
+        profile.homeTier = NpcHouseBuilder.MAX_TIER;
+        profile.homeX = center.getX();
+        profile.homeY = center.getY();
+        profile.homeZ = center.getZ();
+        profile.homeStyle = "oak";
+        profile.homeStoneStyle = "cobblestone";
+        profile.addItem("minecraft:oak_log", 20);
+        profile.addItem("minecraft:cobblestone", 32);
+
+        var border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        boolean built;
+        try {
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(256.0D);
+            built = NpcSettlementBuilder.buildNextLive(level, center.above(), profile);
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
+
+        require(built, "builder NPC failed to place a workshop on a loaded flat plot");
+        require(NpcSettlementBuilder.hasBuiltFacility(profile, "workshop"),
+                "workshop build state was not committed");
+        require(profile.totalLogs() == 0 && NpcHouseBuilder.totalStone(profile) == 0,
+                "workshop did not consume its material budget");
+        String[] parts = profile.structureSites.get("workshop").split("\\\\|");
+        require(parts.length == 4, "workshop site coordinates were not persisted");
+        BlockPos site = new BlockPos(Integer.parseInt(parts[1]),
+                Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+        require(level.getBlockState(site.offset(-1, 1, -1)).is(Blocks.CRAFTING_TABLE),
+                "workshop is missing its crafting table");
+        require(level.getBlockState(site.offset(1, 1, -1)).is(Blocks.STONECUTTER),
+                "workshop is missing its stonecutter");
+        require(level.getBlockState(site.offset(0, 1, 3)).is(Blocks.OAK_DOOR),
+                "workshop is missing its entrance");
+        helper.succeed();
+    }
+
     private static void verifyCommands(GameTestHelper helper) {
         RootCommandNode<CommandSourceStack> root = registeredCommandRoot;
         require(root != null, "RegisterCommandsEvent was not observed");
@@ -389,6 +458,7 @@ public final class ModGameTests {
         profile.homeX = 120;
         profile.homeY = 64;
         profile.homeZ = -80;
+        profile.structureSites.put("smithy", "built|130|64|-80");
 
         UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000000123");
         data.ensureStartingBalance(playerId, 321L);
@@ -411,6 +481,8 @@ public final class ModGameTests {
         require(restoredProfile.homeTier == 3 && restoredProfile.homeStyle.equals("spruce")
                         && restoredProfile.homeStoneStyle.equals("stone_bricks"),
                 "NPC house progression and material palettes were not persisted");
+        require("built|130|64|-80".equals(restoredProfile.structureSites.get("smithy")),
+                "NPC settlement buildings were not preserved by JSON round-trip");
         require(restored.getBalance(playerId) == 321L, "player wallet was not persisted");
         require(restored.auction.containsKey(listingId), "auction listing was not persisted");
 
@@ -428,6 +500,9 @@ public final class ModGameTests {
                         && restoredFromNbt.profile(profile.uuid).homeStyle.equals("spruce")
                         && restoredFromNbt.profile(profile.uuid).homeStoneStyle.equals("stone_bricks"),
                 "house tier or style was lost in the actual NBT codec round-trip");
+        require("built|130|64|-80".equals(
+                        restoredFromNbt.profile(profile.uuid).structureSites.get("smithy")),
+                "facility build state was lost in the actual NBT codec round-trip");
         require(restoredFromNbt.getBalance(playerId) == 321L,
                 "wallet was lost in the actual NBT codec round-trip");
         require(restoredFromNbt.auction.containsKey(listingId),
