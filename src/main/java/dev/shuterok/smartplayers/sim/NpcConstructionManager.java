@@ -98,9 +98,10 @@ public final class NpcConstructionManager {
 
         if ("clearing".equals(profile.constructionPhase)) {
             int removed = 0;
-            for (int dx = -extent; dx <= extent && removed < CLEAR_PER_TICK; dx++) {
-                for (int dz = -extent; dz <= extent && removed < CLEAR_PER_TICK; dz++) {
-                    for (int dy = 1; dy <= height && removed < CLEAR_PER_TICK; dy++) {
+            // Cut low trunk layers before foliage, so tree trunks remain identifiable.
+            for (int dy = 1; dy <= height && removed < CLEAR_PER_TICK; dy++) {
+                for (int dx = -extent; dx <= extent && removed < CLEAR_PER_TICK; dx++) {
+                    for (int dz = -extent; dz <= extent && removed < CLEAR_PER_TICK; dz++) {
                         BlockPos pos = base.offset(dx, dy, dz);
                         if (!level.hasChunkAt(pos)) return false;
                         BlockState state = level.getBlockState(pos);
@@ -109,7 +110,8 @@ public final class NpcConstructionManager {
                             profile.lastAction = "construction site blocked; preserving existing blocks";
                             return false;
                         }
-                        level.destroyBlock(pos, false);
+                        // Cleared natural materials drop and remain available for NPC pickup.
+                        level.destroyBlock(pos, true);
                         removed++;
                     }
                 }
@@ -185,6 +187,15 @@ public final class NpcConstructionManager {
         if (state.is(BlockTags.LOGS)) {
             return hasNaturalCanopy(level, data, pos);
         }
+
+        // Natural surface terrain may be cut back to level a slope. Built blocks are not in this allow-list.
+        if (state.is(Blocks.DIRT) || state.is(Blocks.GRASS_BLOCK)
+                || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
+                || state.is(Blocks.STONE) || state.is(Blocks.COBBLESTONE)
+                || state.is(Blocks.GRANITE) || state.is(Blocks.DIORITE)
+                || state.is(Blocks.ANDESITE) || state.is(Blocks.TUFF)
+                || state.is(Blocks.GRAVEL) || state.is(Blocks.SAND)
+                || state.is(Blocks.RED_SAND) || state.is(Blocks.CLAY)) return true;
 
         return state.is(Blocks.SHORT_GRASS) || state.is(Blocks.TALL_GRASS)
                 || state.is(Blocks.FERN) || state.is(Blocks.LARGE_FERN)
