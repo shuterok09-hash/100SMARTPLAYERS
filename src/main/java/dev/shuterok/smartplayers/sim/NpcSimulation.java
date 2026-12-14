@@ -210,6 +210,11 @@ public final class NpcSimulation {
         long now = level.getGameTime();
         simulateNeeds(level, data, profile, now);
         if (!profile.alive) return;
+        if (simulateCommandedMovement(level, profile)) {
+            profile.decisions++;
+            profile.lastSimTick = now;
+            return;
+        }
 
         RandomSource random = RandomSource.create(level.getSeed() ^ profile.uuid.hashCode() ^ now);
         BlockPos current = new BlockPos(profile.x, profile.y, profile.z);
@@ -347,6 +352,52 @@ public final class NpcSimulation {
         if (itemId.contains("iron")) return 5;
         if (itemId.contains("coal") || itemId.contains("copper")) return 2;
         return 1;
+    }
+
+
+    private static boolean simulateCommandedMovement(ServerLevel level, NpcProfile profile) {
+        String mode = profile.commandMode == null ? "autonomous" : profile.commandMode;
+        if ("autonomous".equals(mode) || "stay".equals(mode)) return "stay".equals(mode);
+
+        if ("follow".equals(mode)) {
+            try {
+                UUID playerId = UUID.fromString(profile.commandPlayerId);
+                var player = level.getServer().getPlayerList().getPlayer(playerId);
+                if (player != null && player.level() == level) {
+                    profile.commandX = player.blockPosition().getX();
+                    profile.commandY = player.blockPosition().getY();
+                    profile.commandZ = player.blockPosition().getZ();
+                }
+            } catch (IllegalArgumentException exception) {
+                profile.commandMode = "autonomous";
+                return false;
+            }
+        }
+
+        if ("follow".equals(mode) || "guard".equals(mode)) {
+            int dx = profile.commandX - profile.x;
+            int dz = profile.commandZ - profile.z;
+            long distanceSquared = (long) dx * dx + (long) dz * dz;
+            int radius = "guard".equals(mode) ? profile.commandRadius : 4;
+            if (distanceSquared > (long) radius * radius) {
+                profile.x = moveTowards(profile.x, profile.commandX, 2);
+                profile.z = moveTowards(profile.z, profile.commandZ, 2);
+                if (level.hasChunkAt(new BlockPos(profile.x, profile.y, profile.z))) {
+                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.x, profile.z);
+                }
+            }
+            profile.lastAction = "follow".equals(mode) ? "following player" : "guarding location";
+            return true;
+        }
+
+        profile.commandMode = "autonomous";
+        return false;
+    }
+
+    private static int moveTowards(int current, int target, int step) {
+        int delta = target - current;
+        if (Math.abs(delta) <= step) return target;
+        return current + Integer.signum(delta) * step;
     }
 
     private static void simulateNeeds(ServerLevel level, SmartPlayersSavedData data,

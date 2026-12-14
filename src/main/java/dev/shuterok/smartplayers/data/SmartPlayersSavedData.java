@@ -247,7 +247,7 @@ public final class SmartPlayersSavedData extends SavedData {
 
     public static String normalizeClanName(String value) {
         if (value == null) return "Unnamed";
-        String clean = value.replaceAll("[^A-Za-z0-9 _-]", "").trim();
+        String clean = value.replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
         if (clean.isBlank()) return "Unnamed";
         return clean.length() > 24 ? clean.substring(0, 24) : clean;
     }

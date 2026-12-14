@@ -39,7 +39,19 @@ public final class SmartPlayersCommands {
                                         .executes(context -> npcInfo(context.getSource(), StringArgumentType.getString(context, "name")))))
                         .then(Commands.literal("gift")
                                 .then(Commands.argument("name", StringArgumentType.word())
-                                        .executes(context -> giftNpc(context.getSource(), StringArgumentType.getString(context, "name"))))))
+                                        .executes(context -> giftNpc(context.getSource(), StringArgumentType.getString(context, "name")))))
+                        .then(Commands.literal("follow")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(context -> commandNpc(context.getSource(), StringArgumentType.getString(context, "name"), "follow"))))
+                        .then(Commands.literal("guard")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(context -> commandNpc(context.getSource(), StringArgumentType.getString(context, "name"), "guard"))))
+                        .then(Commands.literal("stay")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(context -> commandNpc(context.getSource(), StringArgumentType.getString(context, "name"), "stay"))))
+                        .then(Commands.literal("release")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(context -> commandNpc(context.getSource(), StringArgumentType.getString(context, "name"), "autonomous")))))
                 .then(Commands.literal("clan")
                         .then(Commands.literal("list")
                                 .executes(context -> listClans(context.getSource())))
@@ -57,7 +69,7 @@ public final class SmartPlayersCommands {
                         .then(Commands.literal("sethome")
                                 .executes(context -> setClanHome(context.getSource())))
                         .then(Commands.literal("ally")
-                                .then(Commands.argument("clan", StringArgumentType.word())
+                                .then(Commands.argument("clan", StringArgumentType.string())
                                         .executes(context -> setDiplomacy(context.getSource(), StringArgumentType.getString(context, "clan"), 75, "alliance"))))
                         .then(Commands.literal("war")
                                 .then(Commands.argument("clan", StringArgumentType.word())
@@ -172,6 +184,45 @@ public final class SmartPlayersCommands {
         source.sendSuccess(() -> Component.literal(
                 npc.name + " принял " + itemId + ". Отношение: " + trust + "/100."
         ), false);
+        return 1;
+    }
+
+
+    private static int commandNpc(CommandSourceStack source, String name, String mode)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        NpcProfile npc = data.findProfile(name);
+        if (npc == null || !npc.alive) {
+            source.sendFailure(Component.literal("NPC not found or no longer alive."));
+            return 0;
+        }
+        if (!isNear(player, npc, 12)) {
+            source.sendFailure(Component.literal("Подойди к NPC ближе чем на 12 блоков."));
+            return 0;
+        }
+        NpcClan ownClan = data.playerClan(player.getUUID());
+        boolean clanMember = ownClan != null && ownClan.id.equals(npc.clanId);
+        int trust = data.relationship(npc.uuid, player.getUUID().toString());
+        if (!clanMember && trust < 20) {
+            source.sendFailure(Component.literal("NPC должен доверять тебе на 20 или больше, либо состоять в твоём клане."));
+            return 0;
+        }
+
+        npc.commandMode = mode;
+        npc.commandPlayerId = player.getUUID().toString();
+        npc.commandX = player.blockPosition().getX();
+        npc.commandY = player.blockPosition().getY();
+        npc.commandZ = player.blockPosition().getZ();
+        npc.commandRadius = 8;
+        npc.lastAction = switch (mode) {
+            case "follow" -> "following " + player.getName().getString();
+            case "guard" -> "guarding a location";
+            case "stay" -> "holding position";
+            default -> "returned to autonomous behavior";
+        };
+        data.changed();
+        source.sendSuccess(() -> Component.literal(npc.name + ": " + npc.lastAction + "."), false);
         return 1;
     }
 

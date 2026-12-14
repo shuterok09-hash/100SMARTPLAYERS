@@ -10,6 +10,12 @@ public final class NpcProfile {
     public String clanId = "";
     public String profession = "wanderer";
     public String equippedTool = "";
+    public String commandMode = "autonomous";
+    public String commandPlayerId = "";
+    public int commandX;
+    public int commandY;
+    public int commandZ;
+    public int commandRadius = 8;
     public int x;
     public int y;
     public int z;
