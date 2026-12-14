@@ -7,17 +7,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NpcMarketplacePolicyTest {
     @Test
-    void unbuiltNpcKeepsTheNineLogsNeededForItsShelter() {
+    void unbuiltNpcKeepsFourteenLogsForItsStarterHut() {
         NpcProfile npc = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         npc.homeBuilt = false;
 
-        assertEquals(9, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 12));
+        assertEquals(14, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 20));
     }
 
     @Test
     void builtNpcKeepsWoodForItsFirstToolAndLaterStickCrafting() {
         NpcProfile npc = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         npc.homeBuilt = true;
+        npc.homeTier = 4; // No more house upgrades are pending.
         assertEquals(2, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 8));
 
         npc.equippedTool = "minecraft:wooden_axe";
@@ -109,6 +110,7 @@ class NpcMarketplacePolicyTest {
     void usefulAndRareGoodsCanBeListedAsSoonAsSurplusExists() {
         NpcProfile npc = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         npc.homeBuilt = true;
+        npc.homeTier = 4; // Fully upgraded NPCs can list wood beyond tool/survival reserves.
         assertTrue(NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 20) >= 16);
         assertEquals(1, NpcMarketplace.listingCountFor(npc, "minecraft:diamond", 5));
         assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:unknown_item", 64));
