@@ -51,6 +51,7 @@ public final class NpcProfile {
     public int deathX;
     public int deathY;
     public int deathZ;
+    public boolean deathPositionSaved;
     public String deathClanId = "";
     public int health = 20;
     public int hunger = 100;
