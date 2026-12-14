@@ -2,6 +2,8 @@
 
 A NeoForge 26.4 mod that populates a single-player survival world with one hundred persistent NPC players, social groups, independent clans, survival needs and a shared auction economy.
 
+Русская концепция проекта, архитектурные ограничения, известные проблемы и ТЗ для дальнейшей разработки: [CONCEPT_RU.txt](CONCEPT_RU.txt).
+
 ## Supported environment
 - Minecraft Java Edition 26.4
 - NeoForge 26.4.x (26.4.0.25-beta in the current development branch)
