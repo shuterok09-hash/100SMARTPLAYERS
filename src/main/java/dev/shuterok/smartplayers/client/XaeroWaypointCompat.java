@@ -4,7 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -46,15 +45,6 @@ public final class XaeroWaypointCompat {
             Object waypointSet = invoke(world, "getCurrentWaypointSet");
             if (waypointSet == null) return -1;
 
-            Field listField = findField(waypointSet.getClass(), "list");
-            if (listField == null) return -1;
-            listField.setAccessible(true);
-            Object value = listField.get(waypointSet);
-            if (!(value instanceof List<?> rawList)) return -1;
-            @SuppressWarnings("unchecked")
-            List<Object> waypoints = (List<Object>) rawList;
-            waypoints.removeIf(XaeroWaypointCompat::isOurWaypoint);
-
             Class<?> waypointClass = Class.forName("xaero.common.minimap.waypoints.Waypoint");
             Class<?> colorClass = Class.forName("xaero.hud.minimap.waypoint.WaypointColor");
             Class<?> purposeClass = Class.forName("xaero.hud.minimap.waypoint.WaypointPurpose");
@@ -62,12 +52,32 @@ public final class XaeroWaypointCompat {
                     int.class, int.class, int.class, String.class, String.class,
                     colorClass, purposeClass, boolean.class
             );
+            Method add = waypointSet.getClass().getMethod("add", waypointClass);
+            Method remove = waypointSet.getClass().getMethod("remove", waypointClass);
+            Method getWaypoints = waypointSet.getClass().getMethod("getWaypoints");
+            Method getName = waypointClass.getMethod("getName");
+
+            Object stored = getWaypoints.invoke(waypointSet);
+            if (!(stored instanceof Iterable<?> iterable)) return -1;
+
+            // Remove only markers owned by this mod; do not touch player-created Xaero points.
+            List<Object> obsolete = new ArrayList<>();
+            for (Object waypoint : iterable) {
+                Object name = getName.invoke(waypoint);
+                if (name instanceof String text && text.startsWith(WAYPOINT_PREFIX)) {
+                    obsolete.add(waypoint);
+                }
+            }
+            for (Object waypoint : obsolete) remove.invoke(waypointSet, waypoint);
+
             Object normal = enumValue(purposeClass, "NORMAL");
             int added = 0;
             for (String row : payload.split("\\R")) {
                 String[] parts = row.split("\\t", -1);
                 if (parts.length != 6) continue;
                 String type = parts[0];
+                if (!type.equals("C") && !type.equals("N")) continue;
+
                 String name = parts[2];
                 int x = Integer.parseInt(parts[3]);
                 int y = Integer.parseInt(parts[4]);
@@ -75,59 +85,21 @@ public final class XaeroWaypointCompat {
                 String label = WAYPOINT_PREFIX + (type.equals("C") ? "Clan/" : "NPC/") + name;
                 String symbol = type.equals("C") ? "C" : "N";
                 Object color = enumValue(colorClass, type.equals("C") ? "GREEN" : "RED");
-                Object waypoint = constructor.newInstance(x, y, z, label, symbol, color, normal, true);
-                waypoints.add(waypoint);
+                Object waypoint = constructor.newInstance(x, y, z, label, symbol, color, normal, false);
+                add.invoke(waypointSet, waypoint);
                 added++;
             }
-            invokeOptional(waypointSet, "save");
-            invokeOptional(worldManager, "save");
-            invokeOptional(session, "save");
+            // Xaero persists waypoint sets with its normal world/session save lifecycle.
             return added;
         } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
             return -1;
         }
     }
 
-    private static boolean isOurWaypoint(Object waypoint) {
-        try {
-            for (Field field : allFields(waypoint.getClass())) {
-                if (field.getType() != String.class) continue;
-                field.setAccessible(true);
-                Object value = field.get(waypoint);
-                if (value instanceof String text && text.startsWith(WAYPOINT_PREFIX)) return true;
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-        return false;
-    }
-
     private static Object invoke(Object target, String methodName) throws ReflectiveOperationException {
         Method method = target.getClass().getMethod(methodName);
         method.setAccessible(true);
         return method.invoke(target);
-    }
-
-    private static void invokeOptional(Object target, String methodName) {
-        if (target == null) return;
-        try {
-            invoke(target, methodName);
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-    }
-
-    private static Field findField(Class<?> type, String fieldName) {
-        for (Field field : allFields(type)) {
-            if (field.getName().equals(fieldName)) return field;
-        }
-        return null;
-    }
-
-    private static List<Field> allFields(Class<?> type) {
-        List<Field> fields = new ArrayList<>();
-        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            for (Field field : current.getDeclaredFields()) fields.add(field);
-        }
-        return fields;
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
