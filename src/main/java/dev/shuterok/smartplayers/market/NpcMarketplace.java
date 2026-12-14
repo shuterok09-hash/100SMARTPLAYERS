@@ -99,7 +99,9 @@ public final class NpcMarketplace {
             int needed = 9 - buyer.totalLogs();
             int count = Math.min(needed, stack.getCount());
             if (count <= 0) continue;
-            long price = proratedPrice(listing.price, count, stack.getCount());
+            // Do not create a free remainder when a seller listed a whole stack for fewer coins than items.
+            if (listing.price < stack.getCount() && count < stack.getCount()) count = stack.getCount();
+            long price = AuctionPricing.priceForQuantity(listing.price, stack.getCount(), count);
             if (buyer.coins < price) continue;
 
             if (!completeNpcPurchase(buyer, listing, stack, itemId, count, price, data)) return;
@@ -120,7 +122,9 @@ public final class NpcMarketplace {
             int needed = 3 - buyer.totalFood();
             int count = Math.min(needed, stack.getCount());
             if (count <= 0) continue;
-            long price = proratedPrice(listing.price, count, stack.getCount());
+            // Do not create a free remainder when a seller listed a whole stack for fewer coins than items.
+            if (listing.price < stack.getCount() && count < stack.getCount()) count = stack.getCount();
+            long price = AuctionPricing.priceForQuantity(listing.price, stack.getCount(), count);
             if (buyer.coins < price) continue;
 
             if (!completeNpcPurchase(buyer, listing, stack, itemId, count, price, data)) return;
@@ -157,14 +161,6 @@ public final class NpcMarketplace {
         paySeller(data, listing, price);
         data.changed();
         return true;
-    }
-
-    private static long proratedPrice(long totalPrice, int count, int totalCount) {
-        if (totalCount <= 0 || count <= 0) return 0L;
-        long whole = totalPrice / totalCount;
-        long remainder = totalPrice % totalCount;
-        long value = whole * count + (remainder * count) / totalCount;
-        return Math.max(1L, value);
     }
 
     private static void paySeller(SmartPlayersSavedData data, AuctionListing listing, long amount) {

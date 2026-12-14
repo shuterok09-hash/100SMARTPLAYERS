@@ -33,7 +33,6 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 public final class CommonEvents {
-    private long tickCounter;
     private final java.util.Map<java.util.UUID, Long> lastTerritoryWarning = new java.util.HashMap<>();
 
     @SubscribeEvent
@@ -43,7 +42,7 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
-        NpcSimulation.tick(event.getServer(), ++tickCounter);
+        NpcSimulation.tick(event.getServer(), event.getServer().overworld().getGameTime());
     }
 
     @SubscribeEvent
