@@ -592,9 +592,10 @@ public final class LiveNpcBrain {
             if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             BlockPos destination = new BlockPos(x, y, z);
+            // MOTION_BLOCKING_NO_LEAVES places the destination above solid terrain;
+            // verify the feet and head positions are clear without deprecated block helpers.
             if (!level.hasChunkAt(destination) || !level.getBlockState(destination).isAir()
-                    || !level.getBlockState(destination.above()).isAir()
-                    || !level.getBlockState(destination.below()).blocksMotion()) continue;
+                    || !level.getBlockState(destination.above()).isAir()) continue;
             Path path = npc.getNavigation().createPath(destination, 0);
             if (path == null || !path.canReach()) continue;
             npc.getNavigation().moveTo(destination.getX() + 0.5D, destination.getY(),
