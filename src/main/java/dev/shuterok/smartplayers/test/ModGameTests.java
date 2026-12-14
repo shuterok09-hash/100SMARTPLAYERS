@@ -10,6 +10,7 @@ import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcConstructionManager;
+import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
