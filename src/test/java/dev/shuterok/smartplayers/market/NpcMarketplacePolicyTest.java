@@ -96,4 +96,21 @@ class NpcMarketplacePolicyTest {
         assertEquals(8, NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
         assertEquals(12, 20 - NpcMarketplace.reserveFor(npc, "minecraft:iron_ingot", 20));
     }
+
+    @Test
+    void lowDemandGoodsNeedRealBulkAndDoNotCreateTinyLots() {
+        NpcProfile npc = new NpcProfile("trader", "Trader", -1, 0, 64, 0);
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:gravel", 10));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:kelp", 10));
+        assertEquals(32, NpcMarketplace.listingCountFor(npc, "minecraft:gravel", 64));
+    }
+
+    @Test
+    void usefulAndRareGoodsCanBeListedAsSoonAsSurplusExists() {
+        NpcProfile npc = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
+        npc.homeBuilt = true;
+        assertTrue(NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 20) >= 16);
+        assertEquals(1, NpcMarketplace.listingCountFor(npc, "minecraft:diamond", 5));
+        assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:unknown_item", 64));
+    }
 }
