@@ -364,6 +364,12 @@ public final class NpcMarketplace {
         if (minimum <= 0) return 0;
         int surplus = amount - reserveFor(profile, itemId, amount);
         if (surplus < minimum) return 0;
+        // Rare progression materials leave the economy in deliberate one-item lots;
+        // repeatedly list the next surplus on later market ticks instead of flooding the AH.
+        if (itemId.contains("diamond") || itemId.contains("emerald")
+                || itemId.contains("netherite") || itemId.contains("ancient_debris")) {
+            return Math.min(1, surplus);
+        }
         return Math.min(MAX_LISTING_COUNT, surplus);
     }
 

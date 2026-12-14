@@ -66,10 +66,6 @@ class NpcInventorySlotsTest {
         assertFalse(profile.canAddItems(java.util.Map.of(
                 "minecraft:diamond", 1,
                 "minecraft:raw_iron", 1)));
-
-        assertFalse(profile.canAddItems(java.util.Map.of(
-                "minecraft:diamond", 1,
-                "minecraft:raw_iron", 1)));
         assertEquals(35, profile.usedInventorySlots());
     }
 
