@@ -92,6 +92,12 @@ public final class NpcToolCrafting {
     }
 
     private static boolean ensurePlanks(NpcProfile profile, int needed) {
+        int missingPlanks = Math.max(0, needed - totalPlanks(profile));
+        int logsRequired = (missingPlanks + 3) / 4;
+        int protectedLogs = profile.homeBuilt ? 0 : 9;
+        // A new NPC keeps the nine logs reserved for its first shelter.
+        if (profile.totalLogs() - protectedLogs < logsRequired) return false;
+
         while (totalPlanks(profile) < needed) {
             String logId = profile.inventory.keySet().stream()
                     .filter(NpcToolCrafting::isLog)

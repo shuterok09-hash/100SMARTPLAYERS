@@ -160,24 +160,24 @@ public final class NpcMarketplace {
         int required = ("miner".equals(profession) || "lumberjack".equals(profession)
                 || "builder".equals(profession) || "trader".equals(profession)
                 || "wanderer".equals(profession)) ? 3 : 2;
-
-        return switch (currentTier) {
-            case 1 -> {
-                if (buyer.countItem("minecraft:diamond") >= required
-                        || buyer.countItem("minecraft:iron_ingot") >= required
-                        || buyer.countItem("minecraft:cobblestone") >= required) yield "";
-                yield "minecraft:cobblestone";
-            }
-            case 2 -> {
-                if (buyer.countItem("minecraft:diamond") >= required
-                        || buyer.countItem("minecraft:iron_ingot") >= required) yield "";
-                yield "minecraft:iron_ingot";
-            }
-            case 3 -> buyer.countItem("minecraft:diamond") >= required ? "" : "minecraft:diamond";
-            case 4 -> buyer.countItem("minecraft:netherite_ingot") >= 1
-                    ? "" : "minecraft:netherite_ingot";
-            default -> "";
+        String[] candidates = switch (currentTier) {
+            case 1 -> new String[]{"minecraft:diamond", "minecraft:iron_ingot", "minecraft:cobblestone"};
+            case 2 -> new String[]{"minecraft:diamond", "minecraft:iron_ingot"};
+            case 3 -> new String[]{"minecraft:diamond"};
+            case 4 -> new String[]{"minecraft:netherite_ingot"};
+            default -> new String[0];
         };
+        if (currentTier == 4) required = 1;
+
+        // If any recipe in the crafting priority is already affordable, let the crafter use it first.
+        for (String candidate : candidates) {
+            if (buyer.countItem(candidate) >= required) return "";
+        }
+        // Complete the highest-tier partially stocked recipe before buying a lower-tier material.
+        for (String candidate : candidates) {
+            if (buyer.countItem(candidate) > 0) return candidate;
+        }
+        return candidates.length == 0 ? "" : candidates[candidates.length - 1];
     }
 
     private static void buyNeededArmorMaterial(NpcProfile buyer, SmartPlayersSavedData data) {
@@ -220,13 +220,14 @@ public final class NpcMarketplace {
             case 3 -> new String[]{"minecraft:netherite_ingot"};
             default -> new String[0];
         };
-        String fallback = candidates.length == 0 ? "" : candidates[candidates.length - 1];
+        // Any complete recipe is better than buying more of a partially stocked higher tier.
         for (String candidate : candidates) {
-            int available = buyer.countItem(candidate);
-            if (available >= required) return "";
-            if (available > 0) return candidate;
+            if (buyer.countItem(candidate) >= required) return "";
         }
-        return fallback;
+        for (String candidate : candidates) {
+            if (buyer.countItem(candidate) > 0) return candidate;
+        }
+        return candidates.length == 0 ? "" : candidates[candidates.length - 1];
     }
 
     private static int armorMaterialCount(String slot, int tier) {

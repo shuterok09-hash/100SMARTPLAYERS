@@ -82,6 +82,21 @@ class NpcToolCraftingTest {
     }
 
     @Test
+    void firstToolDoesNotConsumeTheNineLogsReservedForShelter() {
+        NpcProfile lumberjack = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
+        lumberjack.profession = "lumberjack";
+        lumberjack.addItem("minecraft:oak_log", 9);
+
+        assertFalse(NpcToolCrafting.craftBestTool(lumberjack));
+        assertEquals(9, lumberjack.totalLogs());
+
+        lumberjack.addItem("minecraft:oak_log", 2);
+        assertTrue(NpcToolCrafting.craftBestTool(lumberjack));
+        assertEquals(9, lumberjack.totalLogs());
+        assertEquals("minecraft:wooden_axe", lumberjack.equippedTool);
+    }
+
+    @Test
     void noFreeToolIsCreatedWithoutMaterials() {
         NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
