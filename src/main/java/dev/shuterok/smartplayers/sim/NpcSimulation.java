@@ -418,19 +418,34 @@ public final class NpcSimulation {
             NpcFarming.plantNearby(level, current, profile);
             NpcFarming.createFarmPlot(level, profile);
         }
+
+        boolean furnishingAction = false;
+        if (profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished) {
+            furnishingAction = NpcHomeFurnishing.prepareNextItem(profile);
+            BlockPos home = new BlockPos(profile.homeX, profile.homeY, profile.homeZ);
+            if (!furnishingAction && chunkLoaded && level.hasChunkAt(home)
+                    && current.distToCenterSqr(home) <= 64.0D
+                    && NpcHomeFurnishing.hasPreparedFurniture(profile)) {
+                furnishingAction = NpcHomeFurnishing.placeNext(level, profile);
+            }
+        }
+
         boolean shelterAction = false;
-        if (!profile.virtualHomePending && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
+        if (profile.homeFurnished && !profile.virtualHomePending
+                && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
             shelterAction = chunkLoaded
                     ? NpcHouseBuilder.buildNextLive(level, current, profile)
                     : planSmallShelter(profile);
         }
         boolean facilityAction = false;
-        if (!shelterAction && profile.homeBuilt && !profile.virtualHomePending) {
+        if (!shelterAction && profile.homeBuilt && profile.homeFurnished && !profile.virtualHomePending) {
             facilityAction = chunkLoaded
                     ? NpcSettlementBuilder.buildNextLive(level, current, profile)
                     : NpcSettlementBuilder.planNextVirtual(profile);
         }
-        if (shelterAction) {
+        if (furnishingAction) {
+            data.changed();
+        } else if (shelterAction) {
             profile.lastAction = profile.virtualHomePending
                     ? "planned " + profile.homeStyle + " house tier " + profile.homeTier
                     : "built " + profile.homeStyle + " house tier " + profile.homeTier;
@@ -510,6 +525,23 @@ public final class NpcSimulation {
             if ("minecraft:beetroot".equals(crop)) profile.addItem("minecraft:beetroot_seeds", 1);
             profile.lastAction = "harvested crops from the off-screen farmstead";
             return;
+        }
+
+        if (NpcHomeFurnishing.needsWool(profile)) {
+            String wool = NpcBiomeResources.sheepWoolForBiome(biome);
+            if (!wool.isBlank() && NpcToolCrafting.ensureShears(profile)
+                    && random.nextInt(100) < 40) {
+                profile.addItem(wool, 1 + random.nextInt(3));
+                profile.shearsDamage++;
+                if (profile.shearsDamage >= 238) {
+                    profile.takeItem("minecraft:shears", 1);
+                    profile.shearsDamage = 0;
+                    profile.lastAction = "broke shears after gathering local sheep wool off-screen";
+                } else {
+                    profile.lastAction = "gathered sheep wool in " + biome + " for a home bed";
+                }
+                return;
+            }
         }
 
         if (profile.hunger <= 65 && profile.totalFood() < 3 && random.nextInt(100) < 65) {
