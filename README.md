@@ -41,7 +41,7 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 
 ### Economy and auction
 - Persistent player wallets and NPC wallets.
-- Rewards for mining ores and combat.
+- Rewards for mining natural ores, logs and common stone blocks, plus combat; blocks placed by entities do not pay out again when mined.
 - Player commands: /money, /ah, /ah sell <price>, /ah buy <id>, and /ah cancel <id>.
 - NPCs list surplus resources and can buy logs or food when required. Partial purchases preserve the remainder of an auction listing.
 

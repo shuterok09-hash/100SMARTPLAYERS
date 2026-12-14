@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.event;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -25,6 +26,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -97,14 +99,27 @@ public final class CommonEvents {
     }
 
     @SubscribeEvent
-    public void onBlockDrops(BlockDropsEvent event) {
-        Entity breaker = event.getBreaker();
-        if (!(breaker instanceof ServerPlayer player)) return;
+    public void onRewardableBlockPlaced(BlockEvent.EntityPlaceEvent event) {
+        if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        String blockId = BuiltInRegistries.BLOCK.getKey(event.getPlacedBlock().getBlock()).toString();
+        if (!MiningRewards.isRewardable(blockId)) return;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        data.trackPlacedRewardBlock(level.dimension().identifier().toString(), event.getPos());
+    }
 
-        long reward = oreReward(event.getState());
+    @SubscribeEvent
+    public void onBlockDrops(BlockDropsEvent event) {
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(event.getLevel().getServer());
+        String dimension = event.getLevel().dimension().identifier().toString();
+        boolean playerPlaced = data.consumePlacedRewardBlock(dimension, event.getPos());
+        Entity breaker = event.getBreaker();
+        if (!(breaker instanceof ServerPlayer player) || playerPlaced) return;
+
+        String blockId = BuiltInRegistries.BLOCK.getKey(event.getState().getBlock()).toString();
+        long reward = MiningRewards.coinsForBlock(blockId);
         if (reward <= 0L) return;
-        SmartPlayersSavedData.get(player.level().getServer()).addBalance(player.getUUID(), reward);
-        player.sendSystemMessage(Component.literal("+" + reward + " coins"));
+        data.addBalance(player.getUUID(), reward);
+        player.sendSystemMessage(Component.literal("+" + reward + " coins за " + blockId));
     }
 
 
@@ -223,16 +238,4 @@ public final class CommonEvents {
         return 0L;
     }
 
-    private static long oreReward(BlockState state) {
-        String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-        if (id.contains("ancient_debris")) return 30L;
-        if (!id.contains("ore")) return 0L;
-        if (id.contains("diamond")) return 20L;
-        if (id.contains("emerald")) return 18L;
-        if (id.contains("gold")) return 8L;
-        if (id.contains("iron")) return 5L;
-        if (id.contains("lapis") || id.contains("redstone")) return 4L;
-        if (id.contains("copper") || id.contains("coal")) return 2L;
-        return 1L;
-    }
 }
