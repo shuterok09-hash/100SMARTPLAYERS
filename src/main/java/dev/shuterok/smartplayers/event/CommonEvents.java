@@ -219,8 +219,12 @@ public final class CommonEvents {
         if (victim instanceof SmartPlayerEntity npc) {
             NpcProfile profile = data.profile(npc.getUUID().toString());
             if (profile != null && profile.alive) {
+                profile.x = npc.blockPosition().getX();
+                profile.y = npc.blockPosition().getY();
+                profile.z = npc.blockPosition().getZ();
                 dropNpcInventory(npc, profile);
-                data.markNpcDead(profile.uuid, event.getSource().getMsgId());
+                data.markNpcDead(profile.uuid, event.getSource().getMsgId(),
+                        npc.level().getGameTime());
             }
         }
     }
