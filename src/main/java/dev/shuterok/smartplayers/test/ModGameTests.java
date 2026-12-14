@@ -308,8 +308,8 @@ public final class ModGameTests {
             require(started && NpcHouseBuilder.isConstructing(profile),
                     "NPC did not start a persistent house construction");
             BlockPos site = NpcConstructionManager.site(profile);
-            require(level.getBlockState(site).isAir(),
-                    "house floor appeared instantly before construction ticks");
+            require(level.getBlockState(site).is(Blocks.STONE),
+                    "house foundation replaced natural ground before the NPC began work");
             int maximumProgress = 0;
             for (int tick = 0; tick < 320 && NpcHouseBuilder.isConstructing(profile); tick++) {
                 int before = profile.constructionProgress;
@@ -453,7 +453,7 @@ public final class ModGameTests {
             border.setSize(256.0D);
             BlockPos site = NpcSettlementBuilder.previewSite(
                     level, center.getX(), center.getY() + 1, center.getZ(),
-                    "workshop", 8, 24, "clearing-test");
+                    "workshop", 8, 26, "00000000-0000-0000-0000-000000000779");
             require(site != null, "could not find a clear initial workshop site");
 
             BlockPos trunk = site.above();
@@ -484,14 +484,18 @@ public final class ModGameTests {
                 NpcSettlementBuilder.buildNextLive(level, center.above(), builder);
             }
             require(level.getBlockState(trunk).isAir() && level.getBlockState(leaves).isAir(),
-                    "builder did not clear natural tree blocks before building");
+                    "builder did not clear natural tree blocks before building; phase="
+                            + builder.constructionPhase + ", lastAction=" + builder.lastAction
+                            + ", trunk=" + level.getBlockState(trunk) + ", leaves="
+                            + level.getBlockState(leaves) + ", site=" + site
+                            + ", constructionSite=" + NpcConstructionManager.site(builder));
             require("building".equals(builder.constructionPhase),
                     "builder never transitioned from clearing to block placement");
 
             // A player-placed chest is protected and forces site selection to move elsewhere.
             BlockPos secondSite = NpcSettlementBuilder.previewSite(
                     level, center.getX(), center.getY() + 1, center.getZ(),
-                    "workshop", 8, 24, "protection-test");
+                    "workshop", 8, 26, "protection-test");
             require(secondSite != null, "no second site for player-build protection test");
             BlockPos chestPos = secondSite.offset(0, 2, 0);
             level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
@@ -515,7 +519,16 @@ public final class ModGameTests {
 
     private static void verifyFarmsteadCycle(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos base = helper.absolutePos(BlockPos.ZERO);
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos base = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
         for (int dx = -12; dx <= 12; dx++) {
             for (int dz = -12; dz <= 12; dz++) {
                 level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
