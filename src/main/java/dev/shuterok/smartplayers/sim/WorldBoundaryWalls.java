@@ -68,8 +68,8 @@ public final class WorldBoundaryWalls {
     /** Public to let GameTests exercise the exact production wall queue. */
     public static void scheduleBoundaryChunk(ServerLevel level, ChunkPos chunkPos) {
         if (level == null || chunkPos == null) return;
-        boolean xEdge = chunkPos.x == MIN_WALL_CHUNK || chunkPos.x == MAX_WALL_CHUNK;
-        boolean zEdge = chunkPos.z == MIN_WALL_CHUNK || chunkPos.z == MAX_WALL_CHUNK;
+        boolean xEdge = chunkPos.x() == MIN_WALL_CHUNK || chunkPos.x() == MAX_WALL_CHUNK;
+        boolean zEdge = chunkPos.z() == MIN_WALL_CHUNK || chunkPos.z() == MAX_WALL_CHUNK;
         if (!xEdge && !zEdge) return;
 
         BoundaryWallJob job = new BoundaryWallJob(level, chunkPos, xEdge, zEdge);
@@ -96,7 +96,7 @@ public final class WorldBoundaryWalls {
             int endY = Math.min(maxY, job.nextY + WALL_HEIGHT_PER_TICK);
             for (int y = job.nextY; y < endY; y++) {
                 if (job.xEdge) {
-                    int wallX = job.chunkPos.x == MIN_WALL_CHUNK
+                    int wallX = job.chunkPos.x() == MIN_WALL_CHUNK
                             ? MIN_WALL_BLOCK : MAX_WALL_BLOCK;
                     int minZ = Math.max(MIN_WALL_BLOCK, job.chunkPos.getMinBlockZ());
                     int maxZ = Math.min(MAX_WALL_BLOCK, job.chunkPos.getMinBlockZ() + 15);
@@ -105,7 +105,7 @@ public final class WorldBoundaryWalls {
                     }
                 }
                 if (job.zEdge) {
-                    int wallZ = job.chunkPos.z == MIN_WALL_CHUNK
+                    int wallZ = job.chunkPos.z() == MIN_WALL_CHUNK
                             ? MIN_WALL_BLOCK : MAX_WALL_BLOCK;
                     int minX = Math.max(MIN_WALL_BLOCK, job.chunkPos.getMinBlockX());
                     int maxX = Math.min(MAX_WALL_BLOCK, job.chunkPos.getMinBlockX() + 15);
