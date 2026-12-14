@@ -475,6 +475,13 @@ public final class NpcSimulation {
                     }
                 }
             } else {
+                if (NpcSettlementBuilder.needsConstructionStone(profile) && random.nextInt(100) < 65) {
+                    int stone = 1 + random.nextInt(2);
+                    profile.addItem("minecraft:cobblestone", stone);
+                    profile.lastAction = "quarried " + stone + " cobblestone for construction";
+                    NpcToolCrafting.damageTool(profile);
+                    return;
+                }
                 String ore = NpcBiomeResources.oreForBiome(biome, profile.y, random);
                 profile.addItem(ore, 1);
                 profile.coins = SmartPlayersSavedData.saturatingAdd(
@@ -530,10 +537,15 @@ public final class NpcSimulation {
     }
 
     private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {
-        if ("miner".equals(profile.profession) && profile.equippedTool != null
-                && profile.equippedTool.endsWith("_pickaxe")) {
-            BlockPos ore = findNearbyOre(level, profile);
-            if (ore != null) return ore;
+        if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
+            if ("miner".equals(profile.profession)) {
+                BlockPos ore = findNearbyOre(level, profile);
+                if (ore != null) return ore;
+            }
+            if (NpcSettlementBuilder.needsConstructionStone(profile)) {
+                BlockPos stone = findNearbyStone(level, profile);
+                if (stone != null) return stone;
+            }
         }
         if ("farmer".equals(profile.profession) && profile.hunger <= 70) {
             BlockPos food = findNearbyBerry(level, profile);
@@ -572,6 +584,30 @@ public final class NpcSimulation {
                     BlockPos candidate = new BlockPos(x, profile.y + dy, z);
                     String path = BuiltInRegistries.BLOCK.getKey(level.getBlockState(candidate).getBlock()).getPath();
                     if (!path.endsWith("_ore")) continue;
+                    double distance = candidate.distToCenterSqr(profile.x + 0.5D,
+                            profile.y, profile.z + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static BlockPos findNearbyStone(ServerLevel level, NpcProfile profile) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                int x = profile.x + dx;
+                int z = profile.z + dz;
+                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                for (int dy = -8; dy <= 0; dy++) {
+                    BlockPos candidate = new BlockPos(x, profile.y + dy, z);
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(Blocks.STONE)) continue;
                     double distance = candidate.distToCenterSqr(profile.x + 0.5D,
                             profile.y, profile.z + 0.5D);
                     if (distance < bestDistance) {
