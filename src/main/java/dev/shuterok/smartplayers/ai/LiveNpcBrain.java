@@ -44,6 +44,7 @@ public final class LiveNpcBrain {
         maintainHunger(level, npc, profile);
         if (npc.getTarget() == null && acquireHostileTarget(level, npc, profile, data)) return;
         if (npc.getTarget() != null) return;
+        if (obeyPlayerCommand(level, npc, profile)) return;
 
         if (!profile.homeBuilt && profile.totalLogs() >= 9 && buildShelter(level, npc, profile)) {
             npc.getNavigation().stop();
@@ -112,6 +113,54 @@ public final class LiveNpcBrain {
             data.changed();
         }
         npc.setTargetLog(null);
+    }
+
+
+    private static boolean obeyPlayerCommand(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
+        String mode = profile.commandMode == null ? "autonomous" : profile.commandMode;
+        if ("autonomous".equals(mode)) return false;
+
+        if ("stay".equals(mode)) {
+            npc.getNavigation().stop();
+            profile.lastAction = "holding position";
+            return true;
+        }
+
+        if ("follow".equals(mode)) {
+            try {
+                if (profile.commandPlayerId == null || profile.commandPlayerId.isBlank()) {
+                    profile.commandMode = "autonomous";
+                    return false;
+                }
+                java.util.UUID playerId = java.util.UUID.fromString(profile.commandPlayerId);
+                ServerPlayer leader = level.getServer().getPlayerList().getPlayer(playerId);
+                if (leader != null && leader.level() == level) {
+                    profile.commandX = leader.blockPosition().getX();
+                    profile.commandY = leader.blockPosition().getY();
+                    profile.commandZ = leader.blockPosition().getZ();
+                }
+            } catch (IllegalArgumentException | NullPointerException exception) {
+                profile.commandMode = "autonomous";
+                return false;
+            }
+        }
+
+        if ("follow".equals(mode) || "guard".equals(mode)) {
+            double distance = npc.distanceToSqr(profile.commandX + 0.5D,
+                    profile.commandY, profile.commandZ + 0.5D);
+            double radius = "guard".equals(mode) ? profile.commandRadius : 4.0D;
+            if (distance > radius * radius) {
+                npc.getNavigation().moveTo(profile.commandX + 0.5D,
+                        profile.commandY, profile.commandZ + 0.5D, 1.1D);
+            } else {
+                npc.getNavigation().stop();
+            }
+            profile.lastAction = "follow".equals(mode) ? "following player" : "guarding location";
+            return true;
+        }
+
+        profile.commandMode = "autonomous";
+        return false;
     }
 
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
