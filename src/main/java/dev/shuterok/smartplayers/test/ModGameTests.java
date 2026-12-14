@@ -632,6 +632,7 @@ public final class ModGameTests {
                 "00000000-0000-0000-0000-000000000784", "Bargain Miner", -1, 0, 64, 0);
         buyer.profession = "miner";
         buyer.equippedTool = "minecraft:wooden_pickaxe";
+        buyer.alive = true;
         buyer.coins = 30L;
         UUID sellerId = UUID.fromString("00000000-0000-0000-0000-000000000785");
         String encodedDiamond = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE,
