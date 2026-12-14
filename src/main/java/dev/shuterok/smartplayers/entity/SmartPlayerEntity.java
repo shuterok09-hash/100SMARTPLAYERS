@@ -33,8 +33,16 @@ public class SmartPlayerEntity extends PathfinderMob {
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
         this.setPersistenceRequired();
-        this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
+        disableEquipmentDrops();
         this.xpReward = 4;
+    }
+
+    private void disableEquipmentDrops() {
+        this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
+        this.setDropChance(EquipmentSlot.HEAD, 0.0F);
+        this.setDropChance(EquipmentSlot.CHEST, 0.0F);
+        this.setDropChance(EquipmentSlot.LEGS, 0.0F);
+        this.setDropChance(EquipmentSlot.FEET, 0.0F);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -67,7 +75,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public void initializeProfile(String name, int groupId) {
-        this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
+        disableEquipmentDrops();
         this.npcName = name;
         this.groupId = groupId;
         this.setCustomName(Component.literal(name));
@@ -123,7 +131,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     @Override
     protected void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
-        this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
+        disableEquipmentDrops();
         this.groupId = input.getIntOr("SmartPlayersGroup", -1);
         this.npcName = input.getStringOr("SmartPlayersName", "Player");
         if (!this.npcName.isBlank()) {

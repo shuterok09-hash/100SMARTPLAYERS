@@ -312,8 +312,7 @@ public final class LiveNpcBrain {
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = data.profile(npc.getUUID().toString());
         if (profile == null) return;
-        NpcArmorCrafting.damageRandomPiece(profile,
-                RandomSource.create(level.getSeed() ^ level.getGameTime() ^ npc.getUUID().hashCode()));
+        NpcArmorCrafting.damageAllPieces(profile);
         equipArmor(npc, profile);
         data.changed();
     }

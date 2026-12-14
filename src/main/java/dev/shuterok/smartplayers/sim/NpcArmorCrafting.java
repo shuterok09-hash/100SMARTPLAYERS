@@ -61,9 +61,10 @@ public final class NpcArmorCrafting {
 
     private static int materialCost(String slot) {
         return switch (slot) {
-            case "helmet", "boots" -> 5;
+            case "helmet" -> 5;
             case "chestplate" -> 8;
             case "leggings" -> 7;
+            case "boots" -> 4;
             default -> Integer.MAX_VALUE;
         };
     }
@@ -112,6 +113,47 @@ public final class NpcArmorCrafting {
         if (tier == 2) return iron;
         if (tier >= 3) return diamond;
         return 0;
+    }
+
+    /** All worn armor pieces lose one durability point for a successful armor-reduced hit. */
+    public static boolean damageAllPieces(NpcProfile profile) {
+        if (profile == null) return false;
+        boolean brokeAny = false;
+        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
+            String armor = item(profile, slot);
+            if (armor.isBlank()) continue;
+            int nextDamage = damage(profile, slot) + 1;
+            if (nextDamage >= maxDurability(armor, slot)) {
+                setItem(profile, slot, "");
+                setDamage(profile, slot, 0);
+                profile.lastAction = "broke " + armor;
+                brokeAny = true;
+            } else {
+                setDamage(profile, slot, nextDamage);
+            }
+        }
+        return brokeAny;
+    }
+
+    /** Effective armor formula used by the off-screen combat simulator. */
+    public static double effectiveArmorPoints(NpcProfile profile, double incomingDamage) {
+        double armor = armorPoints(profile);
+        double toughness = armorToughness(profile);
+        if (armor <= 0.0D) return 0.0D;
+        double effective = Math.max(armor / 5.0D,
+                armor - incomingDamage / (2.0D + toughness / 4.0D));
+        return Math.min(20.0D, effective);
+    }
+
+    public static double armorToughness(NpcProfile profile) {
+        if (profile == null) return 0.0D;
+        double result = 0.0D;
+        for (String item : new String[]{profile.helmet, profile.chestplate, profile.leggings, profile.boots}) {
+            if (item == null) continue;
+            if (item.contains("netherite_")) result += 0.75D;
+            else if (item.contains("diamond_")) result += 0.5D;
+        }
+        return result;
     }
 
     /** Applies a small wear amount to one random equipped armor piece. */

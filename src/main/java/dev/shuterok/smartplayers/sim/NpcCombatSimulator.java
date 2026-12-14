@@ -34,10 +34,10 @@ public final class NpcCombatSimulator {
                 NpcProfile attacker = random.nextBoolean() ? first : second;
                 NpcProfile victim = attacker == first ? second : first;
                 int rawDamage = 2 + random.nextInt(4);
-                int armorPoints = NpcArmorCrafting.armorPoints(victim);
-                int damage = Math.max(1, (int) Math.ceil(rawDamage * (1.0D - Math.min(0.80D, armorPoints * 0.04D))));
+                double effectiveArmor = NpcArmorCrafting.effectiveArmorPoints(victim, rawDamage);
+                int damage = Math.max(1, (int) Math.ceil(rawDamage * (1.0D - effectiveArmor / 25.0D)));
                 victim.health = Math.max(0, victim.health - damage);
-                NpcArmorCrafting.damageRandomPiece(victim, random);
+                NpcArmorCrafting.damageAllPieces(victim);
                 if (attacker.equippedTool != null && attacker.equippedTool.endsWith("_sword")) {
                     NpcToolCrafting.damageTool(attacker);
                 }

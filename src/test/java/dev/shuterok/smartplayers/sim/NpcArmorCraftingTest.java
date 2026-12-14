@@ -1,7 +1,6 @@
 package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
-import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,16 +34,33 @@ class NpcArmorCraftingTest {
     }
 
     @Test
-    void armorWearsAndBreaksDuringDamage() {
+    void allWornPiecesLoseDurabilityAndBreakIndependently() {
         NpcProfile npc = new NpcProfile("npc-leather", "Leather", -1, 0, 64, 0);
         npc.helmet = "minecraft:leather_helmet";
+        npc.boots = "minecraft:leather_boots";
 
-        for (int i = 0; i < 54; i++) {
-            assertFalse(NpcArmorCrafting.damageRandomPiece(npc, RandomSource.create(i)));
-        }
-        assertTrue(NpcArmorCrafting.damageRandomPiece(npc, RandomSource.create(55)));
+        assertFalse(NpcArmorCrafting.damageAllPieces(npc));
+        assertEquals(1, npc.helmetDamage);
+        assertEquals(1, npc.bootsDamage);
+
+        for (int i = 0; i < 53; i++) NpcArmorCrafting.damageAllPieces(npc);
+        assertTrue(NpcArmorCrafting.damageAllPieces(npc));
         assertEquals("", npc.helmet);
+        assertEquals("", npc.boots);
         assertEquals(0, npc.helmetDamage);
+        assertEquals(0, npc.bootsDamage);
+    }
+
+    @Test
+    void effectiveArmorUsesTheVanillaToughnessFormula() {
+        NpcProfile npc = new NpcProfile("npc-iron", "Iron", -1, 0, 64, 0);
+        npc.helmet = "minecraft:iron_helmet";
+        npc.chestplate = "minecraft:iron_chestplate";
+        npc.leggings = "minecraft:iron_leggings";
+        npc.boots = "minecraft:iron_boots";
+
+        assertEquals(15.0D, NpcArmorCrafting.armorPoints(npc));
+        assertTrue(NpcArmorCrafting.effectiveArmorPoints(npc, 5.0D) < 15.0D);
     }
 
     @Test
