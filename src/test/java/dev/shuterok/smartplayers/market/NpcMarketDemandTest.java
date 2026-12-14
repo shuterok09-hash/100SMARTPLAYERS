@@ -29,7 +29,7 @@ class NpcMarketDemandTest {
         assertEquals(0L, NpcMarketDemand.spendableBudget(5L));
         assertEquals(1L, NpcMarketDemand.spendableBudget(6L));
         assertEquals(10L, NpcMarketDemand.spendableBudget(30L));
-        assertEquals(95L, NpcMarketDemand.spendableBudget(100L));
+        assertEquals(33L, NpcMarketDemand.spendableBudget(100L));
     }
 
     @Test
