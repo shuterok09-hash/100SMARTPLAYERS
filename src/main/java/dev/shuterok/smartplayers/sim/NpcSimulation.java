@@ -436,6 +436,8 @@ public final class NpcSimulation {
         profile.biomeId = biomeIdAt(level, profile.x, profile.y, profile.z);
         simulateNeeds(level, data, profile, now);
         if (!profile.alive) return;
+        NpcMobCombatSimulator.tick(level, data, profile, now);
+        if (!profile.alive) return;
         if (simulateCommandedMovement(level, profile)) {
             profile.decisions++;
             profile.lastSimTick = now;

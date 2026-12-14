@@ -67,6 +67,8 @@ public final class NpcProfile {
     public String combatTargetId = "";
     public float combatTargetHealth = -1.0F;
     public long combatLastProgressTick;
+    /** Last off-screen hostile encounter check, persisted to avoid repeated rolls. */
+    public long lastThreatTick;
     /** Per-task exponential backoff after repeated unreachable or failed objectives. */
     public Map<String, Long> taskCooldowns = new HashMap<>();
     public Map<String, Integer> taskFailures = new HashMap<>();
