@@ -37,8 +37,11 @@ public final class NpcArmorCrafting {
         for (String material : MATERIALS) {
             String candidate = "minecraft:" + material + "_" + slot;
             if (tier(candidate) <= currentTier) continue;
-            ItemStack currentStack = equippedStack(profile, slot);
-            if (!current.isBlank() && (currentStack.isEmpty() || !profile.canAddStack(currentStack))) return false;
+            boolean hasComponents = !data(profile, slot).isBlank();
+            ItemStack currentStack = hasComponents ? equippedStack(profile, slot) : ItemStack.EMPTY;
+            if (!current.isBlank() && (hasComponents
+                    ? currentStack.isEmpty() || !profile.canAddStack(currentStack)
+                    : !profile.canAddItem(current, 1))) return false;
             int cost = materialCost(slot);
             String ingredient = switch (material) {
                 case "diamond" -> "minecraft:diamond";
@@ -47,9 +50,12 @@ public final class NpcArmorCrafting {
             };
             if (!profile.takeItem(ingredient, cost)) continue;
 
-            if (!current.isBlank() && profile.addStack(currentStack) != 1) {
-                profile.addItem(ingredient, cost);
-                return false;
+            if (!current.isBlank()) {
+                int returned = hasComponents ? profile.addStack(currentStack) : addPlainArmor(profile, current);
+                if (returned != 1) {
+                    profile.addItem(ingredient, cost);
+                    return false;
+                }
             }
             setItem(profile, slot, candidate);
             setDamage(profile, slot, 0);
@@ -78,17 +84,22 @@ public final class NpcArmorCrafting {
         if (profile.richInventory == null || profile.richInventory.isEmpty()) return false;
         String currentId = item(profile, slot);
         int currentTier = tier(currentId);
-        ItemStack currentStack = currentId.isBlank() ? ItemStack.EMPTY : equippedStack(profile, slot);
+        boolean currentHasComponents = !data(profile, slot).isBlank();
+        ItemStack currentStack = currentId.isBlank() || !currentHasComponents
+                ? ItemStack.EMPTY : equippedStack(profile, slot);
         for (int index = 0; index < profile.richInventory.size(); index++) {
             NpcStoredStack stored = profile.richInventory.get(index);
             if (stored == null || !stored.isValid() || !stored.itemId.endsWith("_" + slot)) continue;
             if (tier(stored.itemId) <= currentTier) continue;
             ItemStack candidate = stored.toItemStack();
             if (candidate.isEmpty()) continue;
-            if (!currentId.isBlank() && (currentStack.isEmpty() || !profile.canAddStack(currentStack))) {
-                return false;
+            if (!currentId.isBlank() && (currentHasComponents
+                    ? currentStack.isEmpty() || !profile.canAddStack(currentStack)
+                    : !profile.canAddItem(currentId, 1))) return false;
+            if (!currentId.isBlank()) {
+                int returned = currentHasComponents ? profile.addStack(currentStack) : addPlainArmor(profile, currentId);
+                if (returned != 1) return false;
             }
-            if (!currentId.isBlank() && profile.addStack(currentStack) != 1) return false;
 
             setItem(profile, slot, stored.itemId);
             setDamage(profile, slot, candidate.getDamageValue());
@@ -98,6 +109,13 @@ public final class NpcArmorCrafting {
             return true;
         }
         return false;
+    }
+
+    private static int addPlainArmor(NpcProfile profile, String itemId) {
+        if (profile == null || itemId == null || itemId.isBlank() || !profile.canAddItem(itemId, 1)) return 0;
+        int before = profile.countItem(itemId);
+        profile.addItem(itemId, 1);
+        return profile.countItem(itemId) - before;
     }
 
     /** Rebuilds the worn item from its full codec payload, falling back to legacy fields. */
@@ -147,13 +165,14 @@ public final class NpcArmorCrafting {
 
     private static void applyWear(NpcProfile profile, String slot, int nextDamage) {
         setDamage(profile, slot, nextDamage);
+        String payload = data(profile, slot);
+        // Plain legacy/recipe armor needs only its integer damage field; avoid touching
+        // registry-backed ItemStack codecs in lightweight simulation and unit-test paths.
+        if (payload == null || payload.isBlank()) return;
         ItemStack stack = equippedStack(profile, slot);
-        if (!stack.isEmpty() && stack.getMaxDamage() > 0) {
-            stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, Math.max(0, nextDamage)));
-            if (!data(profile, slot).isBlank()) {
-                setData(profile, slot, NpcStoredStack.encodeSingle(stack));
-            }
-        }
+        if (stack.isEmpty() || stack.getMaxDamage() <= 0) return;
+        stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, Math.max(0, nextDamage)));
+        setData(profile, slot, NpcStoredStack.encodeSingle(stack));
     }
 
     private static int materialCost(String slot) {
