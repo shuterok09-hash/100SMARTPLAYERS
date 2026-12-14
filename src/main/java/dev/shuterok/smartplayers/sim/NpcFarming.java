@@ -1,17 +1,23 @@
 package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 
-/** Replants crops only on real, already-existing farmland in loaded chunks. */
+/** Real crop planting, harvesting and seed gathering around the NPC's farmstead. */
 public final class NpcFarming {
     private static final long PLANT_INTERVAL = 80L;
+    private static final long FARM_WORK_INTERVAL = 40L;
+    private static final long SEED_GATHER_INTERVAL = 100L;
 
-    private NpcFarming() {
-    }
+    private NpcFarming() {}
 
     public static String cropBlockForSeed(String itemId) {
         if (itemId == null) return "";
@@ -22,6 +28,24 @@ public final class NpcFarming {
             case "minecraft:potato" -> "minecraft:potatoes";
             default -> "";
         };
+    }
+
+    /** Center of the actual farmstead; legacy farmers without one use their home. */
+    public static BlockPos farmCenter(NpcProfile profile) {
+        if (profile == null) return null;
+        String encoded = profile.structureSites == null ? null : profile.structureSites.get("farmstead");
+        if (encoded != null && encoded.startsWith("built|")) {
+            try {
+                String[] parts = encoded.split("\\|");
+                if (parts.length == 4) {
+                    return new BlockPos(Integer.parseInt(parts[1]),
+                            Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+                }
+            } catch (RuntimeException ignored) {
+                // Older/corrupt coordinate entries fall back to the saved home.
+            }
+        }
+        return profile.homeBuilt ? new BlockPos(profile.homeX, profile.homeY, profile.homeZ) : null;
     }
 
     public static boolean plantAt(ServerLevel level, BlockPos cropPos, NpcProfile profile) {
@@ -45,15 +69,17 @@ public final class NpcFarming {
             };
             if (crop.isAir() || !profile.takeItem(seed, 1)) continue;
             level.setBlock(cropPos, crop, 3);
-            profile.lastAction = "replanted " + cropBlockForSeed(seed);
+            profile.lastAction = "planted " + cropBlockForSeed(seed);
             return true;
         }
         return false;
     }
 
-    /** Creates one real farmland tile near the NPC's saved home, when water and a hoe are available. */
+    /** Expands a real farm only where source water and loaded natural soil exist. */
     public static boolean createFarmPlot(ServerLevel level, NpcProfile profile) {
-        if (level == null || profile == null || !profile.homeBuilt) return false;
+        if (level == null || profile == null) return false;
+        BlockPos center = farmCenter(profile);
+        if (center == null) return false;
         if (profile.equippedTool == null || !profile.equippedTool.endsWith("_hoe")) return false;
         if (!hasSeeds(profile)) return false;
         long now = level.getGameTime();
@@ -62,12 +88,12 @@ public final class NpcFarming {
 
         for (int dx = -10; dx <= 10; dx++) {
             for (int dz = -10; dz <= 10; dz++) {
-                int x = profile.homeX + dx;
-                int z = profile.homeZ + dz;
-                if (Math.abs(x) > 498 || Math.abs(z) > 498) continue;
-                if (!level.hasChunkAt(new BlockPos(x, profile.homeY, z))) continue;
+                int x = center.getX() + dx;
+                int z = center.getZ() + dz;
+                BlockPos probe = new BlockPos(x, center.getY(), z);
+                if (!level.getWorldBorder().isWithinBounds(probe) || !level.hasChunkAt(probe)) continue;
 
-                int groundY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
+                int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
                 BlockPos soil = new BlockPos(x, groundY, z);
                 BlockPos crop = soil.above();
                 if (!level.hasChunkAt(soil) || !level.getBlockState(crop).isAir()) continue;
@@ -80,14 +106,107 @@ public final class NpcFarming {
                 level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
                 NpcToolCrafting.damageTool(profile);
                 if (plantAt(level, crop, profile)) {
-                    profile.lastAction = "tilled farmland and planted crops near home";
+                    profile.lastAction = "prepared and planted a farm plot";
                 } else {
-                    profile.lastAction = "prepared farmland near home";
+                    profile.lastAction = "prepared farmland near the farmstead";
                 }
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Works the built farm: mature crops are harvested into the real NPC inventory,
+     * and harvested seed crops are replanted from the resulting seed/produce stock.
+     */
+    public static boolean workFarm(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || !"farmer".equals(profile.profession)) return false;
+        BlockPos center = farmCenter(profile);
+        if (center == null || !hasBuiltFarmstead(profile)) return false;
+        long now = level.getGameTime();
+        if (now - profile.lastFarmWorkTick < FARM_WORK_INTERVAL) return false;
+        profile.lastFarmWorkTick = now;
+
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                for (int dy = -2; dy <= 3; dy++) {
+                    BlockPos cropPos = center.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(cropPos)) continue;
+                    BlockState state = level.getBlockState(cropPos);
+                    if (!(state.getBlock() instanceof CropBlock crop)
+                            || state.getValue(CropBlock.AGE) < crop.getMaxAge()) continue;
+                    harvestCrop(level, cropPos, state, profile);
+                    level.getServer().overworld().getDataStorage();
+                    return true;
+                }
+            }
+        }
+
+        // Replant empty tilled cells before expanding the field.
+        if (plantNearby(level, center, profile)) return true;
+        return createFarmPlot(level, profile);
+    }
+
+    private static void harvestCrop(ServerLevel level, BlockPos cropPos,
+                                    BlockState state, NpcProfile profile) {
+        String cropId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        RandomSource random = RandomSource.create(level.getSeed() ^ level.getGameTime() ^ cropPos.asLong());
+        switch (cropId) {
+            case "wheat" -> {
+                profile.addItem("minecraft:wheat", 1 + random.nextInt(2));
+                profile.addItem("minecraft:wheat_seeds", 1 + random.nextInt(3));
+            }
+            case "carrots" -> profile.addItem("minecraft:carrot", 1 + random.nextInt(3));
+            case "potatoes" -> profile.addItem("minecraft:potato", 1 + random.nextInt(3));
+            case "beetroots" -> {
+                profile.addItem("minecraft:beetroot", 1);
+                profile.addItem("minecraft:beetroot_seeds", 1 + random.nextInt(2));
+            }
+            default -> { return; }
+        }
+        level.setBlock(cropPos, Blocks.AIR.defaultBlockState(), 3);
+        plantAt(level, cropPos, profile);
+        profile.lastAction = "harvested and replanted " + cropId + " at the farmstead";
+        SmartPlayersSavedData.get(level.getServer()).changed();
+    }
+
+    /** Farmers acquire wheat seeds from natural grass rather than receiving free seed stacks. */
+    public static boolean gatherSeedsFromGrass(ServerLevel level, BlockPos origin, NpcProfile profile) {
+        if (level == null || origin == null || profile == null
+                || !"farmer".equals(profile.profession) || hasSeeds(profile)) return false;
+        long now = level.getGameTime();
+        if (now - profile.lastSeedGatherTick < SEED_GATHER_INTERVAL) return false;
+        profile.lastSeedGatherTick = now;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                for (int dy = -1; dy <= 2; dy++) {
+                    BlockPos pos = origin.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(pos)
+                            || data.isPlayerPlacedBlock(level.dimension().identifier().toString(), pos)) continue;
+                    BlockState state = level.getBlockState(pos);
+                    if (!state.is(Blocks.SHORT_GRASS) && !state.is(Blocks.TALL_GRASS)) continue;
+                    if (!level.destroyBlock(pos, false)) continue;
+                    RandomSource random = RandomSource.create(level.getSeed() ^ now ^ pos.asLong());
+                    if (random.nextInt(3) == 0) {
+                        profile.addItem("minecraft:wheat_seeds", 1);
+                        profile.lastAction = "gathered wheat seeds from natural grass";
+                    } else {
+                        profile.lastAction = "cleared grass while searching for farm seeds";
+                    }
+                    data.changed();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasBuiltFarmstead(NpcProfile profile) {
+        return profile.structureSites != null
+                && profile.structureSites.getOrDefault("farmstead", "").startsWith("built|");
     }
 
     private static boolean hasSeeds(NpcProfile profile) {
@@ -101,7 +220,6 @@ public final class NpcFarming {
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 for (int dy = -1; dy <= 1; dy++) {
-                    if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
                     BlockPos water = soil.offset(dx, dy, dz);
                     if (!level.hasChunkAt(water)) continue;
                     BlockState state = level.getBlockState(water);
