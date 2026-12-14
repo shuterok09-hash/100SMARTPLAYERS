@@ -72,17 +72,26 @@ public final class LiveNpcBrain {
         int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
         int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
         if (profile.hunger < foodThreshold && profile.totalFood() < foodReserve) {
-            BlockPos foodSource = findNearestFoodSource(level, npc.blockPosition());
+            BlockPos foodSource = findNearestFoodSource(level, npc, npc.blockPosition());
             if (foodSource != null) {
                 double foodDistance = npc.distanceToSqr(
                         foodSource.getX() + 0.5D, foodSource.getY() + 0.5D, foodSource.getZ() + 0.5D);
                 if (foodDistance > 4.0D) {
                     moveToPositionIfNeeded(npc, foodSource, 1.0D);
+                    if (npc.isNavigationStuck(foodSource, level.getGameTime())) {
+                        npc.rejectTargetLog(foodSource, level.getGameTime() + 200L);
+                        npc.getNavigation().stop();
+                        npc.resetNavigationProgress();
+                        profile.lastAction = "changed task after an unreachable food source";
+                    } else {
+                        return;
+                    }
                 } else {
+                    npc.resetNavigationProgress();
                     npc.getNavigation().stop();
                     gatherFoodSource(level, foodSource, profile, data);
+                    return;
                 }
-                return;
             }
         }
 
@@ -471,7 +480,7 @@ public final class LiveNpcBrain {
         if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
     }
 
-    private static BlockPos findNearestFoodSource(ServerLevel level, BlockPos origin) {
+    private static BlockPos findNearestFoodSource(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
@@ -481,6 +490,7 @@ public final class LiveNpcBrain {
                 if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
                 for (int dy = -2; dy <= 4; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                    if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     BlockState state = level.getBlockState(candidate);
                     boolean matureBerry = state.is(Blocks.SWEET_BERRY_BUSH)
                             && state.getValue(SweetBerryBushBlock.AGE) >= 2;
@@ -622,6 +632,8 @@ public final class LiveNpcBrain {
             int x = origin.getX() + random.nextInt(17) - 8;
             int z = origin.getZ() + random.nextInt(17) - 8;
             if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+            // Do not query heightmaps in unloaded chunks and accidentally load/generate terrain.
+            if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             BlockPos destination = new BlockPos(x, y, z);
             // MOTION_BLOCKING_NO_LEAVES places the destination above solid terrain;
