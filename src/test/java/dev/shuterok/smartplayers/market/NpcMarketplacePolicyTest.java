@@ -82,12 +82,12 @@ class NpcMarketplacePolicyTest {
     }
 
     @Test
-    void armorMarketMovesToTheNextSlotAfterARecipeIsFullyFunded() {
+    void armorMarketCompletesTheNextSlotWithTheSameHighTierMaterial() {
         NpcProfile npc = new NpcProfile("armorer", "Armorer", -1, 0, 64, 0);
         npc.addItem("minecraft:diamond", 5);
 
-        assertEquals("minecraft:leather", NpcMarketplace.nextArmorIngredient(npc));
-        assertEquals(8, NpcMarketplace.nextArmorIngredientCount(npc, "minecraft:leather"));
+        assertEquals("minecraft:diamond", NpcMarketplace.nextArmorIngredient(npc));
+        assertEquals(3, NpcMarketplace.nextArmorIngredientCount(npc, "minecraft:diamond"));
     }
 
     @Test
