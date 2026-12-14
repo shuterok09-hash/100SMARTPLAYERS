@@ -271,6 +271,8 @@ public final class NpcHouseBuilder {
                 int groundY = findNaturalGroundY(level, centerX + dx, referenceY, centerZ + dz);
                 if (groundY < level.getMinY()) return null;
                 BlockPos groundPos = new BlockPos(centerX + dx, groundY, centerZ + dz);
+                if (SmartPlayersSavedData.get(level.getServer()).isPlayerPlacedBlock(
+                        level.dimension().identifier().toString(), groundPos)) return null;
                 BlockState ground = level.getBlockState(groundPos);
                 if (ground.isAir() || ground.is(Blocks.BARRIER) || !ground.getFluidState().isEmpty()) return null;
                 minY = Math.min(minY, groundY);
