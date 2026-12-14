@@ -30,7 +30,8 @@ public final class NpcMarketDemand {
             int hallNeed = "enchanting_hall".equals(NpcSettlementBuilder.nextDesiredFacilityId(buyer))
                     ? Math.max(0, 2 - buyer.countItem(itemId)) : 0;
             int toolTier = NpcToolCrafting.tierOf(buyer.equippedTool);
-            int toolNeed = toolTier < 4 ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
+            int toolNeed = toolTier < 4 && "miner".equals(buyer.profession)
+                    ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
             int armorNeed = "minecraft:diamond".equals(NpcMarketplace.nextArmorIngredient(buyer))
                     ? NpcMarketplace.nextArmorIngredientCount(buyer, itemId) : 0;
             return Math.max(hallNeed, Math.max(toolNeed, armorNeed));

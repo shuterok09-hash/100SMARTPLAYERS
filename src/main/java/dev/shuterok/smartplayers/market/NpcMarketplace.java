@@ -439,8 +439,15 @@ public final class NpcMarketplace {
         if ("enchanting_hall".equals(dev.shuterok.smartplayers.sim.NpcSettlementBuilder.nextDesiredFacilityId(profile))) {
             if (itemId.equals("minecraft:bookshelf")) return 15;
             if (itemId.equals("minecraft:enchanting_table")) return 1;
-            if (itemId.equals("minecraft:diamond")) return 2;
+            if (itemId.equals("minecraft:diamond")) return 4;
             if (itemId.equals("minecraft:obsidian")) return 4;
+            if (itemId.equals("minecraft:lapis_lazuli")) return 0;
+        }
+        if ("minecraft:lapis_lazuli".equals(itemId)) {
+            return dev.shuterok.smartplayers.sim.NpcSettlementBuilder.hasBuiltFacility(profile, "enchanting_hall")
+                    && dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) >= 30
+                    && dev.shuterok.smartplayers.sim.NpcEnchantingProgression.hasEnchantableEquipment(profile)
+                    ? Math.max(0, 3 - profile.countItem(itemId)) : 0;
         }
         if (itemId.equals("minecraft:stick")) return 2;
         if (itemId.endsWith("_planks")) {
