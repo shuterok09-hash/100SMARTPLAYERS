@@ -540,41 +540,34 @@ public final class LiveNpcBrain {
         if (stack.isEmpty()) {
             NpcArmorCrafting.setItem(profile, profileSlot, "");
             NpcArmorCrafting.setDamage(profile, profileSlot, 0);
+            NpcArmorCrafting.setData(profile, profileSlot, "");
             return;
         }
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         NpcArmorCrafting.setItem(profile, profileSlot, itemId);
         NpcArmorCrafting.setDamage(profile, profileSlot, stack.getDamageValue());
+        NpcArmorCrafting.setData(profile, profileSlot, NpcStoredStack.encodeSingle(stack));
     }
 
     private static void equipArmor(SmartPlayerEntity npc, NpcProfile profile) {
-        equipArmorSlot(npc, EquipmentSlot.HEAD, profile.helmet, profile.helmetDamage);
-        equipArmorSlot(npc, EquipmentSlot.CHEST, profile.chestplate, profile.chestplateDamage);
-        equipArmorSlot(npc, EquipmentSlot.LEGS, profile.leggings, profile.leggingsDamage);
-        equipArmorSlot(npc, EquipmentSlot.FEET, profile.boots, profile.bootsDamage);
+        equipArmorSlot(npc, EquipmentSlot.HEAD, "helmet", profile.helmet, profile.helmetDamage);
+        equipArmorSlot(npc, EquipmentSlot.CHEST, "chestplate", profile.chestplate, profile.chestplateDamage);
+        equipArmorSlot(npc, EquipmentSlot.LEGS, "leggings", profile.leggings, profile.leggingsDamage);
+        equipArmorSlot(npc, EquipmentSlot.FEET, "boots", profile.boots, profile.bootsDamage);
     }
 
     private static void equipArmorSlot(SmartPlayerEntity npc, EquipmentSlot slot,
-                                       String itemId, int damage) {
+                                       String profileSlot, String itemId, int damage) {
         ItemStack current = npc.getItemBySlot(slot);
         if (itemId == null || itemId.isBlank()) {
             if (!current.isEmpty()) npc.setItemSlot(slot, ItemStack.EMPTY);
             return;
         }
-        net.minecraft.world.item.Item item;
-        try {
-            item = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(itemId));
-        } catch (RuntimeException exception) {
-            return;
-        }
-        if (item == Items.AIR) return;
-        ItemStack desired = new ItemStack(item);
-        if (desired.getMaxDamage() > 0) {
-            desired.setDamageValue(Math.min(desired.getMaxDamage() - 1, Math.max(0, damage)));
-        }
-        boolean sameItem = !current.isEmpty()
-                && BuiltInRegistries.ITEM.getKey(current.getItem()).toString().equals(itemId);
-        if (!sameItem || current.getDamageValue() != desired.getDamageValue()) {
+        ItemStack desired = NpcArmorCrafting.equippedStack(
+                SmartPlayersSavedData.get(((ServerLevel) npc.level()).getServer()).profile(npc.getUUID().toString()),
+                profileSlot);
+        if (desired.isEmpty()) return;
+        if (!ItemStack.matches(current, desired)) {
             npc.setItemSlot(slot, desired);
         }
     }

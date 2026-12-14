@@ -30,6 +30,11 @@ public final class NpcProfile {
     public String chestplate = "";
     public String leggings = "";
     public String boots = "";
+    /** Full component payloads for equipped armor; blank for legacy ID/damage-only armor. */
+    public String helmetData = "";
+    public String chestplateData = "";
+    public String leggingsData = "";
+    public String bootsData = "";
     public int helmetDamage;
     public int chestplateDamage;
     public int leggingsDamage;
@@ -83,6 +88,10 @@ public final class NpcProfile {
     public String pendingDeathChestplate = "";
     public String pendingDeathLeggings = "";
     public String pendingDeathBoots = "";
+    public String pendingDeathHelmetData = "";
+    public String pendingDeathChestplateData = "";
+    public String pendingDeathLeggingsData = "";
+    public String pendingDeathBootsData = "";
     public int pendingDeathHelmetDamage;
     public int pendingDeathChestplateDamage;
     public int pendingDeathLeggingsDamage;

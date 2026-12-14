@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
@@ -354,7 +355,13 @@ public final class NpcSimulation {
             case "boots" -> profile.pendingDeathBoots;
             default -> "";
         };
-        if (itemId == null || itemId.isBlank()) return;
+        String payload = switch (slot) {
+            case "helmet" -> profile.pendingDeathHelmetData;
+            case "chestplate" -> profile.pendingDeathChestplateData;
+            case "leggings" -> profile.pendingDeathLeggingsData;
+            case "boots" -> profile.pendingDeathBootsData;
+            default -> "";
+        };
         int damage = switch (slot) {
             case "helmet" -> profile.pendingDeathHelmetDamage;
             case "chestplate" -> profile.pendingDeathChestplateDamage;
@@ -362,24 +369,33 @@ public final class NpcSimulation {
             case "boots" -> profile.pendingDeathBootsDamage;
             default -> 0;
         };
-        try {
-            net.minecraft.world.item.Item item = BuiltInRegistries.ITEM.getValue(
-                    net.minecraft.resources.Identifier.parse(itemId));
-            if (item != net.minecraft.world.item.Items.AIR) {
-                net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(item);
-                if (stack.getMaxDamage() > 0) {
-                    stack.setDamageValue(Math.min(stack.getMaxDamage() - 1,
-                            Math.max(0, damage)));
-                }
+        if (itemId != null && !itemId.isBlank()) {
+            ItemStack stack = new NpcStoredStack(itemId, 1, payload, damage).toItemStack();
+            if (!stack.isEmpty()) {
                 level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level, x, y, z, stack));
             }
-        } catch (RuntimeException ignored) {
         }
         switch (slot) {
-            case "helmet" -> { profile.pendingDeathHelmet = ""; profile.pendingDeathHelmetDamage = 0; }
-            case "chestplate" -> { profile.pendingDeathChestplate = ""; profile.pendingDeathChestplateDamage = 0; }
-            case "leggings" -> { profile.pendingDeathLeggings = ""; profile.pendingDeathLeggingsDamage = 0; }
-            case "boots" -> { profile.pendingDeathBoots = ""; profile.pendingDeathBootsDamage = 0; }
+            case "helmet" -> {
+                profile.pendingDeathHelmet = "";
+                profile.pendingDeathHelmetData = "";
+                profile.pendingDeathHelmetDamage = 0;
+            }
+            case "chestplate" -> {
+                profile.pendingDeathChestplate = "";
+                profile.pendingDeathChestplateData = "";
+                profile.pendingDeathChestplateDamage = 0;
+            }
+            case "leggings" -> {
+                profile.pendingDeathLeggings = "";
+                profile.pendingDeathLeggingsData = "";
+                profile.pendingDeathLeggingsDamage = 0;
+            }
+            case "boots" -> {
+                profile.pendingDeathBoots = "";
+                profile.pendingDeathBootsData = "";
+                profile.pendingDeathBootsDamage = 0;
+            }
             default -> { }
         }
     }

@@ -1,7 +1,13 @@
 package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.NpcStoredStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,13 +30,15 @@ public final class NpcArmorCrafting {
     }
 
     private static boolean upgradeSlot(NpcProfile profile, String slot) {
+        if (equipBetterStoredArmor(profile, slot)) return true;
         String current = item(profile, slot);
         int currentTier = tier(current);
 
         for (String material : MATERIALS) {
             String candidate = "minecraft:" + material + "_" + slot;
             if (tier(candidate) <= currentTier) continue;
-            if (!current.isBlank() && !profile.canAddItem(current, 1)) return false;
+            ItemStack currentStack = equippedStack(profile, slot);
+            if (!current.isBlank() && (currentStack.isEmpty() || !profile.canAddStack(currentStack))) return false;
             int cost = materialCost(slot);
             String ingredient = switch (material) {
                 case "diamond" -> "minecraft:diamond";
@@ -39,14 +47,19 @@ public final class NpcArmorCrafting {
             };
             if (!profile.takeItem(ingredient, cost)) continue;
 
-            if (!current.isBlank()) profile.addItem(current, 1);
+            if (!current.isBlank() && profile.addStack(currentStack) != 1) {
+                profile.addItem(ingredient, cost);
+                return false;
+            }
             setItem(profile, slot, candidate);
             setDamage(profile, slot, 0);
+            setData(profile, slot, "");
             profile.lastAction = "crafted " + candidate;
             return true;
         }
 
         if (currentTier == 3 && current.contains(":diamond_")
+                && data(profile, slot).isBlank()
                 && profile.takeItem("minecraft:netherite_ingot", 1)) {
             String upgraded = current.replace(":diamond_", ":netherite_");
             int oldMax = maxDurability(current, slot);
@@ -58,6 +71,89 @@ public final class NpcArmorCrafting {
             return true;
         }
         return false;
+    }
+
+    /** Equip a superior collected armor piece with its original components and wear. */
+    private static boolean equipBetterStoredArmor(NpcProfile profile, String slot) {
+        if (profile.richInventory == null || profile.richInventory.isEmpty()) return false;
+        String currentId = item(profile, slot);
+        int currentTier = tier(currentId);
+        ItemStack currentStack = currentId.isBlank() ? ItemStack.EMPTY : equippedStack(profile, slot);
+        for (int index = 0; index < profile.richInventory.size(); index++) {
+            NpcStoredStack stored = profile.richInventory.get(index);
+            if (stored == null || !stored.isValid() || !stored.itemId.endsWith("_" + slot)) continue;
+            if (tier(stored.itemId) <= currentTier) continue;
+            ItemStack candidate = stored.toItemStack();
+            if (candidate.isEmpty()) continue;
+            if (!currentId.isBlank() && (currentStack.isEmpty() || !profile.canAddStack(currentStack))) {
+                return false;
+            }
+            if (!currentId.isBlank() && profile.addStack(currentStack) != 1) return false;
+
+            setItem(profile, slot, stored.itemId);
+            setDamage(profile, slot, candidate.getDamageValue());
+            setData(profile, slot, stored.stackData);
+            profile.richInventory.remove(index);
+            profile.lastAction = "equipped collected " + stored.itemId;
+            return true;
+        }
+        return false;
+    }
+
+    /** Rebuilds the worn item from its full codec payload, falling back to legacy fields. */
+    public static ItemStack equippedStack(NpcProfile profile, String slot) {
+        if (profile == null) return ItemStack.EMPTY;
+        String itemId = item(profile, slot);
+        if (itemId == null || itemId.isBlank()) return ItemStack.EMPTY;
+        String payload = data(profile, slot);
+        int damage = damage(profile, slot);
+        if (payload != null && !payload.isBlank()) {
+            ItemStack decoded = new NpcStoredStack(itemId, 1, payload, damage).toItemStack();
+            if (!decoded.isEmpty()) return decoded;
+        }
+        try {
+            Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId));
+            if (item == Items.AIR) return ItemStack.EMPTY;
+            ItemStack result = new ItemStack(item);
+            if (result.getMaxDamage() > 0) {
+                result.setDamageValue(Math.min(result.getMaxDamage() - 1, Math.max(0, damage)));
+            }
+            return result;
+        } catch (RuntimeException exception) {
+            return ItemStack.EMPTY;
+        }
+    }
+
+    public static String data(NpcProfile profile, String slot) {
+        return switch (slot) {
+            case "helmet" -> profile.helmetData;
+            case "chestplate" -> profile.chestplateData;
+            case "leggings" -> profile.leggingsData;
+            case "boots" -> profile.bootsData;
+            default -> "";
+        };
+    }
+
+    public static void setData(NpcProfile profile, String slot, String payload) {
+        String safe = payload == null ? "" : payload;
+        switch (slot) {
+            case "helmet" -> profile.helmetData = safe;
+            case "chestplate" -> profile.chestplateData = safe;
+            case "leggings" -> profile.leggingsData = safe;
+            case "boots" -> profile.bootsData = safe;
+            default -> { }
+        }
+    }
+
+    private static void applyWear(NpcProfile profile, String slot, int nextDamage) {
+        setDamage(profile, slot, nextDamage);
+        ItemStack stack = equippedStack(profile, slot);
+        if (!stack.isEmpty() && stack.getMaxDamage() > 0) {
+            stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, Math.max(0, nextDamage)));
+            if (!data(profile, slot).isBlank()) {
+                setData(profile, slot, NpcStoredStack.encodeSingle(stack));
+            }
+        }
     }
 
     private static int materialCost(String slot) {
@@ -75,7 +171,8 @@ public final class NpcArmorCrafting {
         if (itemId.contains("netherite_")) return 4;
         if (itemId.contains("diamond_")) return 3;
         if (itemId.contains("iron_")) return 2;
-        if (itemId.contains("leather_")) return 1;
+        if (itemId.contains("leather_") || itemId.contains("golden_")
+                || itemId.contains("chainmail_")) return 1;
         return 0;
     }
 
@@ -127,10 +224,11 @@ public final class NpcArmorCrafting {
             if (nextDamage >= maxDurability(armor, slot)) {
                 setItem(profile, slot, "");
                 setDamage(profile, slot, 0);
+                setData(profile, slot, "");
                 profile.lastAction = "broke " + armor;
                 brokeAny = true;
             } else {
-                setDamage(profile, slot, nextDamage);
+                applyWear(profile, slot, nextDamage);
             }
         }
         return brokeAny;
@@ -171,10 +269,11 @@ public final class NpcArmorCrafting {
         if (nextDamage >= maxDurability(armor, slot)) {
             setItem(profile, slot, "");
             setDamage(profile, slot, 0);
+            setData(profile, slot, "");
             profile.lastAction = "broke " + armor;
             return true;
         }
-        setDamage(profile, slot, nextDamage);
+        applyWear(profile, slot, nextDamage);
         return false;
     }
 
@@ -199,6 +298,8 @@ public final class NpcArmorCrafting {
     }
 
     public static void setItem(NpcProfile profile, String slot, String itemId) {
+        String next = itemId == null ? "" : itemId;
+        if (!next.equals(item(profile, slot))) setData(profile, slot, "");
         switch (slot) {
             case "helmet" -> profile.helmet = itemId == null ? "" : itemId;
             case "chestplate" -> profile.chestplate = itemId == null ? "" : itemId;

@@ -318,6 +318,10 @@ public final class SmartPlayersSavedData extends SavedData {
         profile.pendingDeathChestplate = profile.chestplate == null ? "" : profile.chestplate;
         profile.pendingDeathLeggings = profile.leggings == null ? "" : profile.leggings;
         profile.pendingDeathBoots = profile.boots == null ? "" : profile.boots;
+        profile.pendingDeathHelmetData = profile.helmetData == null ? "" : profile.helmetData;
+        profile.pendingDeathChestplateData = profile.chestplateData == null ? "" : profile.chestplateData;
+        profile.pendingDeathLeggingsData = profile.leggingsData == null ? "" : profile.leggingsData;
+        profile.pendingDeathBootsData = profile.bootsData == null ? "" : profile.bootsData;
         profile.pendingDeathHelmetDamage = profile.helmetDamage;
         profile.pendingDeathChestplateDamage = profile.chestplateDamage;
         profile.pendingDeathLeggingsDamage = profile.leggingsDamage;
@@ -326,6 +330,10 @@ public final class SmartPlayersSavedData extends SavedData {
         profile.chestplate = "";
         profile.leggings = "";
         profile.boots = "";
+        profile.helmetData = "";
+        profile.chestplateData = "";
+        profile.leggingsData = "";
+        profile.bootsData = "";
         profile.helmetDamage = 0;
         profile.chestplateDamage = 0;
         profile.leggingsDamage = 0;
@@ -647,6 +655,14 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.pendingDeathChestplate == null) profile.pendingDeathChestplate = "";
             if (profile.pendingDeathLeggings == null) profile.pendingDeathLeggings = "";
             if (profile.pendingDeathBoots == null) profile.pendingDeathBoots = "";
+            if (profile.pendingDeathHelmetData == null) profile.pendingDeathHelmetData = "";
+            if (profile.pendingDeathChestplateData == null) profile.pendingDeathChestplateData = "";
+            if (profile.pendingDeathLeggingsData == null) profile.pendingDeathLeggingsData = "";
+            if (profile.pendingDeathBootsData == null) profile.pendingDeathBootsData = "";
+            if (profile.helmetData == null) profile.helmetData = "";
+            if (profile.chestplateData == null) profile.chestplateData = "";
+            if (profile.leggingsData == null) profile.leggingsData = "";
+            if (profile.bootsData == null) profile.bootsData = "";
             if (profile.achievements == null) profile.achievements = new LinkedHashSet<>();
             if (profile.homeBuilt && profile.homeTier <= 0 && !profile.homeFurnished) {
                 // Legacy nine-log shelters have a 1x1 interior. Treat them as obsolete
