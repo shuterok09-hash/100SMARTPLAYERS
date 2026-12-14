@@ -21,6 +21,15 @@ class NpcVirtualBuildingTest {
     }
 
     @Test
+    void offScreenShelterPlanAcceptsHyphaeAsTimber() {
+        NpcProfile profile = new NpcProfile("npc-builder", "Builder", -1, 10, 64, 10);
+        profile.addItem("minecraft:crimson_hyphae", 9);
+
+        assertTrue(NpcSimulation.planSmallShelter(profile));
+        assertEquals(0, profile.totalLogs());
+    }
+
+    @Test
     void offScreenShelterPlanRequiresRealInventoryMaterials() {
         NpcProfile profile = new NpcProfile("npc-builder", "Builder", -1, 10, 64, 10);
         profile.addItem("minecraft:oak_log", 8);
