@@ -134,6 +134,53 @@ class ClanDiplomacyTest {
         assertEquals(clan.id, successor.clanId);
     }
 
+
+    @Test
+    void repairIndexesRebuildsMembershipFromCanonicalMaps() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        java.util.UUID leaderId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000101");
+        java.util.UUID pendingId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000102");
+        NpcProfile npc = new NpcProfile("npc-repair", "Repair", 1, 0, 64, 0);
+        npc.clanId = "current-clan";
+        npc.health = 90;
+        npc.hunger = -5;
+        npc.coins = -10L;
+        npc.commandMode = "broken-mode";
+        npc.inventory.put("minecraft:oak_log", Integer.MAX_VALUE);
+        npc.inventory.put(null, 10);
+        npc.inventory.put("minecraft:air", -2);
+        data.profiles.put(npc.uuid, npc);
+
+        NpcClan stale = new NpcClan("stale-clan", "Stale", "npc:npc-repair",
+                true, 0, 64, 0, 0L);
+        NpcClan current = new NpcClan("current-clan", "Current", "player:" + leaderId,
+                false, 0, 64, 0, 0L);
+        stale.npcMembers.add(npc.uuid);
+        stale.playerMembers.add(leaderId.toString());
+        current.playerMembers.clear();
+        data.clans.put(stale.id, stale);
+        data.clans.put(current.id, current);
+        data.playerClans.put(leaderId.toString(), current.id);
+        data.pendingPlayerInvites.put(pendingId.toString(), stale.id);
+        data.clanRelations.put(stale.id + "|" + current.id, -80);
+
+        data.repairIndexes();
+
+        assertFalse(data.clans.containsKey(stale.id));
+        assertTrue(data.clans.containsKey(current.id));
+        assertEquals(current.id, npc.clanId);
+        assertTrue(current.npcMembers.contains(npc.uuid));
+        assertTrue(current.playerMembers.contains(leaderId.toString()));
+        assertEquals(current.id, data.playerClans.get(leaderId.toString()));
+        assertFalse(data.pendingPlayerInvites.containsKey(pendingId.toString()));
+        assertTrue(data.clanRelations.isEmpty());
+        assertEquals(20, npc.health);
+        assertEquals(0, npc.hunger);
+        assertEquals(0L, npc.coins);
+        assertEquals("autonomous", npc.commandMode);
+        assertEquals(64 * 36, npc.countItem("minecraft:oak_log"));
+    }
+
     @Test
     void relationshipsAreSymmetricAndClamped() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();

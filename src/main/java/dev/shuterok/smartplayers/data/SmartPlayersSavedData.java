@@ -64,7 +64,7 @@ public final class SmartPlayersSavedData extends SavedData {
     }
 
     public NpcClan playerClan(UUID playerId) {
-        return clan(playerClans.get(playerId.toString()));
+        return playerId == null ? null : clan(playerClans.get(playerId.toString()));
     }
 
     public long getBalance(UUID playerId) {
@@ -115,6 +115,7 @@ public final class SmartPlayersSavedData extends SavedData {
     public NpcClan createNpcClan(String name, String leaderUuid, int x, int y, int z, long tick) {
         NpcProfile leader = profiles.get(leaderUuid);
         if (leader == null || !leader.alive) return null;
+        if (leader.clanId != null && !leader.clanId.isBlank()) removeNpcFromClan(leaderUuid);
         String id = UUID.randomUUID().toString();
         NpcClan clan = new NpcClan(id, normalizeClanName(name), "npc:" + leaderUuid,
                 true, x, y, z, tick);
@@ -174,7 +175,10 @@ public final class SmartPlayersSavedData extends SavedData {
         NpcClan previous = clans.get(profile.clanId);
         if (previous != null) {
             previous.npcMembers.remove(npcUuid);
-            if (previous.isEmpty()) clans.remove(previous.id);
+            if (previous.isEmpty()) {
+                clans.remove(previous.id);
+                removeClanReferences(previous.id);
+            }
             else if (previous.isNpcLeader(npcUuid)) {
                 previous.leaderId = previous.npcMembers.stream().findFirst()
                         .map(id -> "npc:" + id).orElseGet(() ->
@@ -196,7 +200,7 @@ public final class SmartPlayersSavedData extends SavedData {
 
     public boolean invitePlayerToClan(UUID leaderId, UUID invitedId) {
         NpcClan clan = playerClan(leaderId);
-        if (clan == null || !clan.isPlayerLeader(leaderId.toString())) return false;
+        if (clan == null || clan.npcFounded || !clan.isPlayerLeader(leaderId.toString())) return false;
         if (clan.playerMembers.contains(invitedId.toString())) return true;
         if (playerClans.containsKey(invitedId.toString())) return false;
         clan.playerMembers.add(invitedId.toString());
@@ -208,7 +212,7 @@ public final class SmartPlayersSavedData extends SavedData {
 
     public boolean createPlayerInvite(UUID inviterId, UUID inviteeId) {
         NpcClan clan = playerClan(inviterId);
-        if (clan == null || !clan.isPlayerLeader(inviterId.toString())
+        if (clan == null || clan.npcFounded || !clan.isPlayerLeader(inviterId.toString())
                 || inviterId.equals(inviteeId) || playerClans.containsKey(inviteeId.toString())) return false;
         pendingPlayerInvites.put(inviteeId.toString(), clan.id);
         setDirty();
@@ -217,10 +221,13 @@ public final class SmartPlayersSavedData extends SavedData {
 
     public NpcClan acceptPlayerInvite(UUID inviteeId) {
         String invitee = inviteeId.toString();
-        if (playerClans.containsKey(invitee)) return null;
+        if (playerClans.containsKey(invitee)) {
+            if (pendingPlayerInvites.remove(invitee) != null) setDirty();
+            return null;
+        }
         String clanId = pendingPlayerInvites.remove(invitee);
         NpcClan clan = clans.get(clanId);
-        if (clan == null) {
+        if (clan == null || clan.npcFounded) {
             setDirty();
             return null;
         }
@@ -265,11 +272,15 @@ public final class SmartPlayersSavedData extends SavedData {
 
     public void removePlayerFromClan(UUID playerId) {
         String playerKey = playerId.toString();
+        pendingPlayerInvites.remove(playerKey);
         String clanId = playerClans.remove(playerKey);
         NpcClan clan = clans.get(clanId);
         if (clan != null) {
             clan.playerMembers.remove(playerKey);
-            if (clan.isEmpty()) clans.remove(clan.id);
+            if (clan.isEmpty()) {
+                clans.remove(clan.id);
+                removeClanReferences(clan.id);
+            }
             else if (clan.isPlayerLeader(playerKey)) {
                 clan.leaderId = clan.playerMembers.stream().findFirst()
                         .map(id -> "player:" + id).orElseGet(() ->
@@ -287,8 +298,13 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile != null) profile.clanId = "";
         }
         for (String playerUuid : clan.playerMembers) playerClans.remove(playerUuid);
-        clanRelations.keySet().removeIf(key -> key.startsWith(clanId + "|") || key.endsWith("|" + clanId));
+        removeClanReferences(clanId);
         setDirty();
+    }
+
+    private void removeClanReferences(String clanId) {
+        pendingPlayerInvites.entrySet().removeIf(entry -> clanId.equals(entry.getValue()));
+        clanRelations.keySet().removeIf(key -> key.startsWith(clanId + "|") || key.endsWith("|" + clanId));
     }
 
     public int relationship(String firstId, String secondId) {
@@ -397,28 +413,105 @@ public final class SmartPlayersSavedData extends SavedData {
         return data;
     }
 
-    private void repairIndexes() {
-        for (NpcProfile profile : profiles.values()) {
+    void repairIndexes() {
+        profiles.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        for (Map.Entry<String, NpcProfile> entry : profiles.entrySet()) {
+            NpcProfile profile = entry.getValue();
+            profile.uuid = entry.getKey();
+            if (profile.name == null || profile.name.isBlank()) profile.name = "Unknown";
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
-            if (profile.clanId == null || !clans.containsKey(profile.clanId)) profile.clanId = "";
-            if (profile.health < 0) profile.health = 0;
+            Map<String, Integer> sanitizedInventory = new LinkedHashMap<>();
+            for (Map.Entry<String, Integer> item : profile.inventory.entrySet()) {
+                if (item.getKey() == null || item.getKey().isBlank()
+                        || item.getValue() == null || item.getValue() <= 0) continue;
+                sanitizedInventory.put(item.getKey(), Math.min(64 * 36, item.getValue()));
+            }
+            profile.inventory = sanitizedInventory;
+            if (profile.clanId == null || !clans.containsKey(profile.clanId) || !profile.alive) profile.clanId = "";
+            if (profile.profession == null) profile.profession = "wanderer";
+            if (profile.equippedTool == null) profile.equippedTool = "";
+            if (profile.commandMode == null || !Set.of("autonomous", "follow", "guard", "stay").contains(profile.commandMode)) {
+                profile.commandMode = "autonomous";
+            }
+            if (profile.commandPlayerId == null) profile.commandPlayerId = "";
+            if (profile.lastAction == null) profile.lastAction = "idle";
+            if (profile.deathCause == null) profile.deathCause = "";
+            profile.commandRadius = clamp(profile.commandRadius, 2, 64);
+            profile.health = clamp(profile.health, 0, 20);
             profile.hunger = clamp(profile.hunger, 0, 100);
+            profile.coins = Math.max(0L, Math.min(profile.coins, Long.MAX_VALUE / 2L));
         }
-        for (NpcClan clan : clans.values()) {
+
+        clans.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        for (Map.Entry<String, NpcClan> entry : clans.entrySet()) {
+            NpcClan clan = entry.getValue();
+            if (clan.id == null || clan.id.isBlank()) clan.id = entry.getKey();
+            if (clan.name == null || clan.name.isBlank()) clan.name = "Unnamed";
+            if (clan.leaderId == null) clan.leaderId = "";
             if (clan.dimension == null || clan.dimension.isBlank()) clan.dimension = "minecraft:overworld";
-            if (clan.territoryRadius < 16) clan.territoryRadius = 96;
             if (clan.npcMembers == null) clan.npcMembers = new LinkedHashSet<>();
+            else clan.npcMembers.clear();
             if (clan.playerMembers == null) clan.playerMembers = new LinkedHashSet<>();
-            clan.npcMembers.removeIf(uuid -> !profiles.containsKey(uuid));
-            clan.playerMembers.removeIf(uuid -> !playerClans.containsKey(uuid));
-            for (String npcUuid : clan.npcMembers) {
-                NpcProfile profile = profiles.get(npcUuid);
-                if (profile != null) profile.clanId = clan.id;
+            else clan.playerMembers.clear();
+            clan.territoryRadius = clamp(clan.territoryRadius, 16, 512);
+            clan.treasury = Math.max(0L, Math.min(clan.treasury, Long.MAX_VALUE / 2L));
+        }
+
+        // NPC profile clanId is the canonical membership record; rebuild clan member indexes from it.
+        for (NpcProfile profile : profiles.values()) {
+            if (profile.clanId.isBlank()) continue;
+            NpcClan clan = clans.get(profile.clanId);
+            if (clan != null && profile.alive) clan.npcMembers.add(profile.uuid);
+            else profile.clanId = "";
+        }
+
+        playerClans.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null
+                || !clans.containsKey(entry.getValue()) || clans.get(entry.getValue()).npcFounded);
+        for (Map.Entry<String, String> entry : playerClans.entrySet()) {
+            NpcClan clan = clans.get(entry.getValue());
+            if (clan != null) clan.playerMembers.add(entry.getKey());
+        }
+
+        wallets.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        for (Map.Entry<String, Long> entry : wallets.entrySet()) {
+            entry.setValue(Math.max(0L, Math.min(entry.getValue(), Long.MAX_VALUE / 2L)));
+        }
+        relationships.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        for (Map.Entry<String, Integer> entry : relationships.entrySet()) {
+            entry.setValue(clamp(entry.getValue(), -100, 100));
+        }
+        clanRelations.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        for (Map.Entry<String, Integer> entry : clanRelations.entrySet()) {
+            entry.setValue(clamp(entry.getValue(), -100, 100));
+        }
+
+        pendingPlayerInvites.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null
+                || !clans.containsKey(entry.getValue()) || clans.get(entry.getValue()).npcFounded
+                || playerClans.containsKey(entry.getKey()));
+
+        var clanIterator = clans.entrySet().iterator();
+        while (clanIterator.hasNext()) {
+            NpcClan clan = clanIterator.next().getValue();
+            boolean validNpcLeader = clan.leaderId.startsWith("npc:")
+                    && clan.npcMembers.contains(clan.leaderId.substring(4));
+            boolean validPlayerLeader = clan.leaderId.startsWith("player:")
+                    && clan.playerMembers.contains(clan.leaderId.substring(7));
+            if (!validNpcLeader && !validPlayerLeader) {
+                if (!clan.playerMembers.isEmpty()) clan.leaderId = "player:" + clan.playerMembers.iterator().next();
+                else if (!clan.npcMembers.isEmpty()) clan.leaderId = "npc:" + clan.npcMembers.iterator().next();
+                else clanIterator.remove();
             }
         }
-        playerClans.entrySet().removeIf(entry -> !clans.containsKey(entry.getValue()));
-        pendingPlayerInvites.entrySet().removeIf(entry -> !clans.containsKey(entry.getValue())
-                || playerClans.containsKey(entry.getKey()));
+
+        pendingPlayerInvites.entrySet().removeIf(entry -> !clans.containsKey(entry.getValue()));
+        clanRelations.keySet().removeIf(key -> {
+            String[] ids = key.split("\\|", 2);
+            return ids.length != 2 || !clans.containsKey(ids[0]) || !clans.containsKey(ids[1]);
+        });
+        auction.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        nextListingId = Math.max(1L, nextListingId);
+        offlineCursor = Math.max(0, offlineCursor);
+        socialCursor = Math.max(0, socialCursor);
     }
 
     public void changed() {
