@@ -598,6 +598,18 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.name == null || profile.name.isBlank()) profile.name = "Unknown";
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
             if (profile.pendingDeathInventory == null) profile.pendingDeathInventory = new LinkedHashMap<>();
+            Map<String, Integer> sanitizedDeathInventory = new LinkedHashMap<>();
+            for (Map.Entry<String, Integer> item : profile.pendingDeathInventory.entrySet()) {
+                if (item.getKey() == null || item.getKey().isBlank()
+                        || item.getValue() == null || item.getValue() <= 0) continue;
+                sanitizedDeathInventory.put(item.getKey(), Math.min(64 * 36, item.getValue()));
+            }
+            profile.pendingDeathInventory = sanitizedDeathInventory;
+            if (profile.pendingDeathTool == null) profile.pendingDeathTool = "";
+            if (profile.pendingDeathHelmet == null) profile.pendingDeathHelmet = "";
+            if (profile.pendingDeathChestplate == null) profile.pendingDeathChestplate = "";
+            if (profile.pendingDeathLeggings == null) profile.pendingDeathLeggings = "";
+            if (profile.pendingDeathBoots == null) profile.pendingDeathBoots = "";
             if (profile.achievements == null) profile.achievements = new LinkedHashSet<>();
             if (profile.deathClanId == null) profile.deathClanId = "";
             if (profile.respawnAtTick < 0L) profile.respawnAtTick = 0L;
