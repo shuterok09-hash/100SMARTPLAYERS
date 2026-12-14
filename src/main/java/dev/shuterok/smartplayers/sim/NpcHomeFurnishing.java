@@ -115,7 +115,7 @@ public final class NpcHomeFurnishing {
                 BlockPos foot = base.offset(-1, 1, -1);
                 BlockPos head = base.offset(0, 1, -1);
                 if (isClear(level, foot) && isClear(level, head)) {
-                    Block bed = block(bedId, Blocks.WHITE_BED);
+                    Block bed = block(bedId, Blocks.AIR);
                     if (bed instanceof BedBlock && profile.takeItem(bedId, 1)) {
                         BlockState footState = bed.defaultBlockState()
                                 .setValue(BedBlock.FACING, Direction.EAST)
