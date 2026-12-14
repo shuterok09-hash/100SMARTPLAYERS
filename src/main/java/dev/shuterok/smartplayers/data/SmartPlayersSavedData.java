@@ -293,6 +293,8 @@ public final class SmartPlayersSavedData extends SavedData {
         profile.deathX = profile.x;
         profile.deathY = profile.y;
         profile.deathZ = profile.z;
+        profile.deathDimensionId = profile.dimensionId == null || profile.dimensionId.isBlank()
+                ? "minecraft:overworld" : profile.dimensionId;
         profile.deathPositionSaved = true;
         profile.deathClanId = profile.clanId == null ? "" : profile.clanId;
 
@@ -623,6 +625,15 @@ public final class SmartPlayersSavedData extends SavedData {
             NpcProfile profile = entry.getValue();
             profile.uuid = entry.getKey();
             if (profile.name == null || profile.name.isBlank()) profile.name = "Unknown";
+            if (profile.dimensionId == null || profile.dimensionId.isBlank()) {
+                profile.dimensionId = "minecraft:overworld";
+            }
+            if (profile.deathDimensionId == null || profile.deathDimensionId.isBlank()) {
+                profile.deathDimensionId = profile.dimensionId;
+            }
+            if (profile.homeDimensionId == null || profile.homeDimensionId.isBlank()) {
+                profile.homeDimensionId = profile.dimensionId;
+            }
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
             profile.inventory.entrySet().removeIf(item -> item.getKey() == null || item.getKey().isBlank()
                     || item.getValue() == null || item.getValue() <= 0);

@@ -64,6 +64,21 @@ class NpcDeathLootTest {
     }
 
     @Test
+    void deathSnapshotKeepsTheDimensionOfItsOldLifeLoot() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile npc = new NpcProfile("npc-nether-death", "Nether", -1, 0, 64, 0);
+        npc.dimensionId = "minecraft:the_nether";
+        npc.addItem("minecraft:diamond", 1);
+        data.profiles.put(npc.uuid, npc);
+
+        data.markNpcDead(npc.uuid, "lava", 500L);
+
+        assertEquals("minecraft:the_nether", npc.deathDimensionId);
+        assertEquals("minecraft:the_nether", npc.dimensionId);
+        assertEquals(1, npc.pendingDeathInventory.get("minecraft:diamond"));
+    }
+
+    @Test
     void emptyOffscreenDeathDoesNotCreateAnUnnecessaryDropJob() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
         NpcProfile npc = new NpcProfile("npc-empty", "Empty", -1, 0, 64, 0);

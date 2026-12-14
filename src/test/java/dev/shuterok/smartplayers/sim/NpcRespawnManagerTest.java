@@ -93,6 +93,29 @@ class NpcRespawnManagerTest {
     }
 
     @Test
+    void respawnKeepsTheDeathDimensionWhenTheHomeIsInAnotherDimension() {
+        NpcProfile profile = deadProfile();
+        profile.dimensionId = "minecraft:the_nether";
+        profile.deathDimensionId = "minecraft:the_nether";
+        profile.homeDimensionId = "minecraft:overworld";
+        profile.homeBuilt = true;
+        profile.homeTier = 4;
+        profile.homeX = 100;
+        profile.homeY = 70;
+        profile.homeZ = 100;
+        profile.deathX = -40;
+        profile.deathY = 64;
+        profile.deathZ = 25;
+        profile.respawnAtTick = 300L;
+
+        assertTrue(NpcRespawnManager.respawnIfDue(profile, 300L));
+        assertEquals("minecraft:the_nether", profile.dimensionId);
+        assertEquals(-40, profile.x);
+        assertEquals(64, profile.y);
+        assertEquals(25, profile.z);
+    }
+
+    @Test
     void virtualPendingHouseIsNotUsedAsARespawnPoint() {
         NpcProfile profile = deadProfile();
         profile.homeBuilt = true;

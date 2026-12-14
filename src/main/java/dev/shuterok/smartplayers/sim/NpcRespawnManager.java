@@ -35,7 +35,16 @@ public final class NpcRespawnManager {
         if (profile == null || profile.alive || profile.respawnAtTick <= 0L
                 || now < profile.respawnAtTick) return false;
 
-        if (profile.homeBuilt && !profile.virtualHomePending) {
+        String deathDimension = profile.deathDimensionId == null || profile.deathDimensionId.isBlank()
+                ? (profile.dimensionId == null || profile.dimensionId.isBlank()
+                    ? "minecraft:overworld" : profile.dimensionId)
+                : profile.deathDimensionId;
+        String homeDimension = profile.homeDimensionId == null || profile.homeDimensionId.isBlank()
+                ? deathDimension : profile.homeDimensionId;
+        profile.dimensionId = deathDimension;
+
+        if (profile.homeBuilt && !profile.virtualHomePending
+                && homeDimension.equals(deathDimension)) {
             int radius = switch (profile.homeTier) {
                 case 2 -> 3;
                 case 3 -> 4;
@@ -47,6 +56,7 @@ public final class NpcRespawnManager {
             profile.y = profile.homeY + 1;
             profile.z = profile.homeZ + radius + 2;
         } else {
+            // A house in another dimension cannot be used as a respawn point.
             profile.x = profile.deathX;
             profile.y = profile.deathY;
             profile.z = profile.deathZ;
@@ -74,4 +84,4 @@ public final class NpcRespawnManager {
         profile.lastAction = "respawned after death #" + profile.deaths;
         return true;
     }
-}
+}}

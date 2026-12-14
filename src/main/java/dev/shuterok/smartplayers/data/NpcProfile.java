@@ -48,6 +48,12 @@ public final class NpcProfile {
     public int x;
     public int y;
     public int z;
+    /** Server dimension in which the NPC's saved x/y/z coordinates exist. */
+    public String dimensionId = "minecraft:overworld";
+    /** Dimension holding the old-life death-drop queue. */
+    public String deathDimensionId = "";
+    /** Dimension containing the NPC's home and its persistent facilities. */
+    public String homeDimensionId = "";
     public long coins;
     /** Persistent vanilla-style total experience points; levels are derived from this value. */
     public long experiencePoints;
