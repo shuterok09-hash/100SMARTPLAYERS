@@ -558,7 +558,10 @@ public final class ModGameTests {
         npc.setSmartPlayersEquipmentInitialized(true);
         require(level.addFreshEntity(npc), "server rejected sheep-shearing NPC");
 
-        Sheep sheep = net.minecraft.world.entity.EntityType.SHEEP.create(level, EntitySpawnReason.EVENT);
+        net.minecraft.world.entity.EntityType<?> sheepType = BuiltInRegistries.ENTITY_TYPE.getValue(
+                Identifier.parse("minecraft:sheep"));
+        Sheep sheep = sheepType.create(level, EntitySpawnReason.EVENT) instanceof Sheep created
+                ? created : null;
         require(sheep != null, "could not create a real sheep for shearing test");
         sheep.snapTo(floor.getX() + 1.5D, floor.getY() + 1.0D,
                 floor.getZ() + 0.5D, 0.0F, 0.0F);
@@ -582,9 +585,10 @@ public final class ModGameTests {
         require(profile.shearsDamage == 1, "shears durability was not recorded");
         require(profile.lastAction.contains("sheared a sheep"),
                 "NPC did not record the shearing action: " + profile.lastAction);
+        var whiteWool = BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:white_wool"));
         List<ItemEntity> woolDrops = level.getEntitiesOfClass(ItemEntity.class,
                 npc.getBoundingBox().inflate(4.0D),
-                item -> item.isAlive() && item.getItem().is(Items.WHITE_WOOL));
+                item -> item.isAlive() && item.getItem().is(whiteWool));
         require(!woolDrops.isEmpty(), "real sheep shearing did not produce a wool ItemEntity");
 
         npc.discard();
