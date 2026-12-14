@@ -321,7 +321,22 @@ public final class ModGameTests {
             }
         }
         int terrainVariation = maxGroundY - minGroundY;
-        boolean built = NpcHouseBuilder.buildNextLive(level, current, profile);
+        WorldBorder border = level.getWorldBorder();
+        double oldBorderCenterX = border.getCenterX();
+        double oldBorderCenterZ = border.getCenterZ();
+        double oldBorderSize = border.getSize();
+        boolean built;
+        try {
+            // GameTest templates are placed at synthetic coordinates, often millions of blocks
+            // from zero. Keep the real builder's border check, but center the temporary test border
+            // around this platform and restore the world settings immediately afterwards.
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(1000.0D);
+            built = NpcHouseBuilder.buildNextLive(level, current, profile);
+        } finally {
+            border.setCenter(oldBorderCenterX, oldBorderCenterZ);
+            border.setSize(oldBorderSize);
+        }
         require(built,
                 "NPC did not build a starter hut on a safe flat plot; chunkLoaded=" + centerChunkLoaded
                         + ", height=" + terrainHeight + ", ground=" + centerGround
