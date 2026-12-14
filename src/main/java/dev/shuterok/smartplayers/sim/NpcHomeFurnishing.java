@@ -224,6 +224,7 @@ public final class NpcHomeFurnishing {
     }
 
     private static void markBuilt(NpcProfile profile, String key, BlockPos base) {
+        if (profile.structureSites == null) profile.structureSites = new java.util.LinkedHashMap<>();
         profile.structureSites.put(key, "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
     }
 
