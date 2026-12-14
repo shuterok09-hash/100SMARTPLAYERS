@@ -93,24 +93,27 @@ public final class NpcFarming {
                 BlockPos probe = new BlockPos(x, center.getY(), z);
                 if (!level.getWorldBorder().isWithinBounds(probe) || !level.hasChunkAt(probe)) continue;
 
-                int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
-                BlockPos soil = new BlockPos(x, groundY, z);
-                BlockPos crop = soil.above();
-                if (!level.hasChunkAt(soil) || !level.getBlockState(crop).isAir()) continue;
+                for (int dy = -3; dy <= 6; dy++) {
+                    BlockPos soil = new BlockPos(x, center.getY() + dy, z);
+                    BlockPos crop = soil.above();
+                    if (!level.hasChunkAt(soil) || !level.hasChunkAt(crop)
+                            || !level.getWorldBorder().isWithinBounds(soil)
+                            || !level.getBlockState(crop).isAir()) continue;
 
-                BlockState ground = level.getBlockState(soil);
-                if (!ground.is(Blocks.DIRT) && !ground.is(Blocks.GRASS_BLOCK)
-                        && !ground.is(Blocks.COARSE_DIRT)) continue;
-                if (!hasNearbyWater(level, soil)) continue;
+                    BlockState ground = level.getBlockState(soil);
+                    if (!ground.is(Blocks.DIRT) && !ground.is(Blocks.GRASS_BLOCK)
+                            && !ground.is(Blocks.COARSE_DIRT)) continue;
+                    if (!hasNearbyWater(level, soil)) continue;
 
-                level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
-                NpcToolCrafting.damageTool(profile);
-                if (plantAt(level, crop, profile)) {
-                    profile.lastAction = "prepared and planted a farm plot";
-                } else {
-                    profile.lastAction = "prepared farmland near the farmstead";
+                    level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
+                    NpcToolCrafting.damageTool(profile);
+                    if (plantAt(level, crop, profile)) {
+                        profile.lastAction = "prepared and planted a farm plot";
+                    } else {
+                        profile.lastAction = "prepared farmland near the farmstead";
+                    }
+                    return true;
                 }
-                return true;
             }
         }
         return false;
