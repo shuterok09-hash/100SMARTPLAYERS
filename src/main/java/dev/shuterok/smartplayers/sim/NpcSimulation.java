@@ -203,6 +203,9 @@ public final class NpcSimulation {
                     data.changed();
                 }
             }
+            if (NpcSettlementBuilder.materializePending(level, profile)) {
+                data.changed();
+            }
 
             BlockPos probe = new BlockPos(profile.x, profile.y, profile.z);
             if (!level.hasChunkAt(probe)) continue;
@@ -370,11 +373,17 @@ public final class NpcSimulation {
                     ? NpcHouseBuilder.buildNextLive(level, current, profile)
                     : planSmallShelter(profile);
         }
+        boolean facilityAction = false;
+        if (!shelterAction && profile.homeBuilt && !profile.virtualHomePending) {
+            facilityAction = chunkLoaded
+                    ? NpcSettlementBuilder.buildNextLive(level, current, profile)
+                    : NpcSettlementBuilder.planNextVirtual(profile);
+        }
         if (shelterAction) {
             profile.lastAction = profile.virtualHomePending
                     ? "planned " + profile.homeStyle + " house tier " + profile.homeTier
                     : "built " + profile.homeStyle + " house tier " + profile.homeTier;
-        } else {
+        } else if (!facilityAction) {
             BlockPos resource = chunkLoaded ? findProfessionResource(level, profile) : null;
             if (resource != null) {
                 BlockState state = level.getBlockState(resource);
