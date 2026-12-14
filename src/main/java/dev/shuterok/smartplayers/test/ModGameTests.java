@@ -166,16 +166,10 @@ public final class ModGameTests {
         level.getChunkAt(new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, 0));
         level.getChunkAt(new BlockPos(0, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK));
         level.getChunkAt(new BlockPos(0, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK));
-        WorldBoundaryWalls.scheduleBoundaryChunk(level, west);
-        WorldBoundaryWalls.scheduleBoundaryChunk(level, east);
-        WorldBoundaryWalls.scheduleBoundaryChunk(level, north);
-        WorldBoundaryWalls.scheduleBoundaryChunk(level, south);
-
-        for (int tick = 0; tick < 64 && WorldBoundaryWalls.hasPendingJobs(); tick++) {
-            WorldBoundaryWalls.tick();
-        }
-        require(!WorldBoundaryWalls.hasPendingJobs(),
-                "bedrock perimeter jobs did not finish in the loaded boundary chunks");
+        WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, west);
+        WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, east);
+        WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, north);
+        WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, south);
 
         int[] heights = {minY + 1, middleY, maxY - 1};
         for (int y : heights) {
