@@ -6,6 +6,8 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
+import com.mojang.brigadier.tree.RootCommandNode;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.FunctionGameTestInstance;
@@ -21,6 +23,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.border.WorldBorder;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -36,6 +39,8 @@ import java.util.function.Consumer;
  * NeoForge GameTestServer has booted, loaded a world and run the mod lifecycle.
  */
 public final class ModGameTests {
+    private static volatile RootCommandNode<CommandSourceStack> registeredCommandRoot;
+
     private static final DeferredRegister<Consumer<GameTestHelper>> TEST_FUNCTIONS =
             DeferredRegister.create(BuiltInRegistries.TEST_FUNCTION, SmartPlayersMod.MOD_ID);
 
@@ -55,6 +60,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("simulation_ticks", () -> ModGameTests::verifySimulationTicks);
 
     private ModGameTests() {
+    }
+
+    public static void captureCommands(RegisterCommandsEvent event) {
+        registeredCommandRoot = event.getDispatcher().getRoot();
     }
 
     public static void register(IEventBus modEventBus) {
@@ -144,10 +153,11 @@ public final class ModGameTests {
     }
 
     private static void verifyCommands(GameTestHelper helper) {
-        var dispatcher = helper.getLevel().getServer().getCommands().dispatcher();
-        require(dispatcher.getRoot().getChild("sp") != null, "root command /sp was not registered");
-        require(dispatcher.getRoot().getChild("money") != null, "root command /money was not registered");
-        require(dispatcher.getRoot().getChild("ah") != null, "root command /ah was not registered");
+        RootCommandNode<CommandSourceStack> root = registeredCommandRoot;
+        require(root != null, "RegisterCommandsEvent was not observed");
+        require(root.getChild("sp") != null, "root command /sp was not registered");
+        require(root.getChild("money") != null, "root command /money was not registered");
+        require(root.getChild("ah") != null, "root command /ah was not registered");
         helper.succeed();
     }
 
