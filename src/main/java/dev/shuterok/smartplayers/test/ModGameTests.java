@@ -85,6 +85,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
             TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FULL_INVENTORY_LOOT_OVERFLOW =
+            TEST_FUNCTIONS.register("npc_full_inventory_loot_overflow", () -> ModGameTests::verifyLootOverflow);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
             TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
 
@@ -452,6 +455,32 @@ public final class ModGameTests {
             data.changed();
             helper.succeed();
         });
+    }
+
+    private static void verifyLootOverflow(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dropPosition = helper.absolutePos(new BlockPos(2, 1, 2));
+        NpcProfile profile = new NpcProfile("loot-overflow-test", "Overflow", -1,
+                dropPosition.getX(), dropPosition.getY(), dropPosition.getZ());
+        profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
+        require(profile.usedInventorySlots() == NpcProfile.INVENTORY_SLOTS,
+                "test NPC inventory did not fill all 36 slots");
+
+        NpcLootCollection.collectOrDrop(level, dropPosition, profile,
+                java.util.Map.of("minecraft:diamond", 1, "minecraft:raw_iron", 3));
+
+        require(profile.countItem("minecraft:diamond") == 0
+                        && profile.countItem("minecraft:raw_iron") == 0,
+                "overflowing loot was inserted into a full inventory");
+        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
+                dropPosition.getX() - 2.0D, dropPosition.getY() - 2.0D, dropPosition.getZ() - 2.0D,
+                dropPosition.getX() + 3.0D, dropPosition.getY() + 3.0D, dropPosition.getZ() + 3.0D);
+        long dropped = level.getEntitiesOfClass(ItemEntity.class, bounds,
+                item -> item.isAlive() && (item.getItem().is(Items.DIAMOND)
+                        || item.getItem().is(Items.RAW_IRON))).stream()
+                .mapToLong(item -> item.getItem().getCount()).sum();
+        require(dropped == 4L, "full inventory loot was not dropped into the world");
+        helper.succeed();
     }
 
     private static void verifyRichInventory(GameTestHelper helper) {

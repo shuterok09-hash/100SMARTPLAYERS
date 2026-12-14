@@ -547,15 +547,15 @@ public final class NpcSimulation {
                 if ("farmer".equals(profile.profession) && state.is(Blocks.SWEET_BERRY_BUSH)) {
                     int berries = state.getValue(SweetBerryBushBlock.AGE) == 3 ? 2 : 1;
                     level.setBlock(resource, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
-                    profile.addItem("minecraft:sweet_berries", berries);
+                    NpcLootCollection.collectOrDrop(level, resource, profile, "minecraft:sweet_berries", berries);
                     profile.lastAction = "foraged sweet berries";
                 } else {
                     String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
                     if (level.destroyBlock(resource, false)) {
                         RandomSource dropRandom = RandomSource.create(
                                 level.getSeed() ^ level.getGameTime() ^ resource.asLong());
-                        NpcLootTable.dropsForBlock(blockId, dropRandom)
-                                .forEach(profile::addItem);
+                        NpcLootCollection.collectOrDrop(level, resource, profile,
+                                NpcLootTable.dropsForBlock(blockId, dropRandom));
                         profile.coins = SmartPlayersSavedData.saturatingAdd(
                                 profile.coins, NpcLootTable.coinReward(blockId), Long.MAX_VALUE / 2L);
                         profile.lastAction = ("miner".equals(profile.profession) ? "mined " : "gathered ") + blockId;
@@ -622,7 +622,8 @@ public final class NpcSimulation {
         if (!urgent && random.nextInt(100) >= 65) return false;
 
         String food = NpcBiomeResources.forageFoodForBiome(profile.biomeId, random);
-        if (!food.isBlank() && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
+        if (!food.isBlank() && profile.canAddItem(food, 1)
+                && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
             profile.addItem(food, 1);
             profile.lastAction = "foraged " + food + " in " + profile.biomeId;
             return true;
@@ -630,7 +631,8 @@ public final class NpcSimulation {
 
         // Every profession can hunt when foraging fails; hunter is only a preference.
         food = NpcBiomeResources.meatForBiome(profile.biomeId, random);
-        if (!NpcResourceLedger.harvest(data, profile, "food", 1, now)) return false;
+        if (!profile.canAddItem(food, 1)
+                || !NpcResourceLedger.harvest(data, profile, "food", 1, now)) return false;
         profile.addItem(food, 1);
         profile.kills++;
         profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
@@ -982,7 +984,8 @@ public final class NpcSimulation {
                             && state.getValue(SweetBerryBushBlock.AGE) >= 2) {
                         int amount = state.getValue(SweetBerryBushBlock.AGE) == 3 ? 2 : 1;
                         level.setBlock(candidate, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
-                        profile.addItem("minecraft:sweet_berries", amount);
+                        NpcLootCollection.collectOrDrop(level, candidate, profile,
+                                "minecraft:sweet_berries", amount);
                         profile.lastAction = "foraged sweet berries";
                         return;
                     }
@@ -991,15 +994,17 @@ public final class NpcSimulation {
                             || state.getValue(CropBlock.AGE) < crop.getMaxAge()) continue;
                     String cropId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
                     switch (cropId) {
-                        case "carrots" -> profile.addItem("minecraft:carrot", 2);
-                        case "potatoes" -> profile.addItem("minecraft:potato", 2);
+                        case "carrots" -> NpcLootCollection.collectOrDrop(
+                                level, candidate, profile, "minecraft:carrot", 2);
+                        case "potatoes" -> NpcLootCollection.collectOrDrop(
+                                level, candidate, profile, "minecraft:potato", 2);
                         case "beetroots" -> {
-                            profile.addItem("minecraft:beetroot", 1);
-                            profile.addItem("minecraft:beetroot_seeds", 1);
+                            NpcLootCollection.collectOrDrop(level, candidate, profile, "minecraft:beetroot", 1);
+                            NpcLootCollection.collectOrDrop(level, candidate, profile, "minecraft:beetroot_seeds", 1);
                         }
                         case "wheat" -> {
-                            profile.addItem("minecraft:wheat", 1);
-                            profile.addItem("minecraft:wheat_seeds", 1);
+                            NpcLootCollection.collectOrDrop(level, candidate, profile, "minecraft:wheat", 1);
+                            NpcLootCollection.collectOrDrop(level, candidate, profile, "minecraft:wheat_seeds", 1);
                         }
                         default -> {
                             continue;

@@ -14,6 +14,7 @@ import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
+import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import dev.shuterok.smartplayers.sim.NpcSurvivalNeeds;
@@ -286,7 +287,8 @@ public final class LiveNpcBrain {
         if (level.destroyBlock(target, false)) {
             RandomSource dropRandom = RandomSource.create(
                     level.getSeed() ^ level.getGameTime() ^ target.asLong());
-            NpcLootTable.dropsForBlock(blockId, dropRandom).forEach(profile::addItem);
+            NpcLootCollection.collectOrDrop(level, target, profile,
+                    NpcLootTable.dropsForBlock(blockId, dropRandom));
             NpcTaskPlanner.complete(profile);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
             profile.lastAction = "gathered " + blockId;
@@ -699,7 +701,7 @@ public final class LiveNpcBrain {
             if (age < 2) return;
             int amount = age == 3 ? 2 : 1;
             level.setBlock(position, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
-            profile.addItem("minecraft:sweet_berries", amount);
+            NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:sweet_berries", amount);
             profile.lastAction = "foraged sweet berries";
             data.changed();
             return;
@@ -710,15 +712,17 @@ public final class LiveNpcBrain {
 
         String cropId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
         switch (cropId) {
-            case "carrots" -> profile.addItem("minecraft:carrot", 2);
-            case "potatoes" -> profile.addItem("minecraft:potato", 2);
+            case "carrots" -> NpcLootCollection.collectOrDrop(
+                    level, position, profile, "minecraft:carrot", 2);
+            case "potatoes" -> NpcLootCollection.collectOrDrop(
+                    level, position, profile, "minecraft:potato", 2);
             case "beetroots" -> {
-                profile.addItem("minecraft:beetroot", 1);
-                profile.addItem("minecraft:beetroot_seeds", 1);
+                NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:beetroot", 1);
+                NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:beetroot_seeds", 1);
             }
             case "wheat" -> {
-                profile.addItem("minecraft:wheat", 1);
-                profile.addItem("minecraft:wheat_seeds", 1);
+                NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:wheat", 1);
+                NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:wheat_seeds", 1);
             }
             default -> {
                 return;
