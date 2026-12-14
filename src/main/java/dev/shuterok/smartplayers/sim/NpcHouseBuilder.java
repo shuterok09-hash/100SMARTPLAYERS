@@ -95,6 +95,7 @@ public final class NpcHouseBuilder {
 
         BlockPos planned = virtualSite(profile, previousTier, nextTier);
         profile.homeTier = nextTier;
+        profile.homeFurnished = false;
         profile.homeStyle = woodStyle;
         profile.homeStoneStyle = stoneStyle;
         profile.homeBuilt = true;
@@ -204,6 +205,7 @@ public final class NpcHouseBuilder {
                                       String woodStyle, String stoneStyle) {
         profile.homeBuilt = true;
         profile.virtualHomePending = false;
+        profile.homeFurnished = false;
         profile.homeTier = tier;
         profile.homeStyle = woodStyle;
         profile.homeStoneStyle = stoneStyle;
