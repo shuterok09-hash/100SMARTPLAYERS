@@ -1,25 +1,83 @@
 # 100 SMART PLAYERS
 
-A NeoForge mod for Minecraft 26.4 that aims to make a single-player world feel like a survival multiplayer server populated by autonomous AI players.
+A NeoForge 26.4 mod that populates a single-player survival world with one hundred persistent NPC players, social groups, independent clans, survival needs and a shared auction economy.
 
-## Target
+## Supported environment
 - Minecraft Java Edition 26.4
-- NeoForge 26.4.x
+- NeoForge 26.4.x (26.4.0.25-beta in the current development branch)
 - Java 25
+- Gradle Wrapper 9.2.1
 
-## Design
-- 100 NPCs spawned at independently randomized positions within a 1000x1000 world area.
-- Randomly formed groups, with some NPCs remaining solo.
-- Server-like survival behaviour, simple relations, clans, PvP and an auction house.
-- Persistent off-screen simulation for NPCs in unloaded chunks.
-- Optional Xaero map integration on clients that have a supported Xaero build.
+## Build from source
+Install JDK 25, clone the repository, then run:
 
-## Build
-Use JDK 25 and Gradle 9.2.1:
-```bash
-gradle build
-```
-The GitHub Actions workflow builds the mod and uploads the JAR as an artifact.
+Linux / macOS: ./gradlew --no-daemon clean build
+Windows: gradlew.bat --no-daemon clean build
 
-## Status
-Development is in progress. Features are added behind explicit implementation and CI verification; do not treat an unverified build as a release.
+The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper build on pushes and pull requests. Successful pushes to main update the rolling prerelease called nightly.
+
+## Current implemented systems
+
+### NPC population and identity
+- Creates 100 persistent NPC profiles with independently randomized X/Z coordinates in a 1000×1000 world area.
+- Forms small random starter groups, including solo NPCs. Starter groups are deliberately separate from clans.
+- Assigns professions: lumberjack, miner, farmer, hunter, builder and trader.
+- Persists NPC identity, health, hunger, inventory, profession, home, wallet, social state and commands.
+
+### Survival and AI
+- Live NPCs navigate, gather logs, forage sweet berries, hunt animals, fight hostiles and build basic wooden shelters.
+- Professions influence resource selection and basic wooden tool crafting.
+- Off-screen profiles continue a bounded simulation for needs, movement, clan combat and economy without force-generating unloaded chunks.
+- NPCs can be ordered to follow, guard a position, stay or return to autonomous behavior.
+
+### Groups, relations and clans
+- NPC-to-NPC and NPC-to-player relationship scores.
+- Independent NPC-founded clans and player-founded clans, each with membership, leader, home, treasury and territory radius.
+- Clan diplomacy: alliance, war and peace relations influence hostility.
+- Player clan commands support creation, NPC recruitment, removal, leaving, disbanding, home relocation, treasury deposits/withdrawals and territory queries.
+- Random starter groups are not used as clan IDs or clan membership.
+
+### Economy and auction
+- Persistent player wallets and NPC wallets.
+- Rewards for mining ores and combat.
+- Player commands: /money, /ah, /ah sell <price>, /ah buy <id>, and /ah cancel <id>.
+- NPCs list surplus resources and can buy logs or food when required. Partial purchases preserve the remainder of an auction listing.
+
+### Map integration
+- /sp map sync sends NPC and clan marker coordinates to the client.
+- Xaero waypoint support is optional and isolated behind a client-side compatibility bridge. A compatible Xaero's Minimap installation is required; the server does not depend on Xaero.
+
+## Useful commands
+  /sp status
+  /sp npc list
+  /sp npc info <name>
+  /sp npc gift <name>
+  /sp npc follow <name>
+  /sp npc guard <name>
+  /sp npc stay <name>
+  /sp npc release <name>
+  /sp clan list
+  /sp clan create "<name>"
+  /sp clan members
+  /sp clan invite <npc>
+  /sp clan kick <npc>
+  /sp clan sethome
+  /sp clan ally "<clan>"
+  /sp clan war "<clan>"
+  /sp clan peace "<clan>"
+  /sp clan treasury
+  /sp clan treasury deposit <amount>
+  /sp clan treasury withdraw <amount>
+  /sp clan territory
+  /sp clan leave
+  /sp clan disband
+  /sp territory
+  /sp relation <npc>
+  /sp map sync
+
+## Tests
+JUnit 5 tests cover inventory accounting, food/profession classification, independent group and clan membership, symmetric bounded relationships, hostile clan diplomacy, Unicode clan names and independent clan seeding.
+Run: ./gradlew test
+
+## Development status
+This is an actively developed project. The current branch contains a working foundation and several integrated game systems, but it should not be described as a fully feature-complete simulation until remaining gameplay depth and in-game integration have been validated. Always test new releases in a backup world.
