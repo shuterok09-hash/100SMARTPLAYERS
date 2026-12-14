@@ -8,6 +8,9 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
+import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
+import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -39,6 +42,7 @@ public final class NpcMarketplace {
             buyNeededLogs(profile, data);
             buyNeededToolMaterial(profile, data);
             buyNeededArmorMaterial(profile, data);
+            buyNeededEnchantingMaterials(profile, data);
             buyUnderpricedUsefulGoods(profile, data);
         }
     }
@@ -215,6 +219,36 @@ public final class NpcMarketplace {
         }
     }
 
+    private static void buyNeededEnchantingMaterials(NpcProfile buyer, SmartPlayersSavedData data) {
+        if (buyer == null || buyer.coins <= 5L) return;
+
+        if ("enchanting_hall".equals(NpcSettlementBuilder.nextDesiredFacilityId(buyer))) {
+            String[][] supplies = {
+                    {"minecraft:bookshelf", "15"},
+                    {"minecraft:enchanting_table", "1"},
+                    {"minecraft:diamond", "2"},
+                    {"minecraft:obsidian", "4"}
+            };
+            for (String[] supply : supplies) {
+                int missing = Math.max(0, Integer.parseInt(supply[1]) - buyer.countItem(supply[0]));
+                if (missing > 0) {
+                    buyIngredient(buyer, data, supply[0], missing, "enchanting hall");
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (NpcSettlementBuilder.hasBuiltFacility(buyer, "enchanting_hall")
+                && NpcExperienceProgression.level(buyer) >= 30
+                && NpcEnchantingProgression.hasEnchantableEquipment(buyer)) {
+            int missingLapis = Math.max(0, 3 - buyer.countItem("minecraft:lapis_lazuli"));
+            if (missingLapis > 0) {
+                buyIngredient(buyer, data, "minecraft:lapis_lazuli", missingLapis, "enchanting");
+            }
+        }
+    }
+
     private static void buyNeededArmorMaterial(NpcProfile buyer, SmartPlayersSavedData data) {
         if (buyer.coins <= 5L) return;
         String ingredient = nextArmorIngredient(buyer);
@@ -342,6 +376,9 @@ public final class NpcMarketplace {
                 || itemId.endsWith("_helmet") || itemId.endsWith("_chestplate")
                 || itemId.endsWith("_leggings") || itemId.endsWith("_boots")) return 1;
         if (itemId.endsWith("_wool")) return 3;
+        if (itemId.equals("minecraft:bookshelf") || itemId.equals("minecraft:obsidian")
+                || itemId.equals("minecraft:lapis_lazuli")
+                || itemId.equals("minecraft:enchanting_table")) return 1;
         if (itemId.endsWith("_log") || itemId.endsWith("_stem") || itemId.endsWith("_hyphae")
                 || itemId.endsWith("_planks")) return 16;
         if (NpcProfile.isFood(itemId)) return 16;
@@ -497,6 +534,10 @@ public final class NpcMarketplace {
         if (itemId.contains("iron")) return 5;
         if (itemId.contains("gold")) return 8;
         if (itemId.contains("coal")) return 2;
+        if (itemId.equals("minecraft:bookshelf")) return 4;
+        if (itemId.equals("minecraft:obsidian")) return 8;
+        if (itemId.equals("minecraft:lapis_lazuli")) return 3;
+        if (itemId.equals("minecraft:enchanting_table")) return 20;
         if (NpcProfile.isFood(itemId)) return 3;
         if (itemId.contains("stone") || itemId.contains("cobblestone")) return 1;
         return 2;

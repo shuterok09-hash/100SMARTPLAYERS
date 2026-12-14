@@ -112,6 +112,25 @@ class NpcMarketplacePolicyTest {
     }
 
     @Test
+    void enchantingMaterialsCanBeListedAndAreReservedForTheSharedHall() {
+        NpcProfile builder = new NpcProfile("market-hall", "Builder", -1, 0, 64, 0);
+        builder.profession = "builder";
+        builder.homeBuilt = true;
+        builder.homeTier = 4;
+        builder.structureSites.put("workshop", "built|10|64|10");
+        builder.structureSites.put("warehouse", "built|20|64|20");
+
+        assertEquals(1, NpcMarketplace.minimumLotSize("minecraft:bookshelf"));
+        assertEquals(1, NpcMarketplace.minimumLotSize("minecraft:enchanting_table"));
+        assertEquals(1, NpcMarketplace.minimumLotSize("minecraft:lapis_lazuli"));
+        assertEquals(15, NpcMarketplace.reserveFor(builder, "minecraft:bookshelf", 20));
+        assertEquals(1, NpcMarketplace.reserveFor(builder, "minecraft:enchanting_table", 1));
+        assertEquals(2, NpcMarketplace.reserveFor(builder, "minecraft:diamond", 5));
+        assertEquals(4, NpcMarketplace.reserveFor(builder, "minecraft:obsidian", 8));
+        assertEquals(0, NpcMarketplace.reserveFor(builder, "minecraft:lapis_lazuli", 5));
+    }
+
+    @Test
     void usefulAndRareGoodsCanBeListedAsSoonAsSurplusExists() {
         NpcProfile npc = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         npc.homeBuilt = true;

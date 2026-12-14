@@ -4,6 +4,9 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
+import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
+import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 
 /** Need-driven market demand shared by virtual survival buyers. */
 public final class NpcMarketDemand {
@@ -24,11 +27,27 @@ public final class NpcMarketDemand {
         }
 
         if ("minecraft:diamond".equals(itemId)) {
+            int hallNeed = "enchanting_hall".equals(NpcSettlementBuilder.nextDesiredFacilityId(buyer))
+                    ? Math.max(0, 2 - buyer.countItem(itemId)) : 0;
             int toolTier = NpcToolCrafting.tierOf(buyer.equippedTool);
             int toolNeed = toolTier < 4 ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
             int armorNeed = "minecraft:diamond".equals(NpcMarketplace.nextArmorIngredient(buyer))
                     ? NpcMarketplace.nextArmorIngredientCount(buyer, itemId) : 0;
-            return Math.max(toolNeed, armorNeed);
+            return Math.max(hallNeed, Math.max(toolNeed, armorNeed));
+        }
+        if ("minecraft:bookshelf".equals(itemId)
+                || "minecraft:enchanting_table".equals(itemId)
+                || "minecraft:obsidian".equals(itemId)) {
+            if (!"enchanting_hall".equals(NpcSettlementBuilder.nextDesiredFacilityId(buyer))) return 0;
+            int required = "minecraft:bookshelf".equals(itemId) ? 15
+                    : "minecraft:enchanting_table".equals(itemId) ? 1 : 4;
+            return Math.max(0, required - buyer.countItem(itemId));
+        }
+        if ("minecraft:lapis_lazuli".equals(itemId)) {
+            return NpcSettlementBuilder.hasBuiltFacility(buyer, "enchanting_hall")
+                    && NpcExperienceProgression.level(buyer) >= 30
+                    && NpcEnchantingProgression.hasEnchantableEquipment(buyer)
+                    ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
         }
         if ("minecraft:netherite_ingot".equals(itemId)) {
             boolean toolUpgrade = NpcToolCrafting.tierOf(buyer.equippedTool) == 4;

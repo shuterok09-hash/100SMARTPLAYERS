@@ -42,6 +42,33 @@ class NpcMarketDemandTest {
     }
 
     @Test
+    void enchantingHallAndLapisDemandFollowTheNpcsActualProgression() {
+        NpcProfile builder = new NpcProfile("hall-buyer", "Builder", -1, 0, 64, 0);
+        builder.profession = "builder";
+        builder.homeBuilt = true;
+        builder.homeTier = 4;
+        builder.structureSites.put("workshop", "built|10|64|10");
+        builder.structureSites.put("warehouse", "built|20|64|20");
+
+        assertEquals(15, NpcMarketDemand.wantedQuantity(builder, "minecraft:bookshelf"));
+        assertEquals(1, NpcMarketDemand.wantedQuantity(builder, "minecraft:enchanting_table"));
+        assertEquals(4, NpcMarketDemand.wantedQuantity(builder, "minecraft:obsidian"));
+        assertEquals(2, NpcMarketDemand.wantedQuantity(builder, "minecraft:diamond"));
+
+        builder.addItem("minecraft:bookshelf", 15);
+        builder.addItem("minecraft:enchanting_table", 1);
+        builder.addItem("minecraft:obsidian", 4);
+        builder.addItem("minecraft:diamond", 2);
+        builder.structureSites.put("enchanting_hall", "built|30|64|30");
+        builder.experiencePoints = NpcExperienceProgression.pointsForLevel(30);
+        builder.equippedTool = "minecraft:diamond_pickaxe";
+
+        assertEquals(3, NpcMarketDemand.wantedQuantity(builder, "minecraft:lapis_lazuli"));
+        builder.addItem("minecraft:lapis_lazuli", 3);
+        assertEquals(0, NpcMarketDemand.wantedQuantity(builder, "minecraft:lapis_lazuli"));
+    }
+
+    @Test
     void woolMarketDemandMatchesTheColorNeededForTheNpcsBed() {
         NpcProfile builder = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         builder.profession = "builder";
