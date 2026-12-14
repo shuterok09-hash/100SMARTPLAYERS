@@ -13,6 +13,7 @@ public final class NpcClan {
     public int homeZ;
     public long createdAt;
     public long treasury;
+    public int territoryRadius = 96;
     public Set<String> npcMembers = new LinkedHashSet<>();
     public Set<String> playerMembers = new LinkedHashSet<>();
 
