@@ -189,7 +189,7 @@ public final class NpcMarketplace {
      * This is deliberately separate from automatic recipe purchases so a useful
      * underpriced diamond is not ignored merely because a stone recipe is next.
      */
-    static void buyUnderpricedUsefulGoods(NpcProfile buyer, SmartPlayersSavedData data) {
+    public static void buyUnderpricedUsefulGoods(NpcProfile buyer, SmartPlayersSavedData data) {
         if (buyer == null || !buyer.alive) return;
         long spendable = NpcMarketDemand.spendableBudget(buyer.coins);
         if (spendable <= 0L) return;
