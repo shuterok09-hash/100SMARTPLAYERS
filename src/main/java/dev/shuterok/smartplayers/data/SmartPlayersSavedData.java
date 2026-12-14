@@ -600,6 +600,22 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.achievements == null) profile.achievements = new LinkedHashSet<>();
             if (profile.deathClanId == null) profile.deathClanId = "";
             if (profile.respawnAtTick < 0L) profile.respawnAtTick = 0L;
+            if (profile.pendingDeathTool == null) profile.pendingDeathTool = "";
+            if (profile.pendingDeathHelmet == null) profile.pendingDeathHelmet = "";
+            if (profile.pendingDeathChestplate == null) profile.pendingDeathChestplate = "";
+            if (profile.pendingDeathLeggings == null) profile.pendingDeathLeggings = "";
+            if (profile.pendingDeathBoots == null) profile.pendingDeathBoots = "";
+            if (profile.pendingDeathDrops && profile.deathX == 0 && profile.deathY == 0 && profile.deathZ == 0) {
+                profile.deathX = profile.x;
+                profile.deathY = profile.y;
+                profile.deathZ = profile.z;
+            }
+
+            // Migrate pre-respawn saves: previously dead identities were never scheduled to return.
+            if (!profile.alive && profile.respawnAtTick == 0L
+                    && !"invalid UUID".equals(profile.deathCause)) {
+                profile.respawnAtTick = 1L;
+            }
 
             // Migrate death queues written by versions which kept drops in the live inventory.
             if (profile.pendingDeathDrops && profile.pendingDeathInventory.isEmpty()) {
