@@ -20,7 +20,6 @@ class NpcHouseBuilderTest {
         assertEquals(0, profile.totalLogs());
         profile.virtualHomePending = false; // The hut was materialized in a loaded chunk.
 
-        // A better wooden cabin is not free: it needs another timber haul and stone.
         profile.addItem("minecraft:spruce_log", 32);
         assertEquals(0, NpcHouseBuilder.nextAffordableTier(profile));
         profile.addItem("minecraft:cobblestone", 24);
@@ -31,7 +30,7 @@ class NpcHouseBuilderTest {
         assertTrue(profile.virtualHomePending);
         assertEquals(0, profile.totalLogs());
         assertEquals(0, profile.countItem("minecraft:cobblestone"));
-        profile.virtualHomePending = false; // The cabin was materialized before the stone upgrade.
+    }
 
     @Test
     void stoneAndPremiumTiersHaveHigherResourceRequirements() {
