@@ -329,9 +329,17 @@ public final class LiveNpcBrain {
 
         npc.getNavigation().stop();
         npc.resetNavigationProgress();
-        boolean progressed = NpcHouseBuilder.isConstructing(profile)
-                ? NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile)
-                : NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        int previousProgress = NpcConstructionManager.progress(profile);
+        int previousClearingProgress = profile.constructionClearingProgress;
+        String previousPhase = NpcConstructionManager.phase(profile);
+        if (NpcHouseBuilder.isConstructing(profile)) {
+            NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        } else {
+            NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        }
+        boolean progressed = previousProgress != NpcConstructionManager.progress(profile)
+                || previousClearingProgress != profile.constructionClearingProgress
+                || !previousPhase.equals(NpcConstructionManager.phase(profile));
         if (progressed) NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
         data.changed();
     }
