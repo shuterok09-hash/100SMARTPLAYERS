@@ -211,7 +211,8 @@ public final class NpcHouseBuilder {
                         centerX + dx, centerZ + dz) - 1;
                 BlockPos groundPos = new BlockPos(centerX + dx, groundY, centerZ + dz);
                 BlockState ground = level.getBlockState(groundPos);
-                if (ground.isAir() || !ground.getFluidState().isEmpty()) return null;
+                if (ground.isAir() || ground.is(Blocks.BARRIER)
+                        || !ground.getFluidState().isEmpty()) return null;
                 minY = Math.min(minY, groundY);
                 maxY = Math.max(maxY, groundY);
             }
