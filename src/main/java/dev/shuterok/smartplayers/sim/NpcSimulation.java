@@ -757,7 +757,7 @@ public final class NpcSimulation {
         return false;
     }
 
-    private static int clamp(int coord) {
+    static int clamp(int coord) {
         return Math.max(-499, Math.min(499, coord));
     }
 }
