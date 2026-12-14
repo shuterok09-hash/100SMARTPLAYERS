@@ -6,6 +6,7 @@ import dev.shuterok.smartplayers.data.AuctionListing;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -342,6 +343,7 @@ public final class NpcMarketplace {
                 || itemId.endsWith("_shovel") || itemId.endsWith("_hoe")
                 || itemId.endsWith("_helmet") || itemId.endsWith("_chestplate")
                 || itemId.endsWith("_leggings") || itemId.endsWith("_boots")) return 1;
+        if (itemId.endsWith("_wool")) return 3;
         if (itemId.endsWith("_log") || itemId.endsWith("_stem") || itemId.endsWith("_hyphae")
                 || itemId.endsWith("_planks")) return 16;
         if (NpcProfile.isFood(itemId)) return 16;
@@ -367,6 +369,7 @@ public final class NpcMarketplace {
                 || itemId.endsWith("_leggings") || itemId.endsWith("_boots")) return 90;
         if (NpcProfile.isFood(itemId) || itemId.endsWith(":iron_ingot")
                 || itemId.endsWith(":coal")) return 80;
+        if (itemId.endsWith("_wool")) return 74;
         if (itemId.endsWith("_log") || itemId.endsWith("_planks")) return 75;
         if (minimum >= 32) return 20;
         return 55;
@@ -392,6 +395,10 @@ public final class NpcMarketplace {
                     && dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 1
                     ? 3 : 2;
             return Math.max(survivalReserve, required - alreadyHeldElsewhere);
+        }
+        if (itemId.endsWith("_wool")) {
+            return itemId.equals(NpcHomeFurnishing.neededWoolItemId(profile))
+                    ? Math.max(0, 3 - profile.countItem(itemId)) : 0;
         }
         if (NpcProfile.isFood(itemId)) return profile.hunger <= 40 ? 5 : 3;
         if ("enchanting_hall".equals(dev.shuterok.smartplayers.sim.NpcSettlementBuilder.nextDesiredFacilityId(profile))) {
