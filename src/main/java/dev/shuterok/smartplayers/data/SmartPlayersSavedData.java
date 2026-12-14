@@ -553,6 +553,7 @@ public final class SmartPlayersSavedData extends SavedData {
             profile.uuid = entry.getKey();
             if (profile.name == null || profile.name.isBlank()) profile.name = "Unknown";
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
+            if (profile.achievements == null) profile.achievements = new LinkedHashSet<>();
             Map<String, Integer> sanitizedInventory = new LinkedHashMap<>();
             for (Map.Entry<String, Integer> item : profile.inventory.entrySet()) {
                 if (item.getKey() == null || item.getKey().isBlank()

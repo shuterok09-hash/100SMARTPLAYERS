@@ -175,6 +175,7 @@ public final class NpcSimulation {
 
         if (tick % 20L == 0L) materializeNearby(level, data);
         if (tick % 1200L == 0L) NpcMarketplace.tick(level, data);
+        if (tick % 20L == 0L) NpcAchievements.tick(server, data);
         NpcCombatSimulator.tick(level, data, tick);
 
         if (data.profiles.isEmpty() || tick % 5L != 0L) return;

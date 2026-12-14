@@ -1,7 +1,9 @@
 package dev.shuterok.smartplayers.data;
 
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 public final class NpcProfile {
     public String uuid;
@@ -80,6 +82,8 @@ public final class NpcProfile {
     public String constructionPhase = "";
     public int constructionProgress;
     public Map<String, Integer> inventory = new HashMap<>();
+    /** Advancement-style milestones already announced in chat; persisted per NPC. */
+    public Set<String> achievements = new LinkedHashSet<>();
 
     public NpcProfile() {
     }

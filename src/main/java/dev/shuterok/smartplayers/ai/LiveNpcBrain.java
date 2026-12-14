@@ -11,6 +11,7 @@ import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
+import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -640,7 +641,8 @@ public final class LiveNpcBrain {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
-                if (Math.abs(x) > 490 || Math.abs(z) > 490) continue;
+                if (x < WorldBoundaryWalls.MIN_TRAVEL_BLOCK || x > WorldBoundaryWalls.MAX_TRAVEL_BLOCK
+                    || z < WorldBoundaryWalls.MIN_TRAVEL_BLOCK || z > WorldBoundaryWalls.MAX_TRAVEL_BLOCK) continue;
                 if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
 
                 for (int dy = -3; dy <= 8; dy++) {
@@ -726,8 +728,8 @@ public final class LiveNpcBrain {
             Path path = npc.getNavigation().createPath(destination, 0);
             if (path == null || !path.canReach()) continue;
             npc.getNavigation().moveTo(destination.getX() + 0.5D, destination.getY(),
-                    destination.getZ() + 0.5D, 0.85D);
-            npc.setNextAmbientAction(now + 100L + random.nextInt(100));
+                    destination.getZ() + 0.5D, 1.0D);
+            npc.setNextAmbientAction(now + 35L + random.nextInt(45));
             profile.lastAction = "exploring nearby";
             return;
         }
