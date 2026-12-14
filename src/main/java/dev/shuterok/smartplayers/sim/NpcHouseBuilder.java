@@ -68,8 +68,7 @@ public final class NpcHouseBuilder {
         if (nextTier > MAX_TIER || !hasMaterials(profile, nextTier)) return false;
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? chooseWoodStyle(profile) : profile.homeStyle;
-        String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
-                ? chooseStoneStyle(profile) : profile.homeStoneStyle;
+        String stoneStyle = chooseStoneStyle(profile);
         if (!consumeMaterials(profile, nextTier)) return false;
 
         BlockPos planned = virtualSite(profile, previousTier, nextTier);
@@ -368,8 +367,8 @@ public final class NpcHouseBuilder {
     }
 
     private static BlockState foundationPalette(String stoneStyle, int tier) {
-        if (tier >= 3) return block("minecraft:" + stoneStyle, Blocks.STONE_BRICKS).defaultBlockState();
-        if (tier >= 2) return Blocks.COBBLESTONE.defaultBlockState();
+        if (tier >= 2) return block("minecraft:" + stoneStyle,
+                Blocks.COBBLESTONE).defaultBlockState();
         return Blocks.OAK_PLANKS.defaultBlockState();
     }
 
