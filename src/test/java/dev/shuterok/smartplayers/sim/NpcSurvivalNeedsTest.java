@@ -32,6 +32,21 @@ class NpcSurvivalNeedsTest {
     }
 
     @Test
+    void soupAndHoneyRestoreTheirEmptyContainers() {
+        NpcProfile stew = new NpcProfile("stew", "Stew", -1, 0, 64, 0);
+        stew.hunger = 20;
+        stew.addItem("minecraft:mushroom_stew", 1);
+        assertEquals("minecraft:mushroom_stew", NpcSurvivalNeeds.consumeFood(stew));
+        assertEquals(1, stew.countItem("minecraft:bowl"));
+
+        NpcProfile honey = new NpcProfile("honey", "Honey", -1, 0, 64, 0);
+        honey.hunger = 20;
+        honey.addItem("minecraft:honey_bottle", 1);
+        assertEquals("minecraft:honey_bottle", NpcSurvivalNeeds.consumeFood(honey));
+        assertEquals(1, honey.countItem("minecraft:glass_bottle"));
+    }
+
+    @Test
     void mealSelectionUsesNutritionAndConsumesOnlyOneItem() {
         NpcProfile profile = new NpcProfile("food", "Food", -1, 0, 64, 0);
         profile.hunger = 40;

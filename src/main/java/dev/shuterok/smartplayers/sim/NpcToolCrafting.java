@@ -49,6 +49,7 @@ public final class NpcToolCrafting {
 
         // Netherite is a smithing upgrade, not a regular crafting recipe.
         if (currentTier == 4 && profile.equippedTool != null && profile.equippedTool.contains(":diamond_")
+                && (profile.equippedToolData == null || profile.equippedToolData.isBlank())
                 && profile.takeItem("minecraft:netherite_ingot", 1)) {
             String upgraded = profile.equippedTool.replace(":diamond_", ":netherite_");
             int oldMax = maxDurability(profile.equippedTool);

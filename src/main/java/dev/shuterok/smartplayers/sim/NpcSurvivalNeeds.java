@@ -40,6 +40,8 @@ public final class NpcSurvivalNeeds {
                 .findFirst()
                 .map(itemId -> {
                     profile.hunger = Math.min(100, profile.hunger + foodValue(itemId));
+                    String container = containerAfterEating(itemId);
+                    if (!container.isBlank()) profile.addItem(container, 1);
                     return itemId;
                 })
                 .orElse("");
@@ -51,23 +53,40 @@ public final class NpcSurvivalNeeds {
                 : profile.advanceStarvation(now, STARVATION_INTERVAL_TICKS, 20);
     }
 
+    private static String containerAfterEating(String itemId) {
+        if (itemId == null) return "";
+        if (itemId.endsWith(":beetroot_soup") || itemId.endsWith(":mushroom_stew")
+                || itemId.endsWith(":rabbit_stew") || itemId.endsWith(":suspicious_stew")) {
+            return "minecraft:bowl";
+        }
+        if (itemId.endsWith(":honey_bottle")) return "minecraft:glass_bottle";
+        return "";
+    }
+
     public static int foodValue(String itemId) {
         if (itemId == null) return 0;
         if (itemId.endsWith(":cooked_beef") || itemId.endsWith(":cooked_porkchop")
-                || itemId.endsWith(":golden_carrot") || itemId.endsWith(":pumpkin_pie")) return 35;
+                || itemId.endsWith(":golden_carrot") || itemId.endsWith(":golden_apple")
+                || itemId.endsWith(":enchanted_golden_apple")) return 35;
         if (itemId.endsWith(":bread") || itemId.endsWith(":baked_potato")
-                || itemId.endsWith(":cooked_mutton") || itemId.endsWith(":cooked_chicken")
-                || itemId.endsWith(":cooked_rabbit") || itemId.endsWith(":cooked_cod")
-                || itemId.endsWith(":cooked_salmon")) return 25;
+                || itemId.endsWith(":pumpkin_pie") || itemId.endsWith(":cooked_mutton")
+                || itemId.endsWith(":cooked_chicken") || itemId.endsWith(":cooked_rabbit")
+                || itemId.endsWith(":cooked_cod") || itemId.endsWith(":cooked_salmon")
+                || itemId.endsWith(":beetroot_soup") || itemId.endsWith(":mushroom_stew")
+                || itemId.endsWith(":rabbit_stew") || itemId.endsWith(":suspicious_stew")
+                || itemId.endsWith(":honey_bottle")) return 25;
         if (itemId.endsWith(":apple") || itemId.endsWith(":carrot")
                 || itemId.endsWith(":potato") || itemId.endsWith(":beetroot")
-                || itemId.endsWith(":sweet_berries") || itemId.endsWith(":melon_slice")
-                || itemId.endsWith(":dried_kelp") || itemId.endsWith(":cookie")) return 12;
+                || itemId.endsWith(":sweet_berries") || itemId.endsWith(":glow_berries")
+                || itemId.endsWith(":melon_slice") || itemId.endsWith(":chorus_fruit")
+                || itemId.endsWith(":tropical_fish")) return 12;
+        if (itemId.endsWith(":cookie") || itemId.endsWith(":dried_kelp")) return 8;
         if (itemId.endsWith(":beef") || itemId.endsWith(":porkchop")
                 || itemId.endsWith(":mutton") || itemId.endsWith(":chicken")
                 || itemId.endsWith(":rabbit") || itemId.endsWith(":cod")
                 || itemId.endsWith(":salmon")) return 15;
-        if (itemId.endsWith(":rotten_flesh")) return 4;
+        if (itemId.endsWith(":rotten_flesh") || itemId.endsWith(":spider_eye")
+                || itemId.endsWith(":pufferfish") || itemId.endsWith(":poisonous_potato")) return 3;
         return 12;
     }
 }

@@ -1,5 +1,7 @@
 package dev.shuterok.smartplayers.sim;
 
+import dev.shuterok.smartplayers.data.NpcProfile;
+
 /**
  * Priority policy for visible ground-item collection.
  * The live brain applies navigation and capacity checks separately.
@@ -22,7 +24,7 @@ public final class NpcItemPickupPolicy {
         if (id.contains("netherite") || id.contains("diamond") || id.contains("emerald")) return 110;
         if (id.endsWith("_ingot") || id.endsWith("_raw_iron") || id.endsWith("_raw_gold")
                 || id.endsWith("_raw_copper")) return 82;
-        if (isFood(id)) return hunger < 75 ? 105 : 48;
+        if (NpcProfile.isFood(id)) return hunger < 75 ? 105 : 48;
         if (id.endsWith("_pickaxe") || id.endsWith("_axe") || id.endsWith("_sword")
                 || id.endsWith("_shovel") || id.endsWith("_hoe")
                 || id.endsWith("_helmet") || id.endsWith("_chestplate")
@@ -48,13 +50,4 @@ public final class NpcItemPickupPolicy {
         return score(itemId, profession, hunger, alreadyOwned) >= 24;
     }
 
-    private static boolean isFood(String id) {
-        return id.endsWith(":bread") || id.endsWith(":apple") || id.endsWith(":carrot")
-                || id.endsWith(":potato") || id.endsWith(":baked_potato")
-                || id.endsWith(":cooked_beef") || id.endsWith(":cooked_porkchop")
-                || id.endsWith(":cooked_chicken") || id.endsWith(":cooked_mutton")
-                || id.endsWith(":cooked_rabbit") || id.endsWith(":cooked_cod")
-                || id.endsWith(":cooked_salmon") || id.endsWith(":sweet_berries")
-                || id.endsWith(":glow_berries") || id.endsWith(":beetroot");
-    }
 }
