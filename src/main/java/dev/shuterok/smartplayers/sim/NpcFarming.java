@@ -49,7 +49,8 @@ public final class NpcFarming {
     }
 
     public static boolean plantAt(ServerLevel level, BlockPos cropPos, NpcProfile profile) {
-        if (level == null || cropPos == null || profile == null) return false;
+        if (level == null || cropPos == null || profile == null
+                || NpcConstructionManager.active(profile)) return false;
         BlockPos soilPos = cropPos.below();
         if (!level.hasChunkAt(cropPos) || !level.hasChunkAt(soilPos)) return false;
         if (!level.getBlockState(cropPos).isAir()
@@ -77,7 +78,7 @@ public final class NpcFarming {
 
     /** Expands a real farm only where source water and loaded natural soil exist. */
     public static boolean createFarmPlot(ServerLevel level, NpcProfile profile) {
-        if (level == null || profile == null) return false;
+        if (level == null || profile == null || NpcConstructionManager.active(profile)) return false;
         BlockPos center = farmCenter(profile);
         if (center == null) return false;
         if (profile.equippedTool == null || !profile.equippedTool.endsWith("_hoe")) return false;
@@ -124,7 +125,8 @@ public final class NpcFarming {
      * and harvested seed crops are replanted from the resulting seed/produce stock.
      */
     public static boolean workFarm(ServerLevel level, NpcProfile profile) {
-        if (level == null || profile == null || !"farmer".equals(profile.profession)) return false;
+        if (level == null || profile == null || !"farmer".equals(profile.profession)
+                || NpcConstructionManager.active(profile)) return false;
         BlockPos center = farmCenter(profile);
         if (center == null || !hasBuiltFarmstead(profile)) return false;
         long now = level.getGameTime();
@@ -176,7 +178,8 @@ public final class NpcFarming {
     /** Farmers acquire wheat seeds from natural grass rather than receiving free seed stacks. */
     public static boolean gatherSeedsFromGrass(ServerLevel level, BlockPos origin, NpcProfile profile) {
         if (level == null || origin == null || profile == null
-                || !"farmer".equals(profile.profession) || hasSeeds(profile)) return false;
+                || !"farmer".equals(profile.profession) || hasSeeds(profile)
+                || NpcConstructionManager.active(profile)) return false;
         long now = level.getGameTime();
         if (now - profile.lastSeedGatherTick < SEED_GATHER_INTERVAL) return false;
         profile.lastSeedGatherTick = now;
@@ -234,7 +237,8 @@ public final class NpcFarming {
     }
 
     public static boolean plantNearby(ServerLevel level, BlockPos origin, NpcProfile profile) {
-        if (level == null || origin == null || profile == null) return false;
+        if (level == null || origin == null || profile == null
+                || NpcConstructionManager.active(profile)) return false;
         long now = level.getGameTime();
         if (now - profile.lastPlantTick < PLANT_INTERVAL) return false;
         profile.lastPlantTick = now;
