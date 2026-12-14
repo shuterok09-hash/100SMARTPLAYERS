@@ -154,7 +154,7 @@ public final class NpcMarketplace {
         if (missing > 0) buyIngredient(buyer, data, ingredient, missing, "tool upgrade");
     }
 
-    static String nextToolIngredient(NpcProfile buyer) {
+    public static String nextToolIngredient(NpcProfile buyer) {
         if (buyer == null) return "";
         String profession = buyer.profession == null ? "" : buyer.profession;
         if (!List.of("miner", "farmer", "hunter", "lumberjack", "builder", "trader", "wanderer")
