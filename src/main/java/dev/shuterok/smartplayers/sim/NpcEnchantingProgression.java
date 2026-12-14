@@ -41,8 +41,37 @@ public final class NpcEnchantingProgression {
         return findTarget(profile) != null;
     }
 
+    /**
+     * Lightweight market/progression predicate. It deliberately avoids decoding ItemStacks,
+     * because market demand and unit tests can run without a bootstrapped game item registry.
+     * The actual enchantment attempt still decodes and validates the real vanilla ItemStack.
+     */
     public static boolean hasEnchantableEquipment(NpcProfile profile) {
-        return findTarget(profile) != null;
+        if (profile == null) return false;
+        if (potentiallyEnchantable(profile.equippedTool, profile.equippedToolData)) return true;
+        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
+            if (potentiallyEnchantable(NpcArmorCrafting.item(profile, slot),
+                    NpcArmorCrafting.data(profile, slot))) return true;
+        }
+        return false;
+    }
+
+    private static boolean potentiallyEnchantable(String itemId, String payload) {
+        if (itemId == null || itemId.isBlank()) return false;
+        String id = itemId.toLowerCase(java.util.Locale.ROOT);
+        boolean equipment = id.endsWith("_pickaxe") || id.endsWith("_axe")
+                || id.endsWith("_sword") || id.endsWith("_shovel") || id.endsWith("_hoe")
+                || id.endsWith("_helmet") || id.endsWith("_chestplate")
+                || id.endsWith("_leggings") || id.endsWith("_boots")
+                || id.endsWith(":bow") || id.endsWith(":crossbow") || id.endsWith(":trident")
+                || id.endsWith(":fishing_rod") || id.endsWith(":shield")
+                || id.endsWith(":mace") || id.endsWith(":shears")
+                || id.endsWith(":flint_and_steel") || id.endsWith(":brush");
+        if (!equipment) return false;
+        if (payload == null || payload.isBlank()) return true;
+        String normalized = payload.toLowerCase(java.util.Locale.ROOT);
+        return !normalized.contains("minecraft:enchantments")
+                && !normalized.contains("minecraft:stored_enchantments");
     }
 
     /** Standing position just beyond the hall's south entrance. */

@@ -439,7 +439,7 @@ public final class NpcMarketplace {
         if ("enchanting_hall".equals(dev.shuterok.smartplayers.sim.NpcSettlementBuilder.nextDesiredFacilityId(profile))) {
             if (itemId.equals("minecraft:bookshelf")) return 15;
             if (itemId.equals("minecraft:enchanting_table")) return 1;
-            if (itemId.equals("minecraft:diamond")) return 4;
+            if (itemId.equals("minecraft:diamond")) return 2;
             if (itemId.equals("minecraft:obsidian")) return 4;
             if (itemId.equals("minecraft:lapis_lazuli")) return 0;
         }
