@@ -158,14 +158,17 @@ public final class NpcFarming {
         RandomSource random = RandomSource.create(level.getSeed() ^ level.getGameTime() ^ cropPos.asLong());
         switch (cropId) {
             case "wheat" -> {
-                profile.addItem("minecraft:wheat", 1 + random.nextInt(2));
-                profile.addItem("minecraft:wheat_seeds", 1 + random.nextInt(3));
+                NpcLootCollection.collectOrDrop(level, cropPos, profile, "minecraft:wheat", 1 + random.nextInt(2));
+                NpcLootCollection.collectOrDrop(level, cropPos, profile, "minecraft:wheat_seeds", 1 + random.nextInt(3));
             }
-            case "carrots" -> profile.addItem("minecraft:carrot", 1 + random.nextInt(3));
-            case "potatoes" -> profile.addItem("minecraft:potato", 1 + random.nextInt(3));
+            case "carrots" -> NpcLootCollection.collectOrDrop(
+                    level, cropPos, profile, "minecraft:carrot", 1 + random.nextInt(3));
+            case "potatoes" -> NpcLootCollection.collectOrDrop(
+                    level, cropPos, profile, "minecraft:potato", 1 + random.nextInt(3));
             case "beetroots" -> {
-                profile.addItem("minecraft:beetroot", 1);
-                profile.addItem("minecraft:beetroot_seeds", 1 + random.nextInt(2));
+                NpcLootCollection.collectOrDrop(level, cropPos, profile, "minecraft:beetroot", 1);
+                NpcLootCollection.collectOrDrop(level, cropPos, profile,
+                        "minecraft:beetroot_seeds", 1 + random.nextInt(2));
             }
             default -> { return; }
         }
@@ -179,6 +182,7 @@ public final class NpcFarming {
     public static boolean gatherSeedsFromGrass(ServerLevel level, BlockPos origin, NpcProfile profile) {
         if (level == null || origin == null || profile == null
                 || !"farmer".equals(profile.profession) || hasSeeds(profile)
+                || !profile.canAddItem("minecraft:wheat_seeds", 1)
                 || NpcConstructionManager.active(profile)) return false;
         long now = level.getGameTime();
         if (now - profile.lastSeedGatherTick < SEED_GATHER_INTERVAL) return false;

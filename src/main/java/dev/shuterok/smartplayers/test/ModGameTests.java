@@ -481,6 +481,35 @@ public final class ModGameTests {
                         || item.getItem().is(Items.RAW_IRON))).stream()
                 .mapToLong(item -> item.getItem().getCount()).sum();
         require(dropped == 4L, "full inventory loot was not dropped into the world");
+
+        BlockPos farmCenter = helper.absolutePos(new BlockPos(7, 1, 2));
+        BlockPos farmland = farmCenter.below();
+        level.setBlock(farmland, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(farmCenter, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3);
+        NpcProfile farmer = new NpcProfile("full-farm-overflow", "Full Farmer", -1,
+                farmCenter.getX(), farmCenter.getY(), farmCenter.getZ());
+        farmer.profession = "farmer";
+        farmer.homeBuilt = true;
+        farmer.homeFurnished = true;
+        farmer.homeX = farmCenter.getX();
+        farmer.homeY = farmCenter.getY();
+        farmer.homeZ = farmCenter.getZ();
+        farmer.structureSites.put("farmstead", "built|" + farmCenter.getX() + "|"
+                + farmCenter.getY() + "|" + farmCenter.getZ());
+        farmer.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
+        farmer.lastFarmWorkTick = level.getGameTime() - 1_000L;
+        require(NpcFarming.workFarm(level, farmer), "full-inventory farmer did not harvest mature wheat");
+        require(farmer.countItem("minecraft:wheat") == 0
+                        && farmer.countItem("minecraft:wheat_seeds") == 0,
+                "full-inventory farmer silently retained or lost farm drops");
+        long farmDrops = level.getEntitiesOfClass(ItemEntity.class,
+                new net.minecraft.world.phys.AABB(
+                        farmCenter.getX() - 2.0D, farmCenter.getY() - 2.0D, farmCenter.getZ() - 2.0D,
+                        farmCenter.getX() + 3.0D, farmCenter.getY() + 3.0D, farmCenter.getZ() + 3.0D),
+                item -> item.isAlive() && (item.getItem().is(Items.WHEAT)
+                        || item.getItem().is(Items.WHEAT_SEEDS))).stream()
+                .mapToLong(item -> item.getItem().getCount()).sum();
+        require(farmDrops >= 2L, "farm overflow was not dropped as real wheat and seed items");
         helper.succeed();
     }
 
