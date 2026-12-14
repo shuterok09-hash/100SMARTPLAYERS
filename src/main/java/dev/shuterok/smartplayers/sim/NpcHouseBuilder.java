@@ -272,7 +272,6 @@ public final class NpcHouseBuilder {
         }
 
         placeDoor(level, base.offset(0, 1, radius), door);
-        placeDoor(level, base.offset(0, 2, radius), door);
         placeRoof(level, base, radius, height, stairs, planks, tier);
 
         // A small covered porch, scaled with the house instead of an empty cube.
@@ -291,7 +290,7 @@ public final class NpcHouseBuilder {
             for (int dy = height + 1; dy <= height + 3; dy++) {
                 level.setBlock(base.offset(radius - 1, dy, back), stoneState, 3);
             }
-            level.setBlock(base.offset(radius - 1, height + 3, back), Blocks.CAMPFIRE.defaultBlockState(), 3);
+            level.setBlock(base.offset(radius - 1, height + 3, back), stoneState, 3);
         }
 
         if (tier == 4) {
