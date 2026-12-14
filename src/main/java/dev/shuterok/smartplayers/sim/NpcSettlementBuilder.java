@@ -345,8 +345,9 @@ public final class NpcSettlementBuilder {
                 maxY = Math.max(maxY, groundY);
             }
         }
-        if (maxY - minY > 1) return null;
-        int baseY = maxY;
+        // Cut back up to three blocks of natural slope, using the lowest point as the finished floor.
+        if (maxY - minY > 3) return null;
+        int baseY = minY;
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 for (int dy = 1; dy <= 9; dy++) {
