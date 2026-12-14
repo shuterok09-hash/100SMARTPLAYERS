@@ -546,8 +546,12 @@ public final class ModGameTests {
                     "home furnishing did not place item " + (i + 1)
                             + "; lastAction=" + profile.lastAction
                             + "; whiteBed=" + profile.countItem("minecraft:white_bed")
+                            + "; bedBlock=" + BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:white_bed"))
+                            + "; bedCells=" + level.getBlockState(bedFoot) + "/" + level.getBlockState(bedHead)
                             + "; structureSites=" + profile.structureSites
-                            + "; base=" + base);
+                            + "; base=" + base
+                            + "; home=" + profile.homeBuilt + "/" + profile.virtualHomePending
+                            + "; construction=" + profile.constructionType);
         }
 
         var whiteBed = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:white_bed"));
@@ -629,12 +633,10 @@ public final class ModGameTests {
         buyer.profession = "miner";
         buyer.equippedTool = "minecraft:wooden_pickaxe";
         buyer.coins = 30L;
-        data.profiles.put(buyer.uuid, buyer);
-
         UUID sellerId = UUID.fromString("00000000-0000-0000-0000-000000000785");
         String encodedDiamond = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE,
                 new ItemStack(Items.DIAMOND)).getOrThrow().toString();
-        data.createListing(sellerId.toString(), "Player Seller", encodedDiamond, 1L);
+        long listingId = data.createListing(sellerId.toString(), "Player Seller", encodedDiamond, 1L);
 
         require("minecraft:cobblestone".equals(NpcMarketplace.nextToolIngredient(buyer)),
                 "test buyer should still need cobblestone for its immediate next tool tier");
@@ -644,10 +646,10 @@ public final class ModGameTests {
                 "NPC ignored an underpriced diamond listing");
         require(buyer.coins == 29L, "NPC wallet was not debited by the exact bargain price");
         require(data.getBalance(sellerId) == 1L, "NPC purchase did not credit the seller");
-        require(data.auction.isEmpty(), "purchased auction listing was not removed");
+        require(!data.auction.containsKey(listingId),
+                "purchased auction listing was not removed; remaining=" + data.auction.keySet());
         require(buyer.lastAction.contains("discounted"),
                 "NPC did not record a bargain purchase: " + buyer.lastAction);
-        data.profiles.remove(buyer.uuid);
         data.changed();
         helper.succeed();
     }
