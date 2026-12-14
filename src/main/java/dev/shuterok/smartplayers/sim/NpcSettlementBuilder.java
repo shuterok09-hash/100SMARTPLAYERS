@@ -370,7 +370,7 @@ public final class NpcSettlementBuilder {
             if (!level.hasChunkAt(pos)) return level.getMinY();
             BlockState state = level.getBlockState(pos);
             if (state.is(Blocks.BARRIER) || !state.getFluidState().isEmpty()) return level.getMinY();
-            if (NpcConstructionManager.canClearNaturalBlock(level, pos, state)) {
+            if (NpcConstructionManager.isNaturalOvergrowth(level, pos, state)) {
                 y--;
                 continue;
             }
