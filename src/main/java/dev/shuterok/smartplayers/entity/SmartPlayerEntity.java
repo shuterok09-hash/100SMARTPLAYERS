@@ -159,6 +159,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public void setPickupTarget(ItemEntity pickupTarget) {
+        if (this.pickupTarget != pickupTarget) resetNavigationProgress();
         this.pickupTarget = pickupTarget;
     }
 
