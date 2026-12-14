@@ -159,7 +159,8 @@ public final class AuctionCommands {
 
     private static void deliverOrMailbox(SmartPlayersSavedData data, ServerPlayer player, ItemStack stack) {
         if (stack.isEmpty()) return;
-        if (player.getInventory().add(stack) || stack.isEmpty()) return;
+        player.getInventory().add(stack);
+        if (stack.isEmpty()) return;
         String encoded;
         try {
             encoded = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, stack.copy()).getOrThrow().toString();
