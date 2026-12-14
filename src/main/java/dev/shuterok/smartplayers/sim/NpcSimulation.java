@@ -314,6 +314,16 @@ public final class NpcSimulation {
             profile.pendingDeathTool = "";
             profile.pendingDeathToolDamage = 0;
         }
+        if (profile.pendingDeathInventoryStacks != null) {
+            for (var stored : new ArrayList<>(profile.pendingDeathInventoryStacks)) {
+                var stack = stored == null ? net.minecraft.world.item.ItemStack.EMPTY : stored.toItemStack();
+                if (!stack.isEmpty()) {
+                    level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
+                            level, dropX, dropY + 0.25D, dropZ, stack));
+                }
+            }
+            profile.pendingDeathInventoryStacks.clear();
+        }
         dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "helmet");
         dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "chestplate");
         dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "leggings");

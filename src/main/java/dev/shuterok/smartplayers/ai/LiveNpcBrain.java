@@ -841,9 +841,6 @@ public final class LiveNpcBrain {
                     npc.getBoundingBox().inflate(9.0D),
                     entity -> entity.isAlive() && !entity.getItem().isEmpty())) {
                 ItemStack stack = candidate.getItem();
-                // NpcProfile stores item IDs/counts only; skip stacks with custom components
-                // instead of silently destroying names, enchantments or durability.
-                if (!stack.isComponentsPatchEmpty() || stack.isDamageableItem()) continue;
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 int score = NpcItemPickupPolicy.score(itemId, profile.profession,
                         profile.hunger, profile.countItem(itemId));
@@ -883,9 +880,9 @@ public final class LiveNpcBrain {
         String itemId = BuiltInRegistries.ITEM.getKey(dropped.getItem()).toString();
         int free = NpcItemPickupPolicy.remainingCapacity(profile.totalItems());
         int requested = Math.min(free, dropped.getCount());
-        int before = profile.countItem(itemId);
-        profile.addItem(itemId, requested);
-        int collected = Math.max(0, profile.countItem(itemId) - before);
+        ItemStack collectedStack = dropped.copy();
+        collectedStack.setCount(requested);
+        int collected = profile.addStack(collectedStack);
         if (collected <= 0) {
             npc.setPickupTarget(null);
             return false;

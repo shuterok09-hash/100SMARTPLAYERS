@@ -1,10 +1,29 @@
 package dev.shuterok.smartplayers.data;
 
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class NpcDeathLootTest {
+    @Test
+    void componentBearingInventoryStacksStayInTheOldLifeDeathQueue() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile npc = new NpcProfile("npc-rich-loot", "Rich Loot", -1, 0, 64, 0);
+        ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        pickaxe.setDamageValue(91);
+        assertEquals(1, npc.addStack(pickaxe));
+        data.profiles.put(npc.uuid, npc);
+
+        data.markNpcDead(npc.uuid, "combat");
+
+        assertTrue(npc.richInventory.isEmpty());
+        assertEquals(1, npc.pendingDeathInventoryStacks.size());
+        assertEquals(91, npc.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue());
+        assertTrue(npc.pendingDeathDrops);
+    }
+
     @Test
     void offscreenDeathQueuesInventoryAndEquipmentForLaterWorldDrop() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();

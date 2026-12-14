@@ -1,7 +1,14 @@
 package dev.shuterok.smartplayers.data;
 
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -15,6 +22,8 @@ public final class NpcProfile {
     /** Current seed-generated biome. Used only for virtual off-screen decisions; never forces chunk generation. */
     public String biomeId = "minecraft:plains";
     public String equippedTool = "";
+    /** ItemStack codec payload for custom components on equipped tools; blank for crafted vanilla tools. */
+    public String equippedToolData = "";
     /** Vanilla-like damage accumulated by the currently equipped NPC tool. */
     public int equippedToolDamage;
     public String helmet = "";
@@ -111,7 +120,12 @@ public final class NpcProfile {
     public boolean constructionUseGlass;
     public String constructionPhase = "";
     public int constructionProgress;
+    /** Legacy/simple stack counts retained for save compatibility and cheap resource accounting. */
     public Map<String, Integer> inventory = new HashMap<>();
+    /** Full ItemStack payloads for damageable, named, enchanted or otherwise component-bearing items. */
+    public List<NpcStoredStack> richInventory = new ArrayList<>();
+    /** Old-life component-bearing stacks are detached until they can be dropped in a loaded chunk. */
+    public List<NpcStoredStack> pendingDeathInventoryStacks = new ArrayList<>();
     /** Advancement-style milestones already announced in chat; persisted per NPC. */
     public Set<String> achievements = new LinkedHashSet<>();
 
@@ -130,43 +144,150 @@ public final class NpcProfile {
         this.hunger = 100;
     }
 
+    public static final int MAX_INVENTORY_ITEMS = 64 * 36;
+
     public int countItem(String id) {
-        return inventory.getOrDefault(id, 0);
+        if (id == null) return 0;
+        long total = Math.max(0, inventory == null ? 0 : inventory.getOrDefault(id, 0));
+        if (richInventory != null) {
+            for (NpcStoredStack stack : richInventory) {
+                if (stack != null && id.equals(stack.itemId)) total += Math.max(0, stack.count);
+            }
+        }
+        return (int) Math.min(Integer.MAX_VALUE, total);
     }
 
     public int totalItems() {
-        long total = inventory.values().stream().mapToLong(value -> Math.max(0, value)).sum();
+        long total = inventory == null ? 0L : inventory.values().stream()
+                .filter(java.util.Objects::nonNull).mapToLong(value -> Math.max(0, value)).sum();
+        if (richInventory != null) {
+            total += richInventory.stream().filter(java.util.Objects::nonNull)
+                    .mapToLong(stack -> Math.max(0, stack.count)).sum();
+        }
         return (int) Math.min(Integer.MAX_VALUE, total);
+    }
+
+    /** Adds plain resources as counts, but stores full serialized ItemStacks when components matter. */
+    public int addStack(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return 0;
+        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        int free = Math.max(0, MAX_INVENTORY_ITEMS - totalItems());
+        int accepted = Math.min(free, stack.getCount());
+        if (accepted <= 0) return 0;
+
+        if (stack.isComponentsPatchEmpty() && !stack.isDamageableItem()) {
+            int before = countItem(itemId);
+            addItem(itemId, accepted);
+            return Math.max(0, countItem(itemId) - before);
+        }
+
+        ItemStack single = stack.copy();
+        single.setCount(1);
+        final String encoded;
+        try {
+            encoded = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, single).getOrThrow().toString();
+        } catch (RuntimeException exception) {
+            return 0;
+        }
+
+        if (richInventory == null) richInventory = new ArrayList<>();
+        int maxStack = Math.max(1, stack.getMaxStackSize());
+        int remaining = accepted;
+        for (NpcStoredStack stored : richInventory) {
+            if (stored == null || !itemId.equals(stored.itemId) || !encoded.equals(stored.stackData)
+                    || stored.count >= maxStack) continue;
+            int moved = Math.min(remaining, maxStack - stored.count);
+            stored.count += moved;
+            remaining -= moved;
+            if (remaining == 0) break;
+        }
+        while (remaining > 0) {
+            int moved = Math.min(remaining, maxStack);
+            richInventory.add(new NpcStoredStack(itemId, moved, encoded));
+            remaining -= moved;
+        }
+        return accepted;
+    }
+
+    /** Returns decoded copies without exposing mutable save records. */
+    public List<ItemStack> richItemStacks() {
+        List<ItemStack> result = new ArrayList<>();
+        if (richInventory == null) return result;
+        for (NpcStoredStack stored : richInventory) {
+            if (stored == null) continue;
+            ItemStack stack = stored.toItemStack();
+            if (!stack.isEmpty()) result.add(stack);
+        }
+        return result;
     }
 
     public void addItem(String id, int count) {
         if (id == null || id.isBlank() || count <= 0) return;
-        long current = Math.max(0, countItem(id));
-        inventory.put(id, (int) Math.min(64L * 36L, current + (long) count));
+        int free = Math.max(0, MAX_INVENTORY_ITEMS - totalItems());
+        int richCount = 0;
+        if (richInventory != null) {
+            for (NpcStoredStack stored : richInventory) {
+                if (stored != null && id.equals(stored.itemId)) richCount += Math.max(0, stored.count);
+            }
+        }
+        int simpleCurrent = Math.max(0, inventory == null ? 0 : inventory.getOrDefault(id, 0));
+        int itemRoom = Math.max(0, MAX_INVENTORY_ITEMS - simpleCurrent - richCount);
+        int accepted = Math.min(count, Math.min(free, itemRoom));
+        if (accepted <= 0) return;
+        if (inventory == null) inventory = new HashMap<>();
+        inventory.put(id, simpleCurrent + accepted);
     }
 
     public boolean takeItem(String id, int count) {
-        int current = countItem(id);
-        if (count <= 0 || current < count) return false;
-        int next = current - count;
-        if (next == 0) inventory.remove(id);
-        else inventory.put(id, next);
-        return true;
+        if (id == null || count <= 0 || countItem(id) < count) return false;
+        int remaining = count;
+        int simpleCurrent = Math.max(0, inventory == null ? 0 : inventory.getOrDefault(id, 0));
+        int simpleTake = Math.min(simpleCurrent, remaining);
+        if (simpleTake > 0) {
+            int next = simpleCurrent - simpleTake;
+            if (next == 0) inventory.remove(id);
+            else inventory.put(id, next);
+            remaining -= simpleTake;
+        }
+        if (remaining > 0 && richInventory != null) {
+            for (int index = richInventory.size() - 1; index >= 0 && remaining > 0; index--) {
+                NpcStoredStack stored = richInventory.get(index);
+                if (stored == null || !id.equals(stored.itemId)) continue;
+                int taken = Math.min(remaining, stored.count);
+                stored.count -= taken;
+                remaining -= taken;
+                if (stored.count <= 0) richInventory.remove(index);
+            }
+        }
+        return remaining == 0;
     }
 
     public int totalLogs() {
-        return inventory.entrySet().stream()
-                .filter(entry -> entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem")
-                        || entry.getKey().endsWith("_hyphae"))
-                .mapToInt(Map.Entry::getValue)
+        long total = inventory == null ? 0L : inventory.entrySet().stream()
+                .filter(entry -> entry.getKey() != null
+                        && (entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem")
+                        || entry.getKey().endsWith("_hyphae")))
+                .mapToLong(entry -> Math.max(0, entry.getValue()))
                 .sum();
+        if (richInventory != null) {
+            total += richInventory.stream().filter(stack -> stack != null && stack.itemId != null
+                    && (stack.itemId.endsWith("_log") || stack.itemId.endsWith("_stem")
+                    || stack.itemId.endsWith("_hyphae")))
+                    .mapToLong(stack -> Math.max(0, stack.count)).sum();
+        }
+        return (int) Math.min(Integer.MAX_VALUE, total);
     }
 
     public int totalFood() {
-        return inventory.entrySet().stream()
+        long total = inventory == null ? 0L : inventory.entrySet().stream()
                 .filter(entry -> isFood(entry.getKey()))
-                .mapToInt(Map.Entry::getValue)
+                .mapToLong(entry -> Math.max(0, entry.getValue()))
                 .sum();
+        if (richInventory != null) {
+            total += richInventory.stream().filter(stack -> stack != null && isFood(stack.itemId))
+                    .mapToLong(stack -> Math.max(0, stack.count)).sum();
+        }
+        return (int) Math.min(Integer.MAX_VALUE, total);
     }
 
     /**

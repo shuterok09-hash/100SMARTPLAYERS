@@ -1,10 +1,27 @@
 package dev.shuterok.smartplayers.data;
 
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class NpcProfileTest {
+    @Test
+    void damageableItemStacksKeepTheirDurabilityInTheNpcInventory() {
+        NpcProfile profile = new NpcProfile("npc-tools", "Tools", -1, 0, 64, 0);
+        ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        pickaxe.setDamageValue(137);
+
+        assertEquals(1, profile.addStack(pickaxe));
+        assertEquals(1, profile.countItem("minecraft:diamond_pickaxe"));
+        assertEquals(137, profile.richItemStacks().getFirst().getDamageValue());
+
+        assertTrue(profile.takeItem("minecraft:diamond_pickaxe", 1));
+        assertEquals(0, profile.countItem("minecraft:diamond_pickaxe"));
+        assertTrue(profile.richInventory.isEmpty());
+    }
+
     @Test
     void inventoryAddsAndRemovesExactQuantities() {
         NpcProfile profile = new NpcProfile("npc-1", "Oak", 2, 0, 64, 0);

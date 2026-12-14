@@ -300,6 +300,13 @@ public final class SmartPlayersSavedData extends SavedData {
         // be mixed into a delayed death-drop queue when the old chunk is still unloaded.
         profile.pendingDeathInventory = new LinkedHashMap<>(profile.inventory);
         profile.inventory.clear();
+        profile.pendingDeathInventoryStacks = new ArrayList<>();
+        if (profile.richInventory != null) {
+            for (NpcStoredStack stack : profile.richInventory) {
+                if (stack != null && stack.isValid()) profile.pendingDeathInventoryStacks.add(stack.copy());
+            }
+            profile.richInventory.clear();
+        }
         profile.pendingDeathTool = profile.equippedTool == null ? "" : profile.equippedTool;
         profile.pendingDeathToolDamage = profile.equippedToolDamage;
         profile.equippedTool = "";
@@ -327,6 +334,7 @@ public final class SmartPlayersSavedData extends SavedData {
         profile.deaths++;
         profile.deathCause = cause == null ? "unknown" : cause;
         profile.pendingDeathDrops = !profile.pendingDeathInventory.isEmpty()
+                || !profile.pendingDeathInventoryStacks.isEmpty()
                 || !profile.pendingDeathTool.isBlank()
                 || !profile.pendingDeathHelmet.isBlank()
                 || !profile.pendingDeathChestplate.isBlank()
@@ -601,6 +609,11 @@ public final class SmartPlayersSavedData extends SavedData {
             profile.uuid = entry.getKey();
             if (profile.name == null || profile.name.isBlank()) profile.name = "Unknown";
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
+            if (profile.richInventory == null) profile.richInventory = new ArrayList<>();
+            if (profile.pendingDeathInventoryStacks == null) profile.pendingDeathInventoryStacks = new ArrayList<>();
+            profile.richInventory.removeIf(stack -> stack == null || !stack.isValid());
+            profile.pendingDeathInventoryStacks.removeIf(stack -> stack == null || !stack.isValid());
+            if (profile.equippedToolData == null) profile.equippedToolData = "";
             if (profile.structureSites == null) profile.structureSites = new LinkedHashMap<>();
             if (profile.pendingDeathInventory == null) profile.pendingDeathInventory = new LinkedHashMap<>();
             if (profile.taskCooldowns == null) profile.taskCooldowns = new LinkedHashMap<>();
