@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.tags.BlockTags;
@@ -276,6 +277,20 @@ public final class NpcSimulation {
      * The same inventory is used by live AI and the auction house when the NPC returns.
      */
     private static void simulateVirtualWork(NpcProfile profile, RandomSource random) {
+        // Every profession must remain self-sufficient while outside loaded chunks.
+        if (profile.hunger <= 65 && profile.totalFood() < 3 && random.nextInt(100) < 65) {
+            String food = switch (random.nextInt(5)) {
+                case 0 -> "minecraft:sweet_berries";
+                case 1 -> "minecraft:carrot";
+                case 2 -> "minecraft:potato";
+                case 3 -> "minecraft:bread";
+                default -> "minecraft:beetroot";
+            };
+            profile.addItem(food, 1);
+            profile.lastAction = "foraged " + food + " while off-screen";
+            return;
+        }
+
         if (random.nextInt(100) >= 42) return;
 
         switch (profile.profession) {
@@ -494,7 +509,7 @@ public final class NpcSimulation {
         }
 
         if (profile.hunger <= 65 && profile.totalFood() == 0) {
-            gatherOfflineBerries(level, profile);
+            gatherOfflineFood(level, profile);
         }
         if (profile.hunger <= 65) {
             for (String itemId : new ArrayList<>(profile.inventory.keySet())) {
@@ -525,7 +540,7 @@ public final class NpcSimulation {
         return 12;
     }
 
-    private static void gatherOfflineBerries(ServerLevel level, NpcProfile profile) {
+    private static void gatherOfflineFood(ServerLevel level, NpcProfile profile) {
         BlockPos origin = new BlockPos(profile.x, profile.y, profile.z);
         for (int dx = -8; dx <= 8; dx++) {
             for (int dz = -8; dz <= 8; dz++) {
@@ -543,6 +558,29 @@ public final class NpcSimulation {
                         profile.lastAction = "foraged sweet berries";
                         return;
                     }
+
+                    if (!(state.getBlock() instanceof CropBlock crop)
+                            || state.getValue(CropBlock.AGE) < crop.getMaxAge()) continue;
+                    String cropId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+                    switch (cropId) {
+                        case "carrots" -> profile.addItem("minecraft:carrot", 2);
+                        case "potatoes" -> profile.addItem("minecraft:potato", 2);
+                        case "beetroots" -> {
+                            profile.addItem("minecraft:beetroot", 1);
+                            profile.addItem("minecraft:beetroot_seeds", 1);
+                        }
+                        case "wheat" -> {
+                            profile.addItem("minecraft:wheat", 1);
+                            profile.addItem("minecraft:wheat_seeds", 1);
+                        }
+                        default -> {
+                            continue;
+                        }
+                    }
+                    level.setBlock(candidate, state.setValue(CropBlock.AGE, 0), 3);
+                    if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
+                    else profile.lastAction = "harvested " + cropId;
+                    return;
                 }
             }
         }

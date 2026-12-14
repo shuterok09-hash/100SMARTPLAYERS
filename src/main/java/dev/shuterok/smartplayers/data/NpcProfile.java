@@ -90,6 +90,12 @@ public final class NpcProfile {
                 .sum();
     }
 
+    public boolean craftBreadFromWheat() {
+        if (!takeItem("minecraft:wheat", 3)) return false;
+        addItem("minecraft:bread", 1);
+        return true;
+    }
+
     public static boolean isProfession(String value) {
         return "lumberjack".equals(value) || "miner".equals(value) || "farmer".equals(value)
                 || "hunter".equals(value) || "builder".equals(value) || "trader".equals(value);

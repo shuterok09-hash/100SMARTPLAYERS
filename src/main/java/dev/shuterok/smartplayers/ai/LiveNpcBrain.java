@@ -4,7 +4,6 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
-import dev.shuterok.smartplayers.sim.NpcLootTable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -15,9 +14,9 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.util.RandomSource;
 
 public final class LiveNpcBrain {
     private static final int SEARCH_RADIUS = 12;
@@ -39,6 +38,7 @@ public final class LiveNpcBrain {
         profile.z = npc.blockPosition().getZ();
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
+        craftFood(profile);
         craftTools(profile);
         equipTool(npc, profile);
         maintainHunger(level, npc, profile);
@@ -52,10 +52,20 @@ public final class LiveNpcBrain {
             return;
         }
 
-        if ("farmer".equals(profile.profession) && profile.hunger < 80 && profile.totalFood() < 4) {
-            BlockPos berries = findNearestBerryBush(level, npc.blockPosition());
-            if (berries != null) {
-                gatherBerries(level, berries, profile, data);
+        int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
+        int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
+        if (profile.hunger < foodThreshold && profile.totalFood() < foodReserve) {
+            BlockPos foodSource = findNearestFoodSource(level, npc.blockPosition());
+            if (foodSource != null) {
+                double foodDistance = npc.distanceToSqr(
+                        foodSource.getX() + 0.5D, foodSource.getY() + 0.5D, foodSource.getZ() + 0.5D);
+                if (foodDistance > 4.0D) {
+                    npc.getNavigation().moveTo(foodSource.getX() + 0.5D,
+                            foodSource.getY(), foodSource.getZ() + 0.5D, 1.0D);
+                } else {
+                    npc.getNavigation().stop();
+                    gatherFoodSource(level, foodSource, profile, data);
+                }
                 return;
             }
         }
@@ -91,13 +101,12 @@ public final class LiveNpcBrain {
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
         BlockState state = level.getBlockState(target);
-        String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        String itemId = BuiltInRegistries.ITEM.getKey(state.getBlock().asItem()).toString();
         if (level.destroyBlock(target, false)) {
-            RandomSource dropRandom = RandomSource.create(
-                    level.getSeed() ^ level.getGameTime() ^ target.asLong());
-            NpcLootTable.dropsForBlock(blockId, dropRandom).forEach(profile::addItem);
-            data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
-            profile.lastAction = ("miner".equals(profile.profession) ? "mined " : "gathered ") + blockId;
+            profile.addItem(itemId, 1);
+            long reward = "miner".equals(profile.profession) ? oreReward(itemId) : 1L;
+            data.addNpcCoins(profile.uuid, reward);
+            profile.lastAction = "gathered " + itemId;
             craftTools(profile);
             equipTool(npc, profile);
             data.changed();
@@ -262,7 +271,11 @@ public final class LiveNpcBrain {
         return 1;
     }
 
-    private static BlockPos findNearestBerryBush(ServerLevel level, BlockPos origin) {
+    private static void craftFood(NpcProfile profile) {
+        if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
+    }
+
+    private static BlockPos findNearestFoodSource(ServerLevel level, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
@@ -273,14 +286,17 @@ public final class LiveNpcBrain {
                 for (int dy = -2; dy <= 4; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     BlockState state = level.getBlockState(candidate);
-                    if (state.is(Blocks.SWEET_BERRY_BUSH)
-                            && state.getValue(SweetBerryBushBlock.AGE) >= 2) {
-                        double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
-                                origin.getY(), origin.getZ() + 0.5D);
-                        if (distance < bestDistance) {
-                            best = candidate;
-                            bestDistance = distance;
-                        }
+                    boolean matureBerry = state.is(Blocks.SWEET_BERRY_BUSH)
+                            && state.getValue(SweetBerryBushBlock.AGE) >= 2;
+                    boolean matureCrop = state.getBlock() instanceof CropBlock crop
+                            && state.getValue(CropBlock.AGE) >= crop.getMaxAge();
+                    if (!matureBerry && !matureCrop) continue;
+
+                    double distance = candidate.distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
                     }
                 }
             }
@@ -288,15 +304,42 @@ public final class LiveNpcBrain {
         return best;
     }
 
-    private static void gatherBerries(ServerLevel level, BlockPos position, NpcProfile profile,
-                                       SmartPlayersSavedData data) {
+    private static void gatherFoodSource(ServerLevel level, BlockPos position, NpcProfile profile,
+                                         SmartPlayersSavedData data) {
         BlockState state = level.getBlockState(position);
-        if (!state.is(Blocks.SWEET_BERRY_BUSH)
-                || state.getValue(SweetBerryBushBlock.AGE) < 2) return;
-        int count = state.getValue(SweetBerryBushBlock.AGE) == 3 ? 2 : 1;
-        level.setBlock(position, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
-        profile.addItem("minecraft:sweet_berries", count);
-        profile.lastAction = "foraged sweet berries";
+        if (state.is(Blocks.SWEET_BERRY_BUSH)) {
+            int age = state.getValue(SweetBerryBushBlock.AGE);
+            if (age < 2) return;
+            int amount = age == 3 ? 2 : 1;
+            level.setBlock(position, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
+            profile.addItem("minecraft:sweet_berries", amount);
+            profile.lastAction = "foraged sweet berries";
+            data.changed();
+            return;
+        }
+
+        if (!(state.getBlock() instanceof CropBlock crop)
+                || state.getValue(CropBlock.AGE) < crop.getMaxAge()) return;
+
+        String cropId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        switch (cropId) {
+            case "carrots" -> profile.addItem("minecraft:carrot", 2);
+            case "potatoes" -> profile.addItem("minecraft:potato", 2);
+            case "beetroots" -> {
+                profile.addItem("minecraft:beetroot", 1);
+                profile.addItem("minecraft:beetroot_seeds", 1);
+            }
+            case "wheat" -> {
+                profile.addItem("minecraft:wheat", 1);
+                profile.addItem("minecraft:wheat_seeds", 1);
+            }
+            default -> {
+                return;
+            }
+        }
+        level.setBlock(position, state.setValue(CropBlock.AGE, 0), 3);
+        craftFood(profile);
+        profile.lastAction = "harvested " + cropId;
         data.changed();
     }
 

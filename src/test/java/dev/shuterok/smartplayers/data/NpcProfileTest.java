@@ -50,6 +50,22 @@ class NpcProfileTest {
     }
 
 
+
+    @Test
+    void wheatCanBeCraftedIntoBreadForNpcHunger() {
+        NpcProfile profile = new NpcProfile("npc-baker", "Baker", -1, 0, 64, 0);
+        profile.addItem("minecraft:wheat", 2);
+        assertFalse(profile.craftBreadFromWheat());
+        assertEquals(2, profile.countItem("minecraft:wheat"));
+        assertEquals(0, profile.countItem("minecraft:bread"));
+
+        profile.addItem("minecraft:wheat", 1);
+        assertTrue(profile.craftBreadFromWheat());
+        assertEquals(0, profile.countItem("minecraft:wheat"));
+        assertEquals(1, profile.countItem("minecraft:bread"));
+        assertTrue(NpcProfile.isFood("minecraft:bread"));
+    }
+
     @Test
     void currencyAdditionSaturatesInsteadOfOverflowing() {
         long maximum = Long.MAX_VALUE / 2L;
