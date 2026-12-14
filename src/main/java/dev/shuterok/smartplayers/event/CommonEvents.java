@@ -28,6 +28,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
@@ -170,13 +171,17 @@ public final class CommonEvents {
     }
 
     @SubscribeEvent
+    public void onLivingDamagePost(LivingDamageEvent.Post event) {
+        if (event.getEntity() instanceof SmartPlayerEntity npc) {
+            LiveNpcBrain.onDamaged(npc);
+        }
+    }
+
+    @SubscribeEvent
     public void onIncomingDamage(LivingIncomingDamageEvent event) {
         Entity victim = event.getEntity();
         Entity attacker = event.getSource().getEntity();
         if (attacker == null) return;
-        if (victim instanceof SmartPlayerEntity npcVictim) {
-            LiveNpcBrain.onDamaged(npcVictim);
-        }
         if (attacker instanceof SmartPlayerEntity attackingNpc) {
             LiveNpcBrain.onAttackHit(attackingNpc);
         }

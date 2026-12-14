@@ -310,14 +310,30 @@ public final class LiveNpcBrain {
         data.changed();
     }
 
+    /** Syncs armor only after vanilla has applied damage and durability loss. */
     public static void onDamaged(SmartPlayerEntity npc) {
         if (!(npc.level() instanceof ServerLevel level)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = data.profile(npc.getUUID().toString());
         if (profile == null) return;
-        NpcArmorCrafting.damageAllPieces(profile);
-        equipArmor(npc, profile);
+        syncArmorSlot(npc, profile, EquipmentSlot.HEAD, "helmet");
+        syncArmorSlot(npc, profile, EquipmentSlot.CHEST, "chestplate");
+        syncArmorSlot(npc, profile, EquipmentSlot.LEGS, "leggings");
+        syncArmorSlot(npc, profile, EquipmentSlot.FEET, "boots");
         data.changed();
+    }
+
+    private static void syncArmorSlot(SmartPlayerEntity npc, NpcProfile profile,
+                                      EquipmentSlot slot, String profileSlot) {
+        ItemStack stack = npc.getItemBySlot(slot);
+        if (stack.isEmpty()) {
+            NpcArmorCrafting.setItem(profile, profileSlot, "");
+            NpcArmorCrafting.setDamage(profile, profileSlot, 0);
+            return;
+        }
+        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        NpcArmorCrafting.setItem(profile, profileSlot, itemId);
+        NpcArmorCrafting.setDamage(profile, profileSlot, stack.getDamageValue());
     }
 
     private static void equipArmor(SmartPlayerEntity npc, NpcProfile profile) {
