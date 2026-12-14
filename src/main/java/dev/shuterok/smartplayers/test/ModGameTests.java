@@ -147,10 +147,12 @@ public final class ModGameTests {
 
         registerTest(event, "world_population", POPULATION, data);
         registerTest(event, "npc_entity_spawn", ENTITY, data);
+        registerTest(event, "npc_combat_retaliation", COMBAT_RETALIATION, data);
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
+        registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
