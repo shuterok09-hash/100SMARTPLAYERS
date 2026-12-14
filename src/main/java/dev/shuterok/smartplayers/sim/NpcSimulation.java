@@ -8,7 +8,6 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
-import dev.shuterok.smartplayers.sim.NpcFarming;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -325,8 +324,17 @@ public final class NpcSimulation {
             profile.y = live.blockPosition().getY();
             profile.z = live.blockPosition().getZ();
             profile.health = Math.max(0, Math.min(20, Math.round(live.getHealth())));
-            profile.lastSimTick = level.getGameTime();
-            return;
+
+            boolean nearActivePlayer = level.players().stream().anyMatch(player ->
+                    player.distanceToSqr(live) <= 64.0D * 64.0D);
+            if (nearActivePlayer) {
+                profile.lastSimTick = level.getGameTime();
+                return;
+            }
+
+            // A loaded entity outside the active-player radius would otherwise stop ticking
+            // while also blocking virtual simulation. Save its state and return it to the profile.
+            live.discard();
         }
 
         long now = level.getGameTime();
