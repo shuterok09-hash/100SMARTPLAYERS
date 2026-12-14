@@ -141,9 +141,14 @@ public final class NpcConstructionManager {
             }
             BlockState existing = level.getBlockState(pos);
             if (!existing.isAir()) {
-                // A player or another system occupied this block after site selection.
-                profile.lastAction = "construction paused to preserve an occupied block";
-                return false;
+                boolean naturalFoundation = pos.getY() == base.getY()
+                        && isNaturalFoundation(existing)
+                        && !data.isPlayerPlacedBlock(level.dimension().identifier().toString(), pos);
+                if (!naturalFoundation) {
+                    // A player or another system occupied this block after site selection.
+                    profile.lastAction = "construction paused to preserve an occupied block";
+                    return false;
+                }
             }
             level.setBlock(pos, placement.state(), 3);
             profile.constructionProgress = index + 1;
@@ -175,6 +180,16 @@ public final class NpcConstructionManager {
     public static boolean canClearNaturalBlock(ServerLevel level, BlockPos pos, BlockState state) {
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         return isNaturalClearable(level, data, pos, state);
+    }
+
+    private static boolean isNaturalFoundation(BlockState state) {
+        return state.is(Blocks.DIRT) || state.is(Blocks.GRASS_BLOCK)
+                || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
+                || state.is(Blocks.STONE) || state.is(Blocks.COBBLESTONE)
+                || state.is(Blocks.GRANITE) || state.is(Blocks.DIORITE)
+                || state.is(Blocks.ANDESITE) || state.is(Blocks.TUFF)
+                || state.is(Blocks.GRAVEL) || state.is(Blocks.SAND)
+                || state.is(Blocks.RED_SAND) || state.is(Blocks.CLAY);
     }
 
     private static boolean isNaturalClearable(ServerLevel level, SmartPlayersSavedData data,
