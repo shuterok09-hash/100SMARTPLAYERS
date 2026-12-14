@@ -83,17 +83,17 @@ class NpcToolCraftingTest {
     }
 
     @Test
-    void firstToolDoesNotConsumeTheNineLogsReservedForShelter() {
+    void firstToolDoesNotConsumeTheFourteenLogsReservedForStarterHome() {
         NpcProfile lumberjack = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         lumberjack.profession = "lumberjack";
-        lumberjack.addItem("minecraft:oak_log", 9);
+        lumberjack.addItem("minecraft:oak_log", 14);
 
         assertFalse(NpcToolCrafting.craftBestTool(lumberjack));
-        assertEquals(9, lumberjack.totalLogs());
+        assertEquals(14, lumberjack.totalLogs());
 
         lumberjack.addItem("minecraft:oak_log", 2);
         assertTrue(NpcToolCrafting.craftBestTool(lumberjack));
-        assertEquals(9, lumberjack.totalLogs());
+        assertEquals(14, lumberjack.totalLogs());
         assertEquals("minecraft:wooden_axe", lumberjack.equippedTool);
     }
 
@@ -105,4 +105,20 @@ class NpcToolCraftingTest {
         assertFalse(NpcToolCrafting.craftBestTool(miner));
         assertEquals("", miner.equippedTool);
     }
+    @Test
+    void toolCraftingPreservesTheNextProfessionBuildingAfterTheHomeIsComplete() {
+        NpcProfile farmer = new NpcProfile("farmer-tools", "Farmer", -1, 0, 64, 0);
+        farmer.profession = "farmer";
+        farmer.homeBuilt = true;
+        farmer.homeTier = NpcHouseBuilder.MAX_TIER;
+        farmer.addItem("minecraft:oak_log", 12);
+        assertFalse(NpcToolCrafting.craftBestTool(farmer),
+                "the farmstead timber budget must not become tool planks");
+        assertEquals(12, farmer.totalLogs());
+
+        farmer.addItem("minecraft:oak_log", 2);
+        assertTrue(NpcToolCrafting.craftBestTool(farmer));
+        assertEquals(12, farmer.totalLogs());
+    }
+
 }
