@@ -199,8 +199,12 @@ public final class NpcHouseBuilder {
         for (int[] offset : offsets) {
             int x = centerX + offset[0];
             int z = centerZ + offset[1];
-            BlockPos candidate = new BlockPos(x, referenceY, z);
-            if (!level.getWorldBorder().isWithinBounds(candidate)) continue;
+            int siteExtent = radius + (tier >= 2 ? 1 : 0); // Include the porch.
+            var border = level.getWorldBorder();
+            if (!border.isWithinBounds(new BlockPos(x - siteExtent, referenceY, z - siteExtent))
+                    || !border.isWithinBounds(new BlockPos(x + siteExtent, referenceY, z + siteExtent))) {
+                continue;
+            }
             BlockPos site = flatClearSite(level, x, referenceY, z, radius, tier);
             if (site != null) return site;
         }
