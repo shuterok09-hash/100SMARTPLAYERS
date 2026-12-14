@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    # Re-trigger hosted CI with the current repository visibility/settings.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
