@@ -27,7 +27,6 @@ public final class NpcMarketplace {
 
     public static void tick(ServerLevel level, SmartPlayersSavedData data) {
         if (level.getGameTime() % LISTING_INTERVAL_TICKS != 0L) return;
-
         for (NpcProfile profile : data.profiles.values()) {
             if (profile.alive) postSurplus(profile, data);
         }
@@ -46,13 +45,12 @@ public final class NpcMarketplace {
             int amount = entry.getValue();
             if (amount < 8) continue;
 
-            int reserve = (!profile.homeBuilt && isLog(itemId)) ? 8 : Math.max(2, amount / 2);
+            int reserve = (!profile.homeBuilt && isLog(itemId)) ? 9 : Math.max(2, amount / 2);
             int listingCount = Math.min(MAX_LISTING_COUNT, amount - reserve);
             if (listingCount < 4) continue;
 
             Item item = findItem(itemId);
             if (item == Items.AIR) continue;
-
             ItemStack stack = new ItemStack(item, listingCount);
             String serialized;
             try {
@@ -61,7 +59,7 @@ public final class NpcMarketplace {
                 continue;
             }
 
-            long price = Math.max(1L, basePrice(itemId) * listingCount);
+            long price = Math.max(1L, (long) basePrice(itemId) * listingCount);
             data.createListing(profile.uuid, profile.name, serialized, price);
             profile.takeItem(itemId, listingCount);
             profile.lastAction = "listed " + listingCount + " " + itemId + " on /ah";
@@ -71,7 +69,7 @@ public final class NpcMarketplace {
     }
 
     private static void buyNeededLogs(NpcProfile buyer, SmartPlayersSavedData data) {
-        if (buyer.homeBuilt || buyer.totalLogs() >= 8 || buyer.coins <= 0L) return;
+        if (buyer.homeBuilt || buyer.totalLogs() >= 9 || buyer.coins <= 0L) return;
 
         List<AuctionListing> listings = data.auction.values().stream()
                 .filter(listing -> !listing.sellerUuid.equals(buyer.uuid))
@@ -88,14 +86,28 @@ public final class NpcMarketplace {
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             if (!isLog(itemId)) continue;
 
-            int needed = 8 - buyer.totalLogs();
+            int needed = 9 - buyer.totalLogs();
             int count = Math.min(needed, stack.getCount());
-            if (count <= 0 || buyer.coins < listing.price) continue;
+            if (count <= 0) continue;
+            long price = Math.max(1L, (listing.price * count) / stack.getCount());
+            if (buyer.coins < price) continue;
 
-            buyer.coins -= listing.price;
+            buyer.coins -= price;
             buyer.addItem(itemId, count);
-            data.removeListing(listing.id);
-            paySeller(data, listing, listing.price);
+            if (count == stack.getCount()) {
+                data.removeListing(listing.id);
+            } else {
+                ItemStack remainder = stack.copyWithCount(stack.getCount() - count);
+                try {
+                    listing.stackData = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, remainder).getOrThrow().toString();
+                    listing.price = Math.max(1L, listing.price - price);
+                    data.changed();
+                } catch (RuntimeException exception) {
+                    // A broken remainder is removed rather than leaving a duplicated or paid-for item behind.
+                    data.removeListing(listing.id);
+                }
+            }
+            paySeller(data, listing, price);
             buyer.lastAction = "bought " + count + " " + itemId + " on /ah";
             data.changed();
             return;
@@ -108,7 +120,6 @@ public final class NpcMarketplace {
             npcSeller.coins = Math.max(0L, npcSeller.coins + amount);
             return;
         }
-
         try {
             data.addBalance(UUID.fromString(listing.sellerUuid), amount);
         } catch (IllegalArgumentException ignored) {
@@ -122,15 +133,14 @@ public final class NpcMarketplace {
 
     private static Item findItem(String itemId) {
         try {
-            Identifier id = Identifier.parse(itemId);
-            return BuiltInRegistries.ITEM.getValue(id);
+            return BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId));
         } catch (RuntimeException exception) {
             return Items.AIR;
         }
     }
 
     private static int basePrice(String itemId) {
-        if (isLog(itemId)) return 2;
+        if (isLog(itemId)) return 1;
         if (itemId.endsWith("_planks")) return 1;
         if (itemId.contains("diamond")) return 20;
         if (itemId.contains("emerald")) return 18;

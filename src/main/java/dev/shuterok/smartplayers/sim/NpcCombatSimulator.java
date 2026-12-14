@@ -1,0 +1,73 @@
+package dev.shuterok.smartplayers.sim;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+public final class NpcCombatSimulator {
+    private NpcCombatSimulator() {
+    }
+
+    public static void tick(ServerLevel level, SmartPlayersSavedData data, long tick) {
+        if (tick % 40L != 0L) return;
+        List<NpcProfile> profiles = new ArrayList<>(data.profiles.values());
+        if (profiles.size() < 2) return;
+
+        RandomSource random = RandomSource.create(level.getSeed() ^ tick ^ 0xB4771EL);
+        for (int i = 0; i < profiles.size(); i++) {
+            NpcProfile first = profiles.get(i);
+            if (!first.alive || isMaterialized(level, first)) continue;
+            for (int j = i + 1; j < profiles.size(); j++) {
+                NpcProfile second = profiles.get(j);
+                if (!second.alive || isMaterialized(level, second)) continue;
+                if (!data.areHostile(first, second)) continue;
+                if (distanceSquared(first, second) > 24L * 24L) continue;
+                if (random.nextInt(100) >= 18) continue;
+
+                NpcProfile attacker = random.nextBoolean() ? first : second;
+                NpcProfile victim = attacker == first ? second : first;
+                int damage = 2 + random.nextInt(4);
+                victim.health = Math.max(0, victim.health - damage);
+                attacker.lastAction = "fighting " + victim.name;
+                victim.lastAction = "under attack by " + attacker.name;
+                if (victim.health == 0) {
+                    victim.alive = false;
+                    victim.deaths++;
+                    victim.deathCause = "combat with " + attacker.name;
+                    attacker.kills++;
+                    attacker.coins += 15L;
+                    attacker.lastAction = "defeated " + victim.name;
+                    data.adjustRelationship(attacker.uuid, victim.uuid, -100);
+                    if (!attacker.clanId.isBlank() && !victim.clanId.isBlank()
+                            && !attacker.clanId.equals(victim.clanId)) {
+                        data.setClanRelation(attacker.clanId, victim.clanId,
+                                data.clanRelation(attacker.clanId, victim.clanId) - 25);
+                    }
+                }
+                data.changed();
+                break;
+            }
+        }
+    }
+
+    private static boolean isMaterialized(ServerLevel level, NpcProfile profile) {
+        try {
+            return level.getEntity(UUID.fromString(profile.uuid)) != null;
+        } catch (IllegalArgumentException exception) {
+            profile.alive = false;
+            profile.deathCause = "invalid UUID";
+            return true;
+        }
+    }
+
+    private static long distanceSquared(NpcProfile first, NpcProfile second) {
+        long dx = (long) first.x - second.x;
+        long dz = (long) first.z - second.z;
+        return dx * dx + dz * dz;
+    }
+}

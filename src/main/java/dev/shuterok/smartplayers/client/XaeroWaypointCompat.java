@@ -30,16 +30,16 @@ public final class XaeroWaypointCompat {
             int added = sync(payload);
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.player != null) {
-                minecraft.player.displayClientMessage(Component.literal(
+                minecraft.gui.getChat().addMessage(Component.literal(
                         added >= 0 ? "100 Smart Players: Xaero-маркеры обновлены (" + added + ")."
                                 : "100 Smart Players: Xaero's Minimap не обнаружен или его API несовместим."
-                ), false);
+                ));
             }
         } catch (RuntimeException exception) {
             Minecraft.getInstance().execute(() -> {
                 if (Minecraft.getInstance().player != null) {
-                    Minecraft.getInstance().player.displayClientMessage(
-                            Component.literal("100 Smart Players: не удалось прочитать данные маркеров."), false);
+                    Minecraft.getInstance().gui.getChat().addMessage(
+                            Component.literal("100 Smart Players: не удалось прочитать данные маркеров."));
                 }
             });
         }
