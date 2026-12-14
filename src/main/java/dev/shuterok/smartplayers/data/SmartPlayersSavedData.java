@@ -461,6 +461,10 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.clanId == null || !clans.containsKey(profile.clanId) || !profile.alive) profile.clanId = "";
             if (profile.profession == null) profile.profession = "wanderer";
             if (profile.equippedTool == null) profile.equippedTool = "";
+            if (profile.equippedTool.isBlank()) profile.equippedToolDamage = 0;
+            else profile.equippedToolDamage = Math.max(0,
+                    Math.min(profile.equippedToolDamage,
+                            Math.max(0, dev.shuterok.smartplayers.sim.NpcToolCrafting.maxDurability(profile.equippedTool) - 1)));
             if (profile.commandMode == null || !Set.of("autonomous", "follow", "guard", "stay").contains(profile.commandMode)) {
                 profile.commandMode = "autonomous";
             }

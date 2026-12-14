@@ -1,0 +1,78 @@
+package dev.shuterok.smartplayers.sim;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class NpcToolCraftingTest {
+    @Test
+    void minerCraftsDiamondPickaxeOnlyWhenItHasIngredients() {
+        NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.addItem("minecraft:diamond", 3);
+        miner.addItem("minecraft:stick", 2);
+
+        assertTrue(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("minecraft:diamond_pickaxe", miner.equippedTool);
+        assertEquals(0, miner.equippedToolDamage);
+        assertEquals(0, miner.countItem("minecraft:diamond"));
+        assertEquals(0, miner.countItem("minecraft:stick"));
+    }
+
+    @Test
+    void lumberjackConvertsItsOwnLogsIntoPlanksAndSticksForAxe() {
+        NpcProfile lumberjack = new NpcProfile("lumberjack", "Lumberjack", -1, 0, 64, 0);
+        lumberjack.profession = "lumberjack";
+        lumberjack.addItem("minecraft:birch_log", 2);
+
+        assertTrue(NpcToolCrafting.craftBestTool(lumberjack));
+        assertEquals("minecraft:wooden_axe", lumberjack.equippedTool);
+        assertEquals(0, lumberjack.countItem("minecraft:birch_log"));
+        assertEquals(0, lumberjack.countItem("minecraft:birch_planks"));
+        assertEquals(2, lumberjack.countItem("minecraft:stick"));
+    }
+
+    @Test
+    void toolsUpgradeOnlyWhenHigherTierIngredientsAreAvailable() {
+        NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:wooden_pickaxe";
+        miner.addItem("minecraft:cobblestone", 3);
+        miner.addItem("minecraft:stick", 2);
+
+        assertTrue(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("minecraft:stone_pickaxe", miner.equippedTool);
+        assertEquals(1, miner.countItem("minecraft:wooden_pickaxe"));
+
+        miner.addItem("minecraft:iron_ingot", 3);
+        miner.addItem("minecraft:stick", 2);
+        assertTrue(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("minecraft:iron_pickaxe", miner.equippedTool);
+        assertEquals(1, miner.countItem("minecraft:stone_pickaxe"));
+    }
+
+    @Test
+    void toolWearPersistsUntilItBreaks() {
+        NpcProfile hunter = new NpcProfile("hunter", "Hunter", -1, 0, 64, 0);
+        hunter.profession = "hunter";
+        hunter.equippedTool = "minecraft:wooden_sword";
+
+        for (int i = 0; i < 58; i++) {
+            assertFalse(NpcToolCrafting.damageTool(hunter));
+        }
+        assertEquals(58, hunter.equippedToolDamage);
+        assertTrue(NpcToolCrafting.damageTool(hunter));
+        assertEquals("", hunter.equippedTool);
+        assertEquals(0, hunter.equippedToolDamage);
+    }
+
+    @Test
+    void noFreeToolIsCreatedWithoutMaterials() {
+        NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+
+        assertFalse(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("", miner.equippedTool);
+    }
+}

@@ -13,6 +13,8 @@ public final class NpcProfile {
     /** Current seed-generated biome. Used only for virtual off-screen decisions; never forces chunk generation. */
     public String biomeId = "minecraft:plains";
     public String equippedTool = "";
+    /** Vanilla-like damage accumulated by the currently equipped NPC tool. */
+    public int equippedToolDamage;
     public String commandMode = "autonomous";
     public String commandPlayerId = "";
     public int commandX;

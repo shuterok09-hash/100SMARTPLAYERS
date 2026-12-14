@@ -403,6 +403,7 @@ public final class NpcSimulation {
                     profile.coins = SmartPlayersSavedData.saturatingAdd(
                             profile.coins, NpcLootTable.coinReward(log), Long.MAX_VALUE / 2L);
                     profile.lastAction = "gathered " + log + " while off-screen";
+                    NpcToolCrafting.damageTool(profile);
                 } else {
                     String block = NpcBiomeResources.fallbackResourceForBiome(biome, random);
                     if (block.isBlank()) {
@@ -418,6 +419,7 @@ public final class NpcSimulation {
                 profile.coins = SmartPlayersSavedData.saturatingAdd(
                         profile.coins, oreReward(ore), Long.MAX_VALUE / 2L);
                 profile.lastAction = "mined " + ore + " in " + biome;
+                NpcToolCrafting.damageTool(profile);
             }
             return;
         }
@@ -446,6 +448,7 @@ public final class NpcSimulation {
             profile.coins = SmartPlayersSavedData.saturatingAdd(
                     profile.coins, (long) amount * NpcLootTable.coinReward(log), Long.MAX_VALUE / 2L);
             profile.lastAction = "gathered " + log + " in " + biome;
+            NpcToolCrafting.damageTool(profile);
             return;
         }
 
@@ -459,34 +462,7 @@ public final class NpcSimulation {
     }
 
     private static void craftBasicTools(NpcProfile profile) {
-        if (profile.equippedTool != null && !profile.equippedTool.isBlank()) return;
-        String toolId = switch (profile.profession) {
-            case "miner" -> "minecraft:wooden_pickaxe";
-            case "farmer" -> "minecraft:wooden_hoe";
-            case "hunter" -> "minecraft:wooden_sword";
-            case "lumberjack", "builder", "trader" -> "minecraft:wooden_axe";
-            default -> "";
-        };
-        if (toolId.isBlank()) return;
-        int protectedLogs = profile.homeBuilt ? 0 : 9;
-        int planksNeeded = Math.max(0, 5 - profile.countItem("minecraft:oak_planks"));
-        int logsNeeded = (planksNeeded + 3) / 4;
-        if (profile.totalLogs() - protectedLogs < logsNeeded) return;
-
-        while (profile.countItem("minecraft:oak_planks") < 5) {
-            String logId = profile.inventory.keySet().stream()
-                    .filter(key -> key.endsWith("_log") || key.endsWith("_stem"))
-                    .findFirst().orElse(null);
-            if (logId == null || !profile.takeItem(logId, 1)) return;
-            profile.addItem("minecraft:oak_planks", 4);
-        }
-        if (!profile.takeItem("minecraft:oak_planks", 2)) return;
-        profile.addItem("minecraft:stick", 4);
-        if (profile.takeItem("minecraft:oak_planks", 3)
-                && profile.takeItem("minecraft:stick", 2)) {
-            profile.equippedTool = toolId;
-            profile.lastAction = "crafted " + toolId;
-        }
+        NpcToolCrafting.craftBestTool(profile);
     }
 
     private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {

@@ -109,6 +109,7 @@ public final class LiveNpcBrain {
             NpcLootTable.dropsForBlock(blockId, dropRandom).forEach(profile::addItem);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
             profile.lastAction = "gathered " + blockId;
+            damageTool(npc, profile);
             craftTools(profile);
             equipTool(npc, profile);
             data.changed();
@@ -243,47 +244,66 @@ public final class LiveNpcBrain {
     }
 
     private static void craftTools(NpcProfile profile) {
-        if (profile.equippedTool != null && !profile.equippedTool.isBlank()) return;
-        String toolId = switch (profile.profession) {
-            case "miner" -> "minecraft:wooden_pickaxe";
-            case "farmer" -> "minecraft:wooden_hoe";
-            case "hunter" -> "minecraft:wooden_sword";
-            case "lumberjack", "builder", "trader" -> "minecraft:wooden_axe";
-            default -> "";
-        };
-        if (toolId.isBlank()) return;
-        int protectedLogs = profile.homeBuilt ? 0 : 9;
-        int planksNeeded = Math.max(0, 5 - profile.countItem("minecraft:oak_planks"));
-        int logsNeeded = (planksNeeded + 3) / 4;
-        if (profile.totalLogs() - protectedLogs < logsNeeded) return;
-
-        while (profile.countItem("minecraft:oak_planks") < 5) {
-            String logId = profile.inventory.keySet().stream()
-                    .filter(key -> key.endsWith("_log") || key.endsWith("_stem"))
-                    .findFirst().orElse(null);
-            if (logId == null || !profile.takeItem(logId, 1)) return;
-            profile.addItem("minecraft:oak_planks", 4);
-        }
-        if (!profile.takeItem("minecraft:oak_planks", 2)) return;
-        profile.addItem("minecraft:stick", 4);
-        if (profile.takeItem("minecraft:oak_planks", 3)
-                && profile.takeItem("minecraft:stick", 2)) {
-            profile.equippedTool = toolId;
-            profile.lastAction = "crafted " + toolId;
-        }
+        NpcToolCrafting.craftBestTool(profile);
     }
 
     private static void equipTool(SmartPlayerEntity npc, NpcProfile profile) {
         npc.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
-        if (!npc.getMainHandItem().isEmpty() || profile.equippedTool == null) return;
-        ItemStack tool = switch (profile.equippedTool) {
+        ItemStack current = npc.getMainHandItem();
+        if (profile.equippedTool == null || profile.equippedTool.isBlank()) {
+            if (!current.isEmpty()) npc.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            return;
+        }
+
+        ItemStack tool = createToolStack(profile.equippedTool);
+        if (tool.isEmpty()) return;
+        int maximum = tool.getMaxDamage();
+        if (maximum > 0) tool.setDamageValue(Math.min(maximum - 1, profile.equippedToolDamage));
+        boolean sameItem = !current.isEmpty()
+                && BuiltInRegistries.ITEM.getKey(current.getItem()).toString().equals(profile.equippedTool);
+        if (!sameItem || current.getDamageValue() != tool.getDamageValue()) {
+            npc.setItemSlot(EquipmentSlot.MAINHAND, tool);
+        }
+    }
+
+    private static ItemStack createToolStack(String toolId) {
+        return switch (toolId) {
             case "minecraft:wooden_pickaxe" -> new ItemStack(Items.WOODEN_PICKAXE);
+            case "minecraft:stone_pickaxe" -> new ItemStack(Items.STONE_PICKAXE);
+            case "minecraft:iron_pickaxe" -> new ItemStack(Items.IRON_PICKAXE);
+            case "minecraft:diamond_pickaxe" -> new ItemStack(Items.DIAMOND_PICKAXE);
+            case "minecraft:netherite_pickaxe" -> new ItemStack(Items.NETHERITE_PICKAXE);
             case "minecraft:wooden_hoe" -> new ItemStack(Items.WOODEN_HOE);
+            case "minecraft:stone_hoe" -> new ItemStack(Items.STONE_HOE);
+            case "minecraft:iron_hoe" -> new ItemStack(Items.IRON_HOE);
+            case "minecraft:diamond_hoe" -> new ItemStack(Items.DIAMOND_HOE);
+            case "minecraft:netherite_hoe" -> new ItemStack(Items.NETHERITE_HOE);
             case "minecraft:wooden_sword" -> new ItemStack(Items.WOODEN_SWORD);
+            case "minecraft:stone_sword" -> new ItemStack(Items.STONE_SWORD);
+            case "minecraft:iron_sword" -> new ItemStack(Items.IRON_SWORD);
+            case "minecraft:diamond_sword" -> new ItemStack(Items.DIAMOND_SWORD);
+            case "minecraft:netherite_sword" -> new ItemStack(Items.NETHERITE_SWORD);
             case "minecraft:wooden_axe" -> new ItemStack(Items.WOODEN_AXE);
+            case "minecraft:stone_axe" -> new ItemStack(Items.STONE_AXE);
+            case "minecraft:iron_axe" -> new ItemStack(Items.IRON_AXE);
+            case "minecraft:diamond_axe" -> new ItemStack(Items.DIAMOND_AXE);
+            case "minecraft:netherite_axe" -> new ItemStack(Items.NETHERITE_AXE);
             default -> ItemStack.EMPTY;
         };
-        if (!tool.isEmpty()) npc.setItemSlot(EquipmentSlot.MAINHAND, tool);
+    }
+
+    private static void damageTool(SmartPlayerEntity npc, NpcProfile profile) {
+        if (profile.equippedTool == null || profile.equippedTool.isBlank()) return;
+        boolean broke = NpcToolCrafting.damageTool(profile);
+        if (broke) {
+            npc.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            return;
+        }
+        ItemStack held = npc.getMainHandItem();
+        int maximum = held.getMaxDamage();
+        if (maximum > 0) {
+            held.setDamageValue(Math.min(maximum - 1, profile.equippedToolDamage));
+        }
     }
 
     private static boolean isTargetResource(BlockState state, NpcProfile profile) {

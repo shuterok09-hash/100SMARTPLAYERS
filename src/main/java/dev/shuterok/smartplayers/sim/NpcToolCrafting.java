@@ -1,0 +1,190 @@
+package dev.shuterok.smartplayers.sim;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Inventory-backed survival tool crafting shared by live and off-screen NPCs.
+ * All recipes consume stored items; this class never creates free ingredients.
+ */
+public final class NpcToolCrafting {
+    private static final String[] MATERIAL_TIERS = {"diamond", "iron", "stone", "wooden"};
+
+    private NpcToolCrafting() {
+    }
+
+    public static boolean craftBestTool(NpcProfile profile) {
+        if (profile == null) return false;
+        String suffix = preferredToolSuffix(profile.profession);
+        if (suffix.isBlank()) return false;
+
+        int currentTier = tier(profile.equippedTool);
+        if (currentTier >= 4) return false;
+
+        for (String material : MATERIAL_TIERS) {
+            String candidate = "minecraft:" + material + "_" + suffix;
+            int candidateTier = tier(candidate);
+            if (candidateTier <= currentTier) continue;
+            if (!craftRecipe(profile, material, suffix)) continue;
+
+            if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
+                profile.addItem(profile.equippedTool, 1);
+            }
+            profile.equippedTool = candidate;
+            profile.equippedToolDamage = 0;
+            profile.lastAction = "crafted " + candidate;
+            return true;
+        }
+
+        // Netherite is a smithing upgrade, not a regular crafting recipe.
+        if (profile.equippedTool != null && profile.equippedTool.contains(":diamond_")
+                && profile.takeItem("minecraft:netherite_ingot", 1)) {
+            String upgraded = profile.equippedTool.replace(":diamond_", ":netherite_");
+            int oldMax = maxDurability(profile.equippedTool);
+            int newMax = maxDurability(upgraded);
+            double wear = oldMax <= 0 ? 0.0D : (double) profile.equippedToolDamage / oldMax;
+            profile.equippedTool = upgraded;
+            profile.equippedToolDamage = Math.min(newMax - 1, (int) Math.floor(wear * newMax));
+            profile.lastAction = "upgraded to " + upgraded;
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean craftRecipe(NpcProfile profile, String material, String suffix) {
+        int materialCount = ("pickaxe".equals(suffix) || "axe".equals(suffix)) ? 3 : 2;
+        int sticksNeeded = "sword".equals(suffix) ? 1 : 2;
+        String materialId = switch (material) {
+            case "diamond" -> "minecraft:diamond";
+            case "iron" -> "minecraft:iron_ingot";
+            case "stone" -> "minecraft:cobblestone";
+            case "wooden" -> null;
+            default -> null;
+        };
+
+        if ("wooden".equals(material)) {
+            if (!ensurePlanks(profile, materialCount + 2)) return false;
+        } else if (materialId == null || profile.countItem(materialId) < materialCount) {
+            return false;
+        }
+
+        if (!ensureSticks(profile, sticksNeeded)) return false;
+
+        if ("wooden".equals(material)) {
+            if (!takeAnyPlanks(profile, materialCount)) return false;
+        } else if (!profile.takeItem(materialId, materialCount)) {
+            return false;
+        }
+        return profile.takeItem("minecraft:stick", sticksNeeded);
+    }
+
+    private static boolean ensureSticks(NpcProfile profile, int needed) {
+        if (profile.countItem("minecraft:stick") >= needed) return true;
+        int sticksToCraft = needed - profile.countItem("minecraft:stick");
+        int planksToCraft = ((sticksToCraft + 3) / 4) * 2;
+        if (!ensurePlanks(profile, planksToCraft)) return false;
+        if (!takeAnyPlanks(profile, planksToCraft)) return false;
+        profile.addItem("minecraft:stick", (planksToCraft / 2) * 4);
+        return profile.countItem("minecraft:stick") >= needed;
+    }
+
+    private static boolean ensurePlanks(NpcProfile profile, int needed) {
+        while (totalPlanks(profile) < needed) {
+            String logId = profile.inventory.keySet().stream()
+                    .filter(NpcToolCrafting::isLog)
+                    .filter(id -> profile.countItem(id) > 0)
+                    .findFirst().orElse(null);
+            if (logId == null || !profile.takeItem(logId, 1)) return false;
+            profile.addItem(planksForLog(logId), 4);
+        }
+        return totalPlanks(profile) >= needed;
+    }
+
+    private static int totalPlanks(NpcProfile profile) {
+        long count = profile.inventory.entrySet().stream()
+                .filter(entry -> entry.getKey() != null && entry.getKey().endsWith("_planks"))
+                .mapToLong(Map.Entry::getValue)
+                .sum();
+        return (int) Math.min(Integer.MAX_VALUE, count);
+    }
+
+    private static boolean takeAnyPlanks(NpcProfile profile, int amount) {
+        int remaining = amount;
+        List<String> planks = new ArrayList<>(profile.inventory.keySet());
+        for (String itemId : planks) {
+            if (!itemId.endsWith("_planks")) continue;
+            int take = Math.min(remaining, profile.countItem(itemId));
+            if (take > 0) profile.takeItem(itemId, take);
+            remaining -= take;
+            if (remaining == 0) return true;
+        }
+        return false;
+    }
+
+    private static boolean isLog(String itemId) {
+        return itemId.endsWith("_log") || itemId.endsWith("_stem") || itemId.endsWith("_hyphae");
+    }
+
+    private static String planksForLog(String logId) {
+        int separator = logId.indexOf(':');
+        String namespace = separator >= 0 ? logId.substring(0, separator + 1) : "minecraft:";
+        String path = separator >= 0 ? logId.substring(separator + 1) : logId;
+        if (path.startsWith("stripped_")) path = path.substring("stripped_".length());
+        if (path.endsWith("_log")) path = path.substring(0, path.length() - 4);
+        else if (path.endsWith("_stem")) path = path.substring(0, path.length() - 5);
+        else if (path.endsWith("_hyphae")) path = path.substring(0, path.length() - 7);
+        return namespace + path + "_planks";
+    }
+
+    private static String preferredToolSuffix(String profession) {
+        return switch (profession == null ? "" : profession) {
+            case "miner" -> "pickaxe";
+            case "farmer" -> "hoe";
+            case "hunter" -> "sword";
+            case "lumberjack", "builder", "trader", "wanderer" -> "axe";
+            default -> "";
+        };
+    }
+
+    private static int tier(String itemId) {
+        if (itemId == null) return 0;
+        if (itemId.contains("netherite_")) return 5;
+        if (itemId.contains("diamond_")) return 4;
+        if (itemId.contains("iron_")) return 3;
+        if (itemId.contains("stone_")) return 2;
+        if (itemId.contains("wooden_")) return 1;
+        return 0;
+    }
+
+    public static int maxDurability(String itemId) {
+        if (itemId == null) return 0;
+        if (itemId.contains("netherite_")) return 2031;
+        if (itemId.contains("diamond_")) return 1561;
+        if (itemId.contains("iron_")) return 250;
+        if (itemId.contains("stone_")) return 131;
+        if (itemId.contains("wooden_")) return 59;
+        return 0;
+    }
+
+    /** Applies one point of durability loss and returns true when the tool broke. */
+    public static boolean damageTool(NpcProfile profile) {
+        if (profile == null || profile.equippedTool == null || profile.equippedTool.isBlank()) return false;
+        int maximum = maxDurability(profile.equippedTool);
+        if (maximum <= 0) return false;
+        profile.equippedToolDamage = Math.min(maximum, profile.equippedToolDamage + 1);
+        if (profile.equippedToolDamage < maximum) return false;
+
+        String broken = profile.equippedTool;
+        profile.equippedTool = "";
+        profile.equippedToolDamage = 0;
+        profile.lastAction = "broke " + broken;
+        return true;
+    }
+
+    public static int tierOf(String itemId) {
+        return tier(itemId);
+    }
+}
