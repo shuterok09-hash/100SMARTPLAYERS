@@ -589,7 +589,7 @@ public final class ModGameTests {
 
         npc.discard();
         sheep.discard();
-        woolDrops.forEach(Entity::discard);
+        woolDrops.forEach(item -> item.discard());
         helper.succeed();
     }
 
