@@ -19,7 +19,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -80,6 +82,8 @@ public final class SmartPlayersSavedData extends SavedData {
     public final Map<String, NpcProfile> profiles = new LinkedHashMap<>();
     public final Map<String, Long> wallets = new LinkedHashMap<>();
     public final Map<Long, AuctionListing> auction = new LinkedHashMap<>();
+    /** Serialized item stacks reserved for players whose inventory was full at delivery time. */
+    public final Map<String, List<String>> mailboxes = new LinkedHashMap<>();
     public final Map<String, NpcClan> clans = new LinkedHashMap<>();
     public final Map<String, String> playerClans = new LinkedHashMap<>();
     public final Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
@@ -187,6 +191,39 @@ public final class SmartPlayersSavedData extends SavedData {
         AuctionListing removed = auction.remove(id);
         if (removed != null) setDirty();
         return removed;
+    }
+
+    public boolean addMailboxItem(String playerUuid, String serializedStack) {
+        if (playerUuid == null || playerUuid.isBlank()
+                || serializedStack == null || serializedStack.isBlank()) return false;
+        List<String> inbox = mailboxes.computeIfAbsent(playerUuid, ignored -> new ArrayList<>());
+        if (inbox.size() >= 256) return false;
+        inbox.add(serializedStack);
+        setDirty();
+        return true;
+    }
+
+    public List<String> mailboxItems(String playerUuid) {
+        List<String> inbox = mailboxes.get(playerUuid);
+        return inbox == null ? List.of() : List.copyOf(inbox);
+    }
+
+    public String removeMailboxItem(String playerUuid, int index) {
+        List<String> inbox = mailboxes.get(playerUuid);
+        if (inbox == null || index < 0 || index >= inbox.size()) return null;
+        String removed = inbox.remove(index);
+        if (inbox.isEmpty()) mailboxes.remove(playerUuid);
+        setDirty();
+        return removed;
+    }
+
+    public boolean replaceMailboxItem(String playerUuid, int index, String serializedStack) {
+        List<String> inbox = mailboxes.get(playerUuid);
+        if (inbox == null || index < 0 || index >= inbox.size()
+                || serializedStack == null || serializedStack.isBlank()) return false;
+        inbox.set(index, serializedStack);
+        setDirty();
+        return true;
     }
 
     public NpcClan createNpcClan(String name, String leaderUuid, int x, int y, int z, long tick) {
@@ -454,6 +491,7 @@ public final class SmartPlayersSavedData extends SavedData {
         snapshot.profiles = profiles;
         snapshot.wallets = wallets;
         snapshot.auction = auction;
+        snapshot.mailboxes = mailboxes;
         snapshot.clans = clans;
         snapshot.playerClans = playerClans;
         snapshot.pendingPlayerInvites = pendingPlayerInvites;
@@ -476,6 +514,13 @@ public final class SmartPlayersSavedData extends SavedData {
                 if (snapshot.profiles != null) data.profiles.putAll(snapshot.profiles);
                 if (snapshot.wallets != null) data.wallets.putAll(snapshot.wallets);
                 if (snapshot.auction != null) data.auction.putAll(snapshot.auction);
+                if (snapshot.mailboxes != null) {
+                    snapshot.mailboxes.forEach((owner, items) -> {
+                        if (owner != null && !owner.isBlank() && items != null) {
+                            data.mailboxes.put(owner, new ArrayList<>(items));
+                        }
+                    });
+                }
                 if (snapshot.clans != null) data.clans.putAll(snapshot.clans);
                 if (snapshot.playerClans != null) data.playerClans.putAll(snapshot.playerClans);
                 if (snapshot.pendingPlayerInvites != null) data.pendingPlayerInvites.putAll(snapshot.pendingPlayerInvites);
@@ -614,6 +659,16 @@ public final class SmartPlayersSavedData extends SavedData {
             return ids.length != 2 || !clans.containsKey(ids[0]) || !clans.containsKey(ids[1]);
         });
         auction.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        mailboxes.entrySet().removeIf(entry -> entry.getKey() == null || entry.getKey().isBlank()
+                || entry.getValue() == null);
+        for (Map.Entry<String, List<String>> entry : mailboxes.entrySet()) {
+            List<String> sanitized = entry.getValue().stream()
+                    .filter(value -> value != null && !value.isBlank())
+                    .limit(256)
+                    .toList();
+            entry.setValue(new ArrayList<>(sanitized));
+        }
+        mailboxes.entrySet().removeIf(entry -> entry.getValue().isEmpty());
         nextListingId = Math.max(1L, nextListingId);
         offlineCursor = Math.max(0, offlineCursor);
         socialCursor = Math.max(0, socialCursor);
@@ -633,6 +688,7 @@ public final class SmartPlayersSavedData extends SavedData {
         Map<String, NpcProfile> profiles = new LinkedHashMap<>();
         Map<String, Long> wallets = new LinkedHashMap<>();
         Map<Long, AuctionListing> auction = new LinkedHashMap<>();
+        Map<String, List<String>> mailboxes = new LinkedHashMap<>();
         Map<String, NpcClan> clans = new LinkedHashMap<>();
         Map<String, String> playerClans = new LinkedHashMap<>();
         Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
