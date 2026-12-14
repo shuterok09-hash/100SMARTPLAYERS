@@ -8,11 +8,11 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
@@ -114,8 +114,7 @@ public final class NpcSimulation {
     }
 
     private static String biomeIdAt(ServerLevel level, int x, int y, int z) {
-        var biome = level.getUncachedNoiseBiome(
-                QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
+        var biome = level.getUncachedBiome(x, y, z);
         return biome.unwrapKey()
                 .map(key -> key.identifier().toString())
                 .orElse("minecraft:plains");
