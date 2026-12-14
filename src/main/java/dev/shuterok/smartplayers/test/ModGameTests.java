@@ -204,6 +204,13 @@ public final class ModGameTests {
                 "wallet was lost in the actual NBT codec round-trip");
         require(restoredFromNbt.auction.containsKey(listingId),
                 "auction listing was lost in the actual NBT codec round-trip");
+
+        var legacyString = net.minecraft.nbt.StringTag.valueOf(
+                "{\\"nextListingId\\":7,\\"populationCreated\\":true}");
+        SmartPlayersSavedData restoredLegacy = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, legacyString).result()
+                .orElseThrow(() -> new IllegalStateException("Legacy string save could not be decoded"));
+        require(restoredLegacy.populationCreated && restoredLegacy.nextListingId == 7L,
+                "legacy single-string save migration failed");
         helper.succeed();
     }
 
