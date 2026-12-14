@@ -37,6 +37,9 @@ public final class SmartPlayersCommands {
                         .then(Commands.literal("info")
                                 .then(Commands.argument("name", StringArgumentType.word())
                                         .executes(context -> npcInfo(context.getSource(), StringArgumentType.getString(context, "name")))))
+                        .then(Commands.literal("loot")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(context -> lootNpc(context.getSource(), StringArgumentType.getString(context, "name")))))
                         .then(Commands.literal("gift")
                                 .then(Commands.argument("name", StringArgumentType.word())
                                         .executes(context -> giftNpc(context.getSource(), StringArgumentType.getString(context, "name")))))
@@ -60,6 +63,15 @@ public final class SmartPlayersCommands {
                                         .executes(context -> createClan(context.getSource(), StringArgumentType.getString(context, "name")))))
                         .then(Commands.literal("members")
                                 .executes(context -> clanMembers(context.getSource())))
+                        .then(Commands.literal("inviteplayer")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(context -> invitePlayer(context.getSource(), StringArgumentType.getString(context, "player")))))
+                        .then(Commands.literal("promote")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(context -> promotePlayer(context.getSource(), StringArgumentType.getString(context, "player")))))
+                        .then(Commands.literal("kickplayer")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(context -> kickPlayer(context.getSource(), StringArgumentType.getString(context, "player")))))
                         .then(Commands.literal("invite")
                                 .then(Commands.argument("npc", StringArgumentType.word())
                                         .executes(context -> inviteNpc(context.getSource(), StringArgumentType.getString(context, "npc")))))
@@ -304,6 +316,71 @@ public final class SmartPlayersCommands {
             ), false);
         }
         return clan.memberCount();
+    }
+
+
+    private static ServerPlayer findOnlinePlayer(CommandSourceStack source, String name) {
+        return source.getServer().getPlayerList().getPlayers().stream()
+                .filter(candidate -> candidate.getName().getString().equalsIgnoreCase(name))
+                .findFirst().orElse(null);
+    }
+
+    private static int invitePlayer(CommandSourceStack source, String name)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer owner = source.getPlayerOrException();
+        ServerPlayer target = findOnlinePlayer(source, name);
+        if (target == null) {
+            source.sendFailure(Component.literal("Игрок должен быть онлайн."));
+            return 0;
+        }
+        if (target.getUUID().equals(owner.getUUID())) {
+            source.sendFailure(Component.literal("Ты уже состоишь в собственном клане."));
+            return 0;
+        }
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(owner.level().getServer());
+        if (!data.invitePlayerToClan(owner.getUUID(), target.getUUID())) {
+            source.sendFailure(Component.literal("Приглашение невозможно: нужен свой клан, цель не должна состоять в другом клане."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(target.getName().getString() + " вступил в клан."), false);
+        target.sendSystemMessage(Component.literal("Ты вступил в клан " + data.playerClan(owner.getUUID()).name + "."));
+        return 1;
+    }
+
+    private static int promotePlayer(CommandSourceStack source, String name)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer owner = source.getPlayerOrException();
+        ServerPlayer target = findOnlinePlayer(source, name);
+        if (target == null) {
+            source.sendFailure(Component.literal("Игрок должен быть онлайн."));
+            return 0;
+        }
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(owner.level().getServer());
+        if (!data.transferPlayerLeadership(owner.getUUID(), target.getUUID())) {
+            source.sendFailure(Component.literal("Передать лидерство можно только участнику своего клана."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Лидерство передано игроку " + target.getName().getString() + "."), false);
+        target.sendSystemMessage(Component.literal("Теперь ты глава клана " + data.playerClan(target.getUUID()).name + "."));
+        return 1;
+    }
+
+    private static int kickPlayer(CommandSourceStack source, String name)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer owner = source.getPlayerOrException();
+        ServerPlayer target = findOnlinePlayer(source, name);
+        if (target == null) {
+            source.sendFailure(Component.literal("Игрок должен быть онлайн."));
+            return 0;
+        }
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(owner.level().getServer());
+        if (!data.removePlayerFromClan(owner.getUUID(), target.getUUID())) {
+            source.sendFailure(Component.literal("Исключить можно только участника собственного клана."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(target.getName().getString() + " исключён из клана."), false);
+        target.sendSystemMessage(Component.literal("Ты исключён из клана."));
+        return 1;
     }
 
     private static int inviteNpc(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {

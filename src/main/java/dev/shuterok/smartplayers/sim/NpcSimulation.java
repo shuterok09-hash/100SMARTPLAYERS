@@ -193,8 +193,7 @@ public final class NpcSimulation {
             var found = level.getEntity(UUID.fromString(profile.uuid));
             if (found instanceof SmartPlayerEntity smartPlayer) live = smartPlayer;
         } catch (IllegalArgumentException ignored) {
-            profile.alive = false;
-            profile.deathCause = "invalid UUID";
+            data.markNpcDead(profile.uuid, "invalid UUID");
             return;
         }
 

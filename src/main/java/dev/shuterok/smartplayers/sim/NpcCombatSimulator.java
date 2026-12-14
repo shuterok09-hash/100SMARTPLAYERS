@@ -24,7 +24,7 @@ public final class NpcCombatSimulator {
             if (!first.alive || isMaterialized(level, first)) continue;
             for (int j = i + 1; j < profiles.size(); j++) {
                 NpcProfile second = profiles.get(j);
-                if (!second.alive || isMaterialized(level, second)) continue;
+                if (!second.alive || isMaterialized(level, data, second)) continue;
                 if (!data.areHostile(first, second)) continue;
                 if (distanceSquared(first, second) > 24L * 24L) continue;
                 if (random.nextInt(100) >= 18) continue;
@@ -55,12 +55,11 @@ public final class NpcCombatSimulator {
         }
     }
 
-    private static boolean isMaterialized(ServerLevel level, NpcProfile profile) {
+    private static boolean isMaterialized(ServerLevel level, SmartPlayersSavedData data, NpcProfile profile) {
         try {
             return level.getEntity(UUID.fromString(profile.uuid)) != null;
         } catch (IllegalArgumentException exception) {
-            profile.alive = false;
-            profile.deathCause = "invalid UUID";
+            data.markNpcDead(profile.uuid, "invalid UUID");
             return true;
         }
     }

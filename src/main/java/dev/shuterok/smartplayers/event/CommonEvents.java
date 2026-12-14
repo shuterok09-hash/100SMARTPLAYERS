@@ -8,6 +8,11 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Monster;
@@ -182,14 +187,42 @@ public final class CommonEvents {
 
         if (victim instanceof SmartPlayerEntity npc) {
             NpcProfile profile = data.profile(npc.getUUID().toString());
-            if (profile != null) {
-                profile.alive = false;
-                profile.health = 0;
-                profile.deaths++;
-                profile.lastAction = "died";
-                profile.deathCause = event.getSource().getMsgId();
-                data.changed();
+            if (profile != null && profile.alive) {
+                dropNpcInventory(npc, profile);
+                data.markNpcDead(profile.uuid, event.getSource().getMsgId());
             }
+        }
+    }
+
+
+    private static void dropNpcInventory(SmartPlayerEntity npc, NpcProfile profile) {
+        if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        for (var entry : new java.util.ArrayList<>(profile.inventory.entrySet())) {
+            Item item;
+            try {
+                item = BuiltInRegistries.ITEM.getValue(Identifier.parse(entry.getKey()));
+            } catch (RuntimeException exception) {
+                continue;
+            }
+            if (item == Items.AIR) continue;
+            int remaining = entry.getValue();
+            while (remaining > 0) {
+                int count = Math.min(64, remaining);
+                ItemStack stack = new ItemStack(item, count);
+                level.addFreshEntity(new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), stack));
+                remaining -= count;
+            }
+            profile.inventory.remove(entry.getKey());
+        }
+        if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
+            try {
+                Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(profile.equippedTool));
+                if (item != Items.AIR) {
+                    level.addFreshEntity(new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), new ItemStack(item)));
+                }
+            } catch (RuntimeException ignored) {
+            }
+            profile.equippedTool = "";
         }
     }
 
