@@ -250,9 +250,9 @@ public final class NpcSimulation {
                     }
                 }
             } else {
-                if (!chunkLoaded || "hunter".equals(profile.profession)
-                        || "trader".equals(profile.profession) || "farmer".equals(profile.profession)
-                        || "miner".equals(profile.profession)) {
+                // A loaded chunk is authoritative: if no real resource was found there,
+                // the NPC must not invent drops. Abstract work is only used while its chunk is unloaded.
+                if (!chunkLoaded) {
                     simulateVirtualWork(profile, random);
                 }
                 int nextX = clamp(profile.x + random.nextInt(7) - 3);
