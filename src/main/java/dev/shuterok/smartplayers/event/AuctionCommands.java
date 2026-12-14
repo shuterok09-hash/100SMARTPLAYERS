@@ -139,10 +139,15 @@ public final class AuctionCommands {
         }
 
         if (!data.withdraw(buyer.getUUID(), listing.price)) return 0;
-        data.removeListing(id);
+        if (data.removeListing(id) == null) {
+            data.addBalance(buyer.getUUID(), listing.price);
+            source.sendFailure(Component.literal("Лот уже недоступен; деньги возвращены."));
+            return 0;
+        }
         NpcProfile npcSeller = data.profile(listing.sellerUuid);
         if (npcSeller != null) {
-            npcSeller.coins = Math.max(0L, npcSeller.coins + listing.price);
+            npcSeller.coins = SmartPlayersSavedData.saturatingAdd(
+                    npcSeller.coins, listing.price, Long.MAX_VALUE / 2L);
             data.changed();
         } else {
             try {
@@ -195,7 +200,10 @@ public final class AuctionCommands {
             source.sendFailure(Component.literal("Не удалось вернуть предмет: данные лота повреждены."));
             return 0;
         }
-        data.removeListing(id);
+        if (data.removeListing(id) == null) {
+            source.sendFailure(Component.literal("Лот уже недоступен; повторите открытие аукциона."));
+            return 0;
+        }
         deliverOrMailbox(data, seller, stack);
         source.sendSuccess(() -> Component.literal("Лот #" + id + " отменён, предмет возвращён."), false);
         return 1;
