@@ -113,9 +113,10 @@ public final class NpcHouseBuilder {
 
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? chooseWoodStyle(profile) : profile.homeStyle;
-        String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
-                ? chooseStoneStyle(profile) : profile.homeStoneStyle;
-        if (!consumeMaterials(profile, nextTier)) return false;
+        String stoneStyle = nextTier >= 2 ? chooseStoneStyle(profile)
+                : (profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
+                    ? chooseStoneStyle(profile) : profile.homeStoneStyle);
+        if (!consumeMaterials(profile, nextTier, stoneStyle)) return false;
         placeHouse(level, site, nextTier, woodStyle, stoneStyle, profile);
         saveBuiltHome(profile, site, nextTier, woodStyle, stoneStyle);
         profile.lastAction = "built " + tierName(nextTier);
@@ -235,7 +236,9 @@ public final class NpcHouseBuilder {
                                    String woodStyle, String stoneStyle, NpcProfile profile) {
         int radius = footprintRadius(tier);
         int height = wallHeight(tier);
-        Block log = block("minecraft:" + woodStyle + "_log", Blocks.OAK_LOG);
+        String woodLogSuffix = ("crimson".equals(woodStyle) || "warped".equals(woodStyle))
+                ? "_stem" : "_log";
+        Block log = block("minecraft:" + woodStyle + woodLogSuffix, Blocks.OAK_LOG);
         Block planks = block("minecraft:" + woodStyle + "_planks", Blocks.OAK_PLANKS);
         Block stairs = block("minecraft:" + woodStyle + "_stairs", Blocks.OAK_STAIRS);
         Block fence = block("minecraft:" + woodStyle + "_fence", Blocks.OAK_FENCE);
@@ -378,16 +381,22 @@ public final class NpcHouseBuilder {
     }
 
     private static String chooseStoneStyle(NpcProfile profile) {
-        if (profile.countItem("minecraft:stone_bricks") > 0 || profile.countItem("minecraft:stone") > 0) {
-            return "stone_bricks";
+        String[] palette = {
+                "stone_bricks", "deepslate_bricks", "cobblestone", "stone", "deepslate"
+        };
+        String preferred = "cobblestone";
+        int bestCount = 0;
+        for (String id : palette) {
+            int amount = profile.countItem("minecraft:" + id);
+            if (amount > bestCount) {
+                preferred = id;
+                bestCount = amount;
+            }
         }
-        if (profile.countItem("minecraft:deepslate_bricks") > 0 || profile.countItem("minecraft:deepslate") > 0) {
-            return "deepslate_bricks";
-        }
-        return "cobblestone";
+        return preferred;
     }
 
-    private static boolean consumeMaterials(NpcProfile profile, int tier) {
+    private static boolean consumeMaterials(NpcProfile profile, int tier, String stoneStyle) {
         if (!hasMaterials(profile, tier)) return false;
         int logs = switch (tier) {
             case 1 -> 14;
@@ -403,7 +412,7 @@ public final class NpcHouseBuilder {
             case 4 -> 128;
             default -> 0;
         };
-        if (stone > 0 && !takeStone(profile, stone)) return false;
+        if (stone > 0 && !takeStone(profile, stone, stoneStyle)) return false;
         if (tier == 4 && !profile.takeItem("minecraft:iron_ingot", 8)) return false;
         return true;
     }
@@ -420,12 +429,16 @@ public final class NpcHouseBuilder {
         return remaining <= 0;
     }
 
-    private static boolean takeStone(NpcProfile profile, int count) {
+    private static boolean takeStone(NpcProfile profile, int count, String preferredStyle) {
         int remaining = count;
-        String[] ids = {
-                "minecraft:stone_bricks", "minecraft:deepslate_bricks", "minecraft:stone",
-                "minecraft:cobblestone", "minecraft:deepslate"
-        };
+        List<String> ids = new ArrayList<>();
+        if (preferredStyle != null && !preferredStyle.isBlank()) {
+            ids.add("minecraft:" + preferredStyle);
+        }
+        for (String id : List.of("minecraft:stone_bricks", "minecraft:deepslate_bricks",
+                "minecraft:cobblestone", "minecraft:stone", "minecraft:deepslate")) {
+            if (!ids.contains(id)) ids.add(id);
+        }
         for (String id : ids) {
             int take = Math.min(remaining, Math.max(0, profile.countItem(id)));
             if (take > 0) profile.takeItem(id, take);
