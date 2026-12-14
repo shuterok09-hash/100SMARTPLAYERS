@@ -303,7 +303,7 @@ public final class NpcSimulation {
                 net.minecraft.world.item.ItemStack toolStack = profile.pendingDeathToolData != null
                         && !profile.pendingDeathToolData.isBlank()
                         ? new dev.shuterok.smartplayers.data.NpcStoredStack(profile.pendingDeathTool, 1,
-                                profile.pendingDeathToolData).toItemStack()
+                                profile.pendingDeathToolData).toItemStack(level.registryAccess())
                         : net.minecraft.world.item.ItemStack.EMPTY;
                 if (toolStack.isEmpty()) {
                     Item item = BuiltInRegistries.ITEM.getValue(
@@ -372,7 +372,7 @@ public final class NpcSimulation {
             default -> 0;
         };
         if (itemId != null && !itemId.isBlank()) {
-            ItemStack stack = new NpcStoredStack(itemId, 1, payload, damage).toItemStack();
+            ItemStack stack = new NpcStoredStack(itemId, 1, payload, damage).toItemStack(level.registryAccess());
             if (!stack.isEmpty()) {
                 level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level, x, y, z, stack));
             }

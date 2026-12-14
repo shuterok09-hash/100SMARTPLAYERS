@@ -2,8 +2,10 @@ package dev.shuterok.smartplayers.data;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.item.ItemStack;
 
 /** A component-preserving inventory stack encoded with the same vanilla codec as auction listings. */
@@ -33,11 +35,19 @@ public final class NpcStoredStack {
     }
 
     public static String encodeSingle(ItemStack source) {
+        return encodeSingle(source, null);
+    }
+
+    /** Encodes registry-backed components (including vanilla enchantments) with world registries. */
+    public static String encodeSingle(ItemStack source, HolderLookup.Provider registries) {
         if (source == null || source.isEmpty()) return "";
         ItemStack single = source.copy();
         single.setCount(1);
         try {
-            return ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, single).getOrThrow().toString();
+            return registries == null
+                    ? ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, single).getOrThrow().toString()
+                    : ItemStack.CODEC.encodeStart(RegistryOps.create(JsonOps.INSTANCE, registries), single)
+                            .getOrThrow().toString();
         } catch (RuntimeException exception) {
             return "";
         }
@@ -54,6 +64,11 @@ public final class NpcStoredStack {
     }
 
     public ItemStack toItemStack() {
+        return toItemStack(null);
+    }
+
+    /** Decodes component references against the live world's dynamic registries when available. */
+    public ItemStack toItemStack(HolderLookup.Provider registries) {
         if (!isValid()) return ItemStack.EMPTY;
         try {
             ItemStack stack;
@@ -65,8 +80,10 @@ public final class NpcStoredStack {
                     stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, damage));
                 }
             } else {
-                stack = ItemStack.CODEC.parse(JsonOps.INSTANCE,
-                        JsonParser.parseString(stackData)).getOrThrow();
+                stack = registries == null
+                        ? ItemStack.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(stackData)).getOrThrow()
+                        : ItemStack.CODEC.parse(RegistryOps.create(JsonOps.INSTANCE, registries),
+                                JsonParser.parseString(stackData)).getOrThrow();
             }
             if (stack.isEmpty() || !itemId.equals(BuiltInRegistries.ITEM
                     .getKey(stack.getItem()).toString())) return ItemStack.EMPTY;

@@ -584,7 +584,8 @@ public final class ModGameTests {
         ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
         profile.equippedTool = "minecraft:diamond_pickaxe";
         profile.equippedToolDamage = 0;
-        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(pickaxe);
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(
+                pickaxe, level.registryAccess());
 
         require(dev.shuterok.smartplayers.sim.NpcEnchantingProgression.canEnchant(profile),
                 "NPC with XP, lapis, a real hall and an unenchanted tool was not eligible");
@@ -592,7 +593,7 @@ public final class ModGameTests {
                 "NPC did not apply a real vanilla table enchantment; reason=" + profile.lastAction);
         ItemStack enchanted = new dev.shuterok.smartplayers.data.NpcStoredStack(
                 profile.equippedTool, 1, profile.equippedToolData,
-                profile.equippedToolDamage).toItemStack();
+                profile.equippedToolDamage).toItemStack(level.registryAccess());
         require(!enchanted.isEmpty()
                         && net.minecraft.world.item.enchantment.EnchantmentHelper.hasAnyEnchantments(enchanted),
                 "enchantment data was not retained on the equipped ItemStack");
@@ -635,7 +636,7 @@ public final class ModGameTests {
         require("minecraft:diamond_helmet".equals(profile.helmet)
                         && !profile.helmetData.isBlank(),
                 "equipped helmet lost its full ItemStack component payload");
-        ItemStack equippedHelmet = dev.shuterok.smartplayers.sim.NpcArmorCrafting.equippedStack(profile, "helmet");
+        ItemStack equippedHelmet = dev.shuterok.smartplayers.sim.NpcArmorCrafting.equippedStack(profile, "helmet", level.registryAccess());
         require(!equippedHelmet.isEmpty()
                         && equippedHelmet.has(DataComponents.CUSTOM_NAME)
                         && "Field-tested helmet".equals(equippedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
@@ -650,14 +651,14 @@ public final class ModGameTests {
                 "death queue lost the remaining ItemStack durability");
         require(!profile.pendingDeathToolData.isBlank()
                         && new dev.shuterok.smartplayers.data.NpcStoredStack(profile.pendingDeathTool, 1,
-                                profile.pendingDeathToolData).toItemStack().getDamageValue() == 137,
+                                profile.pendingDeathToolData).toItemStack(level.registryAccess()).getDamageValue() == 137,
                 "death queue lost the equipped tool durability or components");
         require("minecraft:diamond_helmet".equals(profile.pendingDeathHelmet)
                         && !profile.pendingDeathHelmetData.isBlank(),
                 "death queue lost the worn helmet component payload");
         ItemStack queuedHelmet = new dev.shuterok.smartplayers.data.NpcStoredStack(
                 profile.pendingDeathHelmet, 1, profile.pendingDeathHelmetData,
-                profile.pendingDeathHelmetDamage).toItemStack();
+                profile.pendingDeathHelmetDamage).toItemStack(level.registryAccess());
         require(!queuedHelmet.isEmpty() && queuedHelmet.has(DataComponents.CUSTOM_NAME)
                         && "Field-tested helmet".equals(queuedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
                 "death queue dropped or altered the worn helmet custom name");
@@ -672,11 +673,11 @@ public final class ModGameTests {
         require(restoredProfile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 51,
                 "save/load round trip lost the damageable ItemStack data");
         require(new dev.shuterok.smartplayers.data.NpcStoredStack(restoredProfile.pendingDeathTool, 1,
-                restoredProfile.pendingDeathToolData).toItemStack().getDamageValue() == 137,
+                restoredProfile.pendingDeathToolData).toItemStack(level.registryAccess()).getDamageValue() == 137,
                 "save/load round trip lost equipped tool component data");
         ItemStack restoredHelmet = new dev.shuterok.smartplayers.data.NpcStoredStack(
                 restoredProfile.pendingDeathHelmet, 1, restoredProfile.pendingDeathHelmetData,
-                restoredProfile.pendingDeathHelmetDamage).toItemStack();
+                restoredProfile.pendingDeathHelmetDamage).toItemStack(level.registryAccess());
         require(!restoredHelmet.isEmpty() && restoredHelmet.has(DataComponents.CUSTOM_NAME)
                         && "Field-tested helmet".equals(restoredHelmet.get(DataComponents.CUSTOM_NAME).getString()),
                 "save/load round trip lost the worn helmet component payload");

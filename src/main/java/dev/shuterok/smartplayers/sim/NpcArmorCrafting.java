@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
@@ -120,13 +121,18 @@ public final class NpcArmorCrafting {
 
     /** Rebuilds the worn item from its full codec payload, falling back to legacy fields. */
     public static ItemStack equippedStack(NpcProfile profile, String slot) {
+        return equippedStack(profile, slot, null);
+    }
+
+    public static ItemStack equippedStack(NpcProfile profile, String slot,
+                                          HolderLookup.Provider registries) {
         if (profile == null) return ItemStack.EMPTY;
         String itemId = item(profile, slot);
         if (itemId == null || itemId.isBlank()) return ItemStack.EMPTY;
         String payload = data(profile, slot);
         int damage = damage(profile, slot);
         if (payload != null && !payload.isBlank()) {
-            ItemStack decoded = new NpcStoredStack(itemId, 1, payload, damage).toItemStack();
+            ItemStack decoded = new NpcStoredStack(itemId, 1, payload, damage).toItemStack(registries);
             if (!decoded.isEmpty()) return decoded;
         }
         try {

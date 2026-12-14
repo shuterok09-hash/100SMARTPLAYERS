@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.sim;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
@@ -34,11 +35,15 @@ public final class NpcEnchantingProgression {
 
     /** True when the NPC has XP, lapis, a real hall and unenchanted equipment. */
     public static boolean canEnchant(NpcProfile profile) {
+        return canEnchant(profile, null);
+    }
+
+    public static boolean canEnchant(NpcProfile profile, HolderLookup.Provider registries) {
         if (profile == null
                 || !NpcSettlementBuilder.hasBuiltFacility(profile, "enchanting_hall")
                 || NpcExperienceProgression.level(profile) < 30
                 || profile.countItem(LAPIS) < LAPIS_COST) return false;
-        return findTarget(profile) != null;
+        return findTarget(profile, registries) != null;
     }
 
     /**
@@ -85,7 +90,7 @@ public final class NpcEnchantingProgression {
      */
     public static boolean enchantAtFacility(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null) return false;
-        if (!canEnchant(profile)) {
+        if (!canEnchant(profile, level.registryAccess())) {
             profile.lastAction = "enchanting unavailable: missing XP, lapis, hall or eligible equipment";
             return false;
         }
@@ -113,7 +118,7 @@ public final class NpcEnchantingProgression {
             return false;
         }
 
-        Target target = findTarget(profile);
+        Target target = findTarget(profile, level.registryAccess());
         if (target == null) {
             profile.lastAction = "enchanting failed: no unenchanted eligible tool or armor";
             return false;
@@ -141,7 +146,7 @@ public final class NpcEnchantingProgression {
         }
         enchanted.setCount(1);
 
-        String payload = NpcStoredStack.encodeSingle(enchanted);
+        String payload = NpcStoredStack.encodeSingle(enchanted, level.registryAccess());
         if (payload.isBlank()) {
             profile.lastAction = "enchanting failed: could not serialize the enchanted ItemStack";
             return false;
@@ -175,16 +180,20 @@ public final class NpcEnchantingProgression {
     }
 
     private static Target findTarget(NpcProfile profile) {
+        return findTarget(profile, null);
+    }
+
+    private static Target findTarget(NpcProfile profile, HolderLookup.Provider registries) {
         if (profile == null) return null;
         if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
             ItemStack tool = new NpcStoredStack(profile.equippedTool, 1,
-                    profile.equippedToolData, profile.equippedToolDamage).toItemStack();
+                    profile.equippedToolData, profile.equippedToolDamage).toItemStack(registries);
             if (eligible(tool)) return new Target("tool", profile.equippedTool, tool);
         }
         for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
             String id = NpcArmorCrafting.item(profile, slot);
             if (id.isBlank()) continue;
-            ItemStack armor = NpcArmorCrafting.equippedStack(profile, slot);
+            ItemStack armor = NpcArmorCrafting.equippedStack(profile, slot, registries);
             if (eligible(armor)) return new Target(slot, id, armor);
         }
         return null;

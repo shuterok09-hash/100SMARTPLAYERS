@@ -529,7 +529,8 @@ public final class LiveNpcBrain {
         }
 
         ItemStack tool = profile.equippedToolData != null && !profile.equippedToolData.isBlank()
-                ? new NpcStoredStack(profile.equippedTool, 1, profile.equippedToolData).toItemStack()
+                ? new NpcStoredStack(profile.equippedTool, 1, profile.equippedToolData)
+                        .toItemStack(((ServerLevel) npc.level()).registryAccess())
                 : createToolStack(profile.equippedTool);
         if (tool.isEmpty()) return;
         int maximum = tool.getMaxDamage();
@@ -617,7 +618,7 @@ public final class LiveNpcBrain {
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         NpcArmorCrafting.setItem(profile, profileSlot, itemId);
         NpcArmorCrafting.setDamage(profile, profileSlot, stack.getDamageValue());
-        NpcArmorCrafting.setData(profile, profileSlot, NpcStoredStack.encodeSingle(stack));
+        NpcArmorCrafting.setData(profile, profileSlot, NpcStoredStack.encodeSingle(stack, level.registryAccess()));
     }
 
     private static void equipArmor(SmartPlayerEntity npc, NpcProfile profile) {
@@ -635,7 +636,8 @@ public final class LiveNpcBrain {
             if (!current.isEmpty()) npc.setItemSlot(slot, ItemStack.EMPTY);
             return;
         }
-        ItemStack desired = NpcArmorCrafting.equippedStack(profile, profileSlot);
+        ItemStack desired = NpcArmorCrafting.equippedStack(profile, profileSlot,
+                ((ServerLevel) npc.level()).registryAccess());
         if (desired.isEmpty()) return;
         if (!ItemStack.matches(current, desired)) {
             npc.setItemSlot(slot, desired);
@@ -653,7 +655,8 @@ public final class LiveNpcBrain {
         int maximum = held.getMaxDamage();
         if (maximum > 0) {
             held.setDamageValue(Math.min(maximum - 1, profile.equippedToolDamage));
-            profile.equippedToolData = NpcStoredStack.encodeSingle(held);
+            profile.equippedToolData = NpcStoredStack.encodeSingle(held,
+                    ((ServerLevel) npc.level()).registryAccess());
         }
     }
 
