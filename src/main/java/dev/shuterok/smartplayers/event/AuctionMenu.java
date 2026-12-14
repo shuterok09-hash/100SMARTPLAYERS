@@ -54,17 +54,23 @@ public final class AuctionMenu extends ChestMenu {
     private long selectedListingId = -1L;
 
     public AuctionMenu(int containerId, Inventory inventory, ServerPlayer viewer, String search) {
+        this(containerId, inventory, viewer, search, false);
+    }
+
+    public AuctionMenu(int containerId, Inventory inventory, ServerPlayer viewer,
+                       String search, boolean openMailbox) {
         this(containerId, inventory, viewer, search == null ? "" : search,
-                new SimpleContainer(GUI_SIZE));
+                new SimpleContainer(GUI_SIZE), openMailbox);
     }
 
     private AuctionMenu(int containerId, Inventory inventory, ServerPlayer viewer,
-                        String search, SimpleContainer display) {
+                        String search, SimpleContainer display, boolean openMailbox) {
         super(MenuType.GENERIC_9x6, containerId, inventory, display, 6);
         this.viewer = viewer;
         this.search = search;
         this.display = display;
-        renderMarket();
+        if (openMailbox) renderMailbox();
+        else renderMarket();
     }
 
     @Override
