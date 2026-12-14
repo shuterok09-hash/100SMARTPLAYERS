@@ -163,10 +163,10 @@ public final class NpcSettlementBuilder {
             if (NpcConstructionManager.advance(level, profile)) {
                 sites(profile).put(id, encode(BUILT, site));
                 sites(profile).put(RETRY_KEY, Long.toString(now + 1200L));
-                if ("farmstead".equals(id)) NpcFarming.createFarmPlot(level, profile);
                 profile.lastAction = "completed " + SPECS.get(id).title();
                 NpcConstructionManager.clear(profile);
                 dev.shuterok.smartplayers.data.SmartPlayersSavedData.get(level.getServer()).changed();
+                if ("farmstead".equals(id)) NpcFarming.createFarmPlot(level, profile);
             }
             return true;
         }
