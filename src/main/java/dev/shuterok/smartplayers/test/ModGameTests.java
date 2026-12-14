@@ -291,6 +291,8 @@ public final class ModGameTests {
         int invalidGround = 0;
         int unevenGround = 0;
         int blockedBuildSpace = 0;
+        int barrierGround = 0;
+        int barrierBuildSpace = 0;
         int minGroundY = Integer.MAX_VALUE;
         int maxGroundY = Integer.MIN_VALUE;
         for (int dx = -2; dx <= 2; dx++) {
@@ -304,9 +306,12 @@ public final class ModGameTests {
                 maxGroundY = Math.max(maxGroundY, groundY);
                 BlockState ground = level.getBlockState(new BlockPos(x, groundY, z));
                 if (ground.isAir() || !ground.getFluidState().isEmpty()) invalidGround++;
+                if (ground.is(Blocks.BARRIER)) barrierGround++;
                 for (int dy = 1; dy <= 6; dy++) {
                     BlockPos check = new BlockPos(x, groundY + dy, z);
-                    if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) blockedBuildSpace++;
+                    BlockState state = level.getBlockState(check);
+                    if (!level.hasChunkAt(check) || !state.isAir()) blockedBuildSpace++;
+                    if (state.is(Blocks.BARRIER)) barrierBuildSpace++;
                 }
             }
         }
@@ -318,7 +323,8 @@ public final class ModGameTests {
                         + ", current=" + current + ", logs=" + profile.totalLogs()
                         + ", retryAt=" + profile.nextHomeBuildAttempt
                         + ", unloadedGround=" + unloadedGround + ", invalidGround=" + invalidGround
-                        + ", unevenGround=" + terrainVariation + ", blockedBuildSpace=" + blockedBuildSpace);
+                        + ", unevenGround=" + terrainVariation + ", blockedBuildSpace=" + blockedBuildSpace
+                        + ", barrierGround=" + barrierGround + ", barrierBuildSpace=" + barrierBuildSpace);
         require(profile.homeTier == 1 && profile.homeBuilt && !profile.virtualHomePending,
                 "starter-hut progression was not committed to the profile");
         require(profile.totalLogs() == 0,
