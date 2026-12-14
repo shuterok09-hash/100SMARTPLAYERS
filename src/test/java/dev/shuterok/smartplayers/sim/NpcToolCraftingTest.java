@@ -24,6 +24,7 @@ class NpcToolCraftingTest {
     void lumberjackConvertsItsOwnLogsIntoPlanksAndSticksForAxe() {
         NpcProfile lumberjack = new NpcProfile("lumberjack", "Lumberjack", -1, 0, 64, 0);
         lumberjack.profession = "lumberjack";
+        lumberjack.homeBuilt = true;
         lumberjack.addItem("minecraft:birch_log", 2);
 
         assertTrue(NpcToolCrafting.craftBestTool(lumberjack));
