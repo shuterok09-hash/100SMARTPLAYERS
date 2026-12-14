@@ -2,7 +2,10 @@ package dev.shuterok.smartplayers.data;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.Dynamic;
+import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
@@ -19,8 +22,24 @@ import java.util.UUID;
 public final class SmartPlayersSavedData extends SavedData {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
-    public static final Codec<SmartPlayersSavedData> CODEC =
-            Codec.STRING.xmap(SmartPlayersSavedData::fromJson, SmartPlayersSavedData::toJson);
+    /**
+     * Store the snapshot as structured NBT, not one giant UTF string. Minecraft's NBT
+     * string format uses writeUTF and rejects strings above 65,535 encoded bytes.
+     * The decoder also accepts the old string representation to preserve existing worlds.
+     */
+    public static final Codec<SmartPlayersSavedData> CODEC = Codec.PASSTHROUGH.xmap(
+            SmartPlayersSavedData::fromDynamic,
+            data -> new Dynamic<>(JsonOps.INSTANCE, JsonParser.parseString(data.toJson()))
+    );
+
+    private static SmartPlayersSavedData fromDynamic(Dynamic<?> dynamic) {
+        var json = dynamic.convert(JsonOps.INSTANCE).getValue();
+        String serialized = json != null && json.isJsonPrimitive()
+                && json.getAsJsonPrimitive().isString()
+                ? json.getAsString()
+                : GSON.toJson(json);
+        return fromJson(serialized);
+    }
 
     public static final SavedDataType<SmartPlayersSavedData> TYPE = new SavedDataType<>(
             Identifier.fromNamespaceAndPath(SmartPlayersMod.MOD_ID, "server_state"),
