@@ -480,7 +480,7 @@ public final class NpcHouseBuilder {
         return remaining <= 0;
     }
 
-    private static int totalStone(NpcProfile profile) {
+    public static int totalStone(NpcProfile profile) {
         return profile.countItem("minecraft:stone_bricks") + profile.countItem("minecraft:deepslate_bricks")
                 + profile.countItem("minecraft:stone") + profile.countItem("minecraft:cobblestone")
                 + profile.countItem("minecraft:deepslate");
