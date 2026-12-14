@@ -20,7 +20,7 @@ public final class NpcMobCombatSimulator {
                 || now - profile.lastThreatTick < ENCOUNTER_CHECK_INTERVAL) return;
         profile.lastThreatTick = now;
 
-        long timeOfDay = Math.floorMod(level.getDayTime(), 24_000L);
+        long timeOfDay = Math.floorMod(level.getLevelData().getDayTime(), 24_000L);
         int chance = encounterChancePerThousand(profile, timeOfDay);
         if (chance <= 0) return;
 

@@ -338,8 +338,9 @@ public final class ModGameTests {
         npc.initializeProfile("CombatTest", -1);
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
 
-        net.minecraft.world.entity.monster.Zombie zombie =
-                net.minecraft.world.entity.EntityType.ZOMBIE.create(level, EntitySpawnReason.EVENT);
+        net.minecraft.world.entity.monster.Monster zombie = (net.minecraft.world.entity.monster.Monster)
+                BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
         require(zombie != null, "zombie could not be created for combat test");
         zombie.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
         level.addFreshEntity(npc);
