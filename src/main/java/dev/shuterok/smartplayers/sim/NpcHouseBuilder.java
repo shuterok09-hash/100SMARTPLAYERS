@@ -1,0 +1,503 @@
+package dev.shuterok.smartplayers.sim;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Shared live/virtual house progression. Virtual plans reserve the same real materials
+ * as a live build; the structure is placed only after its chunk is already loaded.
+ */
+public final class NpcHouseBuilder {
+    public static final int MAX_TIER = 4;
+    private static final int MAX_SITE_RADIUS = 18;
+
+    private NpcHouseBuilder() {
+    }
+
+    public static int effectiveTier(NpcProfile profile) {
+        if (profile == null) return 0;
+        // Saves created before house tiers existed already have the original wooden hut.
+        return Math.max(Math.max(0, profile.homeTier), profile.homeBuilt ? 1 : 0);
+    }
+
+    public static int nextAffordableTier(NpcProfile profile) {
+        if (profile == null || profile.virtualHomePending) return 0;
+        int tier = effectiveTier(profile);
+        if (tier >= MAX_TIER) return 0;
+        int next = tier + 1;
+        return hasMaterials(profile, next) ? next : 0;
+    }
+
+    public static boolean hasMaterials(NpcProfile profile, int tier) {
+        if (profile == null) return false;
+        return switch (tier) {
+            case 1 -> profile.totalLogs() >= 12;
+            case 2 -> profile.totalLogs() >= 32 && totalStone(profile) >= 24;
+            case 3 -> profile.totalLogs() >= 40 && totalStone(profile) >= 64;
+            case 4 -> profile.totalLogs() >= 56 && totalStone(profile) >= 128
+                    && profile.countItem("minecraft:iron_ingot") >= 8;
+            default -> false;
+        };
+    }
+
+    /**
+     * Off-screen progression is a material-backed plan, not a free structure.
+     * The saved home coordinates become the reserved site for the pending build.
+     */
+    public static boolean planNextVirtual(NpcProfile profile) {
+        if (profile == null || profile.virtualHomePending) return false;
+        int previousTier = effectiveTier(profile);
+        int nextTier = previousTier + 1;
+        if (nextTier > MAX_TIER || !hasMaterials(profile, nextTier)) return false;
+        String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
+                ? chooseWoodStyle(profile) : profile.homeStyle;
+        if (!consumeMaterials(profile, nextTier)) return false;
+
+        BlockPos planned = virtualSite(profile, previousTier, nextTier);
+        profile.homeTier = nextTier;
+        profile.homeStyle = woodStyle;
+        profile.homeBuilt = true;
+        profile.virtualHomePending = true;
+        profile.homeX = planned.getX();
+        profile.homeY = planned.getY();
+        profile.homeZ = planned.getZ();
+        profile.lastAction = nextTier == 1
+                ? "planned a starter wooden hut"
+                : "planned a house upgrade to tier " + nextTier;
+        return true;
+    }
+
+    /**
+     * Builds the next tier on a safe, already-loaded, reasonably flat site.
+     * Upgrades are built beside the previous home so the settlement grows naturally;
+     * existing buildings are never cleared or overwritten.
+     */
+    public static boolean buildNextLive(ServerLevel level, BlockPos current, NpcProfile profile) {
+        if (level == null || current == null || profile == null || profile.virtualHomePending) return false;
+        long now = level.getGameTime();
+        if (now < profile.nextHomeBuildAttempt) return false;
+
+        int previousTier = effectiveTier(profile);
+        int nextTier = previousTier + 1;
+        if (nextTier > MAX_TIER || !hasMaterials(profile, nextTier)) return false;
+
+        int centerX = previousTier == 0 ? current.getX() : profile.homeX;
+        int centerZ = previousTier == 0 ? current.getZ() : profile.homeZ;
+        int minRadius = previousTier == 0 ? 0
+                : footprintRadius(previousTier) + footprintRadius(nextTier) + 2;
+        BlockPos site = findSite(level, centerX, current.getY(), centerZ,
+                nextTier, minRadius, minRadius + MAX_SITE_RADIUS, profile.uuid);
+        if (site == null) {
+            profile.nextHomeBuildAttempt = now + 600L;
+            return false;
+        }
+
+        String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
+                ? chooseWoodStyle(profile) : profile.homeStyle;
+        if (!consumeMaterials(profile, nextTier)) return false;
+        placeHouse(level, site, nextTier, woodStyle, profile);
+        saveBuiltHome(profile, site, nextTier, woodStyle);
+        profile.lastAction = "built " + tierName(nextTier);
+        profile.nextHomeBuildAttempt = now + 1200L;
+        return true;
+    }
+
+    /** Materializes a previously paid-for virtual plan without charging the NPC twice. */
+    public static boolean materializeVirtualHome(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || !profile.virtualHomePending) return false;
+        int tier = Math.max(1, Math.min(MAX_TIER, effectiveTier(profile)));
+        BlockPos site = findSite(level, profile.homeX, profile.homeY, profile.homeZ,
+                tier, 0, 8, profile.uuid);
+        if (site == null) return false;
+        String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
+                ? "oak" : profile.homeStyle;
+        placeHouse(level, site, tier, woodStyle, profile);
+        saveBuiltHome(profile, site, tier, woodStyle);
+        profile.virtualHomePending = false;
+        profile.lastAction = "completed a virtual plan: " + tierName(tier);
+        return true;
+    }
+
+    private static void saveBuiltHome(NpcProfile profile, BlockPos site, int tier, String woodStyle) {
+        profile.homeBuilt = true;
+        profile.virtualHomePending = false;
+        profile.homeTier = tier;
+        profile.homeStyle = woodStyle;
+        profile.homeX = site.getX();
+        profile.homeY = site.getY();
+        profile.homeZ = site.getZ();
+    }
+
+    private static BlockPos virtualSite(NpcProfile profile, int previousTier, int nextTier) {
+        if (previousTier <= 0) return new BlockPos(profile.x, profile.y - 1, profile.z);
+        int distance = footprintRadius(previousTier) + footprintRadius(nextTier) + 3;
+        int direction = Math.floorMod((profile.uuid == null ? 0 : profile.uuid.hashCode()) + nextTier, 4);
+        int dx = direction == 0 ? distance : direction == 2 ? -distance : 0;
+        int dz = direction == 1 ? distance : direction == 3 ? -distance : 0;
+        int x = clampWorld(profile.homeX + dx);
+        int z = clampWorld(profile.homeZ + dz);
+        return new BlockPos(x, profile.homeY, z);
+    }
+
+    private static BlockPos findSite(ServerLevel level, int centerX, int referenceY, int centerZ,
+                                     int tier, int minRadius, int maxRadius, String stableId) {
+        int radius = footprintRadius(tier);
+        int rotation = Math.floorMod(stableId == null ? 0 : stableId.hashCode(), 4);
+        List<int[]> offsets = new ArrayList<>();
+        for (int ring = Math.max(0, minRadius); ring <= maxRadius; ring++) {
+            for (int dx = -ring; dx <= ring; dx++) {
+                for (int dz = -ring; dz <= ring; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
+                    offsets.add(new int[]{dx, dz});
+                }
+            }
+        }
+        offsets.sort(Comparator.comparingInt(offset -> {
+            int dx = offset[0];
+            int dz = offset[1];
+            int preferred = switch (rotation) {
+                case 0 -> dz >= 0 ? 0 : 1;
+                case 1 -> dx >= 0 ? 0 : 1;
+                case 2 -> dz <= 0 ? 0 : 1;
+                default -> dx <= 0 ? 0 : 1;
+            };
+            return preferred * 1000 + Math.abs(dx) + Math.abs(dz);
+        }));
+
+        for (int[] offset : offsets) {
+            int x = centerX + offset[0];
+            int z = centerZ + offset[1];
+            if (Math.abs(x) > 488 || Math.abs(z) > 488) continue;
+            BlockPos site = flatClearSite(level, x, referenceY, z, radius, tier);
+            if (site != null) return site;
+        }
+        return null;
+    }
+
+    private static BlockPos flatClearSite(ServerLevel level, int centerX, int referenceY,
+                                          int centerZ, int radius, int tier) {
+        int minY = Integer.MAX_VALUE;
+        int maxY = Integer.MIN_VALUE;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                BlockPos probe = new BlockPos(centerX + dx, referenceY, centerZ + dz);
+                if (!level.hasChunkAt(probe)) return null;
+                int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        centerX + dx, centerZ + dz) - 1;
+                BlockPos groundPos = new BlockPos(centerX + dx, groundY, centerZ + dz);
+                BlockState ground = level.getBlockState(groundPos);
+                if (ground.isAir() || !ground.getFluidState().isEmpty()) return null;
+                minY = Math.min(minY, groundY);
+                maxY = Math.max(maxY, groundY);
+            }
+        }
+        if (maxY - minY > 1) return null;
+        int baseY = maxY;
+        int maxBuildHeight = wallHeight(tier) + roofHeight(tier);
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = 1; dy <= maxBuildHeight; dy++) {
+                    BlockPos check = new BlockPos(centerX + dx, baseY + dy, centerZ + dz);
+                    if (!level.hasChunkAt(check) || !level.getBlockState(check).isAir()) return null;
+                }
+            }
+        }
+        return new BlockPos(centerX, baseY, centerZ);
+    }
+
+    private static void placeHouse(ServerLevel level, BlockPos base, int tier,
+                                   String woodStyle, NpcProfile profile) {
+        int radius = footprintRadius(tier);
+        int height = wallHeight(tier);
+        Block log = block("minecraft:" + woodStyle + "_log", Blocks.OAK_LOG);
+        Block planks = block("minecraft:" + woodStyle + "_planks", Blocks.OAK_PLANKS);
+        Block stairs = block("minecraft:" + woodStyle + "_stairs", Blocks.OAK_STAIRS);
+        Block fence = block("minecraft:" + woodStyle + "_fence", Blocks.OAK_FENCE);
+        Block door = block("minecraft:" + woodStyle + "_door", Blocks.OAK_DOOR);
+        BlockState wall = planks.defaultBlockState();
+        BlockState stone = stonePalette(profile, tier);
+        BlockState foundation = foundationPalette(profile, tier);
+        boolean useGlass = takeOptionalWindows(profile, tier);
+
+        // Raised foundation and visible exterior walls.
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                boolean perimeter = Math.abs(dx) == radius || Math.abs(dz) == radius;
+                if (perimeter) {
+                    level.setBlock(base.offset(dx, 0, dz), foundation, 3);
+                    for (int dy = 1; dy <= height; dy++) {
+                        if (isDoorOpening(dx, dz, dy, radius)) continue;
+                        if (isWindow(dx, dz, dy, radius, tier)) {
+                            Block window = useGlass ? Blocks.GLASS_PANE : fence;
+                            level.setBlock(base.offset(dx, dy, dz), window.defaultBlockState(), 3);
+                            continue;
+                        }
+                        boolean corner = Math.abs(dx) == radius && Math.abs(dz) == radius;
+                        if (corner && (dy == 1 || dy == height)) {
+                            level.setBlock(base.offset(dx, dy, dz), log.defaultBlockState(), 3);
+                        } else if (tier >= 3 && dy <= stoneWallLayers(tier)) {
+                            level.setBlock(base.offset(dx, dy, dz), stone, 3);
+                        } else {
+                            level.setBlock(base.offset(dx, dy, dz), wall, 3);
+                        }
+                    }
+                }
+            }
+        }
+
+        placeDoor(level, base.offset(0, 1, radius), door);
+        placeDoor(level, base.offset(0, 2, radius), door);
+        placeRoof(level, base, radius, height, stairs, planks, tier);
+
+        // A small covered porch, scaled with the house instead of an empty cube.
+        if (tier >= 2) {
+            BlockPos porch = base.offset(0, 0, radius + 1);
+            for (int dx = -1; dx <= 1; dx++) {
+                level.setBlock(porch.offset(dx, 0, 0), foundation, 3);
+                level.setBlock(porch.offset(dx, 1, 0), log.defaultBlockState(), 3);
+            }
+            level.setBlock(porch.offset(0, 2, 0), planks.defaultBlockState(), 3);
+        }
+
+        if (tier >= 3) {
+            // A compact chimney and corner buttresses make stone tiers visually distinct.
+            int back = -radius + 1;
+            for (int dy = height + 1; dy <= height + 3; dy++) {
+                level.setBlock(base.offset(radius - 1, dy, back), stone, 3);
+            }
+            level.setBlock(base.offset(radius - 1, height + 3, back), Blocks.CAMPFIRE.defaultBlockState(), 3);
+        }
+
+        if (tier == 4) {
+            // Iron detailing is reserved for the top tier.
+            for (int dx : new int[]{-2, 2}) {
+                level.setBlock(base.offset(dx, 2, radius), Blocks.IRON_BARS.defaultBlockState(), 3);
+            }
+            for (int dx = -1; dx <= 1; dx++) {
+                level.setBlock(base.offset(dx, height, radius + 1), fence.defaultBlockState(), 3);
+            }
+        }
+    }
+
+    private static void placeDoor(ServerLevel level, BlockPos pos, Block door) {
+        BlockState lower = door.defaultBlockState()
+                .setValue(DoorBlock.FACING, Direction.SOUTH)
+                .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
+                .setValue(DoorBlock.HINGE, DoorHingeSide.LEFT)
+                .setValue(DoorBlock.OPEN, false)
+                .setValue(DoorBlock.POWERED, false);
+        BlockState upper = lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER);
+        level.setBlock(pos, lower, 3);
+        level.setBlock(pos.above(), upper, 3);
+    }
+
+    private static void placeRoof(ServerLevel level, BlockPos base, int radius, int wallHeight,
+                                  Block stairs, Block planks, int tier) {
+        for (int inset = 0; inset <= radius; inset++) {
+            int z = radius - inset;
+            int y = wallHeight + 1 + inset;
+            for (int x = -radius + inset; x <= radius - inset; x++) {
+                Direction front = Direction.SOUTH;
+                Direction back = Direction.NORTH;
+                BlockState frontStair = stairs.defaultBlockState().setValue(StairBlock.FACING, front);
+                BlockState backStair = stairs.defaultBlockState().setValue(StairBlock.FACING, back);
+                level.setBlock(base.offset(x, y, z), frontStair, 3);
+                level.setBlock(base.offset(x, y, -z), backStair, 3);
+            }
+        }
+        if (tier >= 2) {
+            for (int x = -radius + 1; x <= radius - 1; x++) {
+                level.setBlock(base.offset(x, wallHeight + radius + 1, 0), planks.defaultBlockState(), 3);
+            }
+        }
+    }
+
+    private static void placeDoor(ServerLevel level, BlockPos pos, Block door) {
+        // This signature is intentionally isolated so the exact two-block door state is the same in all tiers.
+        BlockState lower = door.defaultBlockState()
+                .setValue(DoorBlock.FACING, Direction.SOUTH)
+                .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
+                .setValue(DoorBlock.HINGE, DoorHingeSide.LEFT)
+                .setValue(DoorBlock.OPEN, false)
+                .setValue(DoorBlock.POWERED, false);
+        level.setBlock(pos, lower, 3);
+        level.setBlock(pos.above(), lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 3);
+    }
+
+    private static boolean isDoorOpening(int dx, int dz, int dy, int radius) {
+        return dx == 0 && dz == radius && dy <= 2;
+    }
+
+    private static boolean isWindow(int dx, int dz, int dy, int radius, int tier) {
+        if (dy != 2) return false;
+        if (Math.abs(dx) == radius && dz == 0) return true;
+        return tier >= 2 && Math.abs(dz) == radius && Math.abs(dx) == 1;
+    }
+
+    private static boolean takeOptionalWindows(NpcProfile profile, int tier) {
+        int desired = tier * 2;
+        if (profile.countItem("minecraft:glass_pane") >= desired) {
+            profile.takeItem("minecraft:glass_pane", desired);
+            return true;
+        }
+        if (profile.countItem("minecraft:glass") >= Math.max(1, tier)) {
+            profile.takeItem("minecraft:glass", Math.max(1, tier));
+            return true;
+        }
+        return false;
+    }
+
+    private static BlockState foundationPalette(NpcProfile profile, int tier) {
+        if (tier >= 3 && profile.countItem("minecraft:stone_bricks") >= 1) {
+            return Blocks.STONE_BRICKS.defaultBlockState();
+        }
+        if (tier >= 2 && totalStone(profile) > 0) {
+            return Blocks.COBBLESTONE.defaultBlockState();
+        }
+        return Blocks.OAK_PLANKS.defaultBlockState();
+    }
+
+    private static BlockState stonePalette(NpcProfile profile, int tier) {
+        if (profile.countItem("minecraft:stone_bricks") > 0 || tier >= 3) {
+            return Blocks.STONE_BRICKS.defaultBlockState();
+        }
+        if (profile.countItem("minecraft:deepslate") > 0) {
+            return Blocks.DEEPSLATE_BRICKS.defaultBlockState();
+        }
+        return Blocks.COBBLESTONE.defaultBlockState();
+    }
+
+    private static boolean consumeMaterials(NpcProfile profile, int tier) {
+        if (!hasMaterials(profile, tier)) return false;
+        int previousTier = effectiveTier(profile);
+        int logs = switch (tier) {
+            case 1 -> 12;
+            case 2 -> 32;
+            case 3 -> 40;
+            case 4 -> 56;
+            default -> 0;
+        };
+        if (!takeLogs(profile, logs)) return false;
+        int stone = switch (tier) {
+            case 2 -> 24;
+            case 3 -> 64;
+            case 4 -> 128;
+            default -> 0;
+        };
+        if (stone > 0 && !takeStone(profile, stone)) return false;
+        if (tier == 4 && !profile.takeItem("minecraft:iron_ingot", 8)) return false;
+        return true;
+    }
+
+    private static boolean takeLogs(NpcProfile profile, int count) {
+        int remaining = count;
+        for (String id : new ArrayList<>(profile.inventory.keySet())) {
+            if (!(id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_hyphae"))) continue;
+            int take = Math.min(remaining, Math.max(0, profile.countItem(id)));
+            if (take > 0) profile.takeItem(id, take);
+            remaining -= take;
+            if (remaining <= 0) return true;
+        }
+        return remaining <= 0;
+    }
+
+    private static boolean takeStone(NpcProfile profile, int count) {
+        int remaining = count;
+        String[] ids = {
+                "minecraft:stone_bricks", "minecraft:deepslate_bricks", "minecraft:stone",
+                "minecraft:cobblestone", "minecraft:deepslate"
+        };
+        for (String id : ids) {
+            int take = Math.min(remaining, Math.max(0, profile.countItem(id)));
+            if (take > 0) profile.takeItem(id, take);
+            remaining -= take;
+            if (remaining <= 0) return true;
+        }
+        return remaining <= 0;
+    }
+
+    private static int totalStone(NpcProfile profile) {
+        return profile.countItem("minecraft:stone_bricks") + profile.countItem("minecraft:deepslate_bricks")
+                + profile.countItem("minecraft:stone") + profile.countItem("minecraft:cobblestone")
+                + profile.countItem("minecraft:deepslate");
+    }
+
+    private static String chooseWoodStyle(NpcProfile profile) {
+        return profile.inventory.entrySet().stream()
+                .filter(entry -> entry.getValue() != null && entry.getValue() > 0)
+                .filter(entry -> entry.getKey().endsWith("_log") || entry.getKey().endsWith("_stem"))
+                .max(Map.Entry.comparingByValue())
+                .map(entry -> {
+                    String path = entry.getKey().substring(entry.getKey().indexOf(':') + 1);
+                    String suffix = path.endsWith("_log") ? "_log" : "_stem";
+                    return path.substring(0, path.length() - suffix.length());
+                })
+                .filter(style -> !style.isBlank())
+                .orElse("oak");
+    }
+
+    private static Block block(String id, Block fallback) {
+        try {
+            Block result = BuiltInRegistries.BLOCK.getValue(Identifier.parse(id));
+            return result == Blocks.AIR ? fallback : result;
+        } catch (RuntimeException exception) {
+            return fallback;
+        }
+    }
+
+    private static int footprintRadius(int tier) {
+        return switch (tier) {
+            case 1 -> 2;
+            case 2 -> 3;
+            case 3 -> 4;
+            default -> 5;
+        };
+    }
+
+    private static int wallHeight(int tier) {
+        return switch (tier) {
+            case 1 -> 2;
+            case 2, 3 -> 3;
+            default -> 4;
+        };
+    }
+
+    private static int roofHeight(int tier) {
+        return footprintRadius(tier) + 2;
+    }
+
+    private static int stoneWallLayers(int tier) {
+        return tier >= 4 ? 2 : tier == 3 ? 1 : 0;
+    }
+
+    private static int clampWorld(int coordinate) {
+        return Math.max(-488, Math.min(488, coordinate));
+    }
+
+    private static String tierName(int tier) {
+        return switch (tier) {
+            case 1 -> "a starter wooden hut";
+            case 2 -> "an expanded timber cabin";
+            case 3 -> "a stone cottage";
+            case 4 -> "a premium manor";
+            default -> "a shelter";
+        };
+    }
+}
