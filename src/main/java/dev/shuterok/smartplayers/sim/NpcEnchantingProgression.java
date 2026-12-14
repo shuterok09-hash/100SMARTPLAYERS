@@ -1,0 +1,137 @@
+package dev.shuterok.smartplayers.sim;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.NpcStoredStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.level.block.Blocks;
+
+import java.util.List;
+import java.util.Optional;
+
+/** Real enchanting-table progression for NPCs with a completed, loaded enchanting hall. */
+public final class NpcEnchantingProgression {
+    private static final String LAPIS = "minecraft:lapis_lazuli";
+    private static final int LAPIS_COST = 3;
+    private static final int LEVEL_COST = 3;
+    private static final int MIN_BOOKSHELVES = 8;
+    private static final List<BlockPos> BOOKSHELF_OFFSETS = List.of(
+            new BlockPos(-2, 1, 0), new BlockPos(2, 1, 0),
+            new BlockPos(0, 1, -2), new BlockPos(0, 1, 2),
+            new BlockPos(-2, 1, -2), new BlockPos(2, 1, -2),
+            new BlockPos(-2, 1, 2), new BlockPos(2, 1, 2),
+            new BlockPos(-2, 1, -1), new BlockPos(-2, 1, 1),
+            new BlockPos(2, 1, -1), new BlockPos(2, 1, 1),
+            new BlockPos(-1, 1, -2), new BlockPos(1, 1, -2),
+            new BlockPos(-1, 1, 2)
+    );
+
+    private NpcEnchantingProgression() {
+    }
+
+    /** True when the NPC has XP, lapis, a real hall and unenchanted equipment. */
+    public static boolean canEnchant(NpcProfile profile) {
+        if (profile == null
+                || !NpcSettlementBuilder.hasBuiltFacility(profile, "enchanting_hall")
+                || NpcExperienceProgression.level(profile) < 30
+                || profile.countItem(LAPIS) < LAPIS_COST) return false;
+        return findTarget(profile) != null;
+    }
+
+    public static boolean hasEnchantableEquipment(NpcProfile profile) {
+        return findTarget(profile) != null;
+    }
+
+    /** Standing position just beyond the hall's south entrance. */
+    public static BlockPos workPosition(NpcProfile profile) {
+        return NpcSettlementBuilder.facilityWorkPosition(profile, "enchanting_hall");
+    }
+
+    /**
+     * Uses the vanilla enchantment selection algorithm and real table/shelf blocks.
+     * Three lapis and three XP levels are consumed; equipment components and wear persist.
+     */
+    public static boolean enchantAtFacility(ServerLevel level, NpcProfile profile) {
+        if (level == null || !canEnchant(profile)) return false;
+        BlockPos base = NpcSettlementBuilder.facilityPosition(profile, "enchanting_hall");
+        if (base == null) return false;
+
+        BlockPos table = base.offset(0, 1, 0);
+        if (!level.hasChunkAt(table)
+                || !level.getBlockState(table).is(Blocks.ENCHANTING_TABLE)) return false;
+
+        int bookshelves = 0;
+        for (BlockPos offset : BOOKSHELF_OFFSETS) {
+            BlockPos shelf = base.offset(offset);
+            if (level.hasChunkAt(shelf)
+                    && level.getBlockState(shelf).is(Blocks.BOOKSHELF)) bookshelves++;
+        }
+        if (bookshelves < MIN_BOOKSHELVES) return false;
+
+        Target target = findTarget(profile);
+        if (target == null) return false;
+        RandomSource random = RandomSource.create(level.getSeed()
+                ^ profile.uuid.hashCode() ^ level.getGameTime() ^ profile.experiencePoints);
+        int enchantmentCost = EnchantmentHelper.getEnchantmentCost(
+                random, 2, bookshelves, target.stack());
+        if (enchantmentCost <= 0
+                || NpcExperienceProgression.level(profile) < enchantmentCost) return false;
+
+        ItemStack enchanted = EnchantmentHelper.enchantItem(
+                random, target.stack().copy(), enchantmentCost, level.registryAccess(), Optional.empty());
+        if (enchanted.isEmpty() || !EnchantmentHelper.hasAnyEnchantments(enchanted)) return false;
+        enchanted.setCount(1);
+
+        String payload = NpcStoredStack.encodeSingle(enchanted);
+        if (payload.isBlank() || !profile.takeItem(LAPIS, LAPIS_COST)) return false;
+        if (!NpcExperienceProgression.spendLevels(profile, LEVEL_COST)) {
+            profile.addItem(LAPIS, LAPIS_COST);
+            return false;
+        }
+
+        switch (target.slot()) {
+            case "tool" -> {
+                profile.equippedToolData = payload;
+                profile.equippedToolDamage = enchanted.getDamageValue();
+            }
+            case "helmet", "chestplate", "leggings", "boots" -> {
+                NpcArmorCrafting.setData(profile, target.slot(), payload);
+                NpcArmorCrafting.setDamage(profile, target.slot(), enchanted.getDamageValue());
+            }
+            default -> {
+                profile.addItem(LAPIS, LAPIS_COST);
+                return false;
+            }
+        }
+        profile.lastAction = "enchanted " + target.itemId() + " at the enchanting hall";
+        return true;
+    }
+
+    private static Target findTarget(NpcProfile profile) {
+        if (profile == null) return null;
+        if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
+            ItemStack tool = new NpcStoredStack(profile.equippedTool, 1,
+                    profile.equippedToolData, profile.equippedToolDamage).toItemStack();
+            if (eligible(tool)) return new Target("tool", profile.equippedTool, tool);
+        }
+        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
+            String id = NpcArmorCrafting.item(profile, slot);
+            if (id.isBlank()) continue;
+            ItemStack armor = NpcArmorCrafting.equippedStack(profile, slot);
+            if (eligible(armor)) return new Target(slot, id, armor);
+        }
+        return null;
+    }
+
+    private static boolean eligible(ItemStack stack) {
+        return stack != null && !stack.isEmpty()
+                && EnchantmentHelper.canHaveEnchantments(stack)
+                && !EnchantmentHelper.hasAnyEnchantments(stack);
+    }
+
+    private record Target(String slot, String itemId, ItemStack stack) {
+    }
+}
