@@ -552,6 +552,13 @@ public final class ModGameTests {
         farmer.equippedTool = "minecraft:wooden_hoe";
         farmer.addItem("minecraft:wheat_seeds", 8);
 
+        WorldBorder farmBorder = level.getWorldBorder();
+        double oldFarmCenterX = farmBorder.getCenterX();
+        double oldFarmCenterZ = farmBorder.getCenterZ();
+        double oldFarmSize = farmBorder.getSize();
+        farmBorder.setCenter(base.getX(), base.getZ());
+        farmBorder.setSize(256.0D);
+
         BlockPos soil = base.offset(1, 1, 0);
         BlockPos crop = soil.above();
         level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
@@ -589,6 +596,8 @@ public final class ModGameTests {
         require(level.getBlockState(newSoil).is(Blocks.FARMLAND)
                         && level.getBlockState(newSoil.above()).is(Blocks.WHEAT),
                 "new farm tile was not tilled and seeded from its inventory");
+        farmBorder.setCenter(oldFarmCenterX, oldFarmCenterZ);
+        farmBorder.setSize(oldFarmSize);
         helper.succeed();
     }
 
