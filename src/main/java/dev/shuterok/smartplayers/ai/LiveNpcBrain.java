@@ -27,6 +27,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
@@ -84,6 +85,9 @@ public final class LiveNpcBrain {
         if (currentTarget == null) acquireHostileTarget(level, npc, profile, data);
         currentTarget = npc.getTarget();
         if (currentTarget != null) {
+            if (currentTarget instanceof Monster monster) {
+                NpcCombatEngagement.engageUnclaimedMonster(npc, monster);
+            }
             NpcTaskPlanner.activate(profile, "combat", now);
             boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
                     currentTarget.getUUID().toString(), currentTarget.getHealth(), now);

@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.test;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
@@ -74,6 +75,9 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ENTITY =
             TEST_FUNCTIONS.register("npc_entity_spawn", () -> ModGameTests::verifyEntitySpawn);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_RETALIATION =
+            TEST_FUNCTIONS.register("npc_combat_retaliation", () -> ModGameTests::verifyCombatRetaliation);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMANDS =
             TEST_FUNCTIONS.register("command_registration", () -> ModGameTests::verifyCommands);
@@ -323,6 +327,28 @@ public final class ModGameTests {
                         "NPC clan member index is inconsistent");
             }
         }
+        helper.succeed();
+    }
+
+    private static void verifyCombatRetaliation(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC entity could not be created for combat test");
+        npc.initializeProfile("CombatTest", -1);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        net.minecraft.world.entity.monster.Zombie zombie =
+                net.minecraft.world.entity.EntityType.ZOMBIE.create(level, EntitySpawnReason.EVENT);
+        require(zombie != null, "zombie could not be created for combat test");
+        zombie.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        level.addFreshEntity(npc);
+        level.addFreshEntity(zombie);
+        npc.setTarget(zombie);
+
+        require(NpcCombatEngagement.engageUnclaimedMonster(npc, zombie),
+                "NPC did not make an idle hostile mob retaliate");
+        require(zombie.getTarget() == npc, "hostile mob did not target the NPC after engagement");
         helper.succeed();
     }
 
