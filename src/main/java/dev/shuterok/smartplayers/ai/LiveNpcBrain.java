@@ -95,6 +95,7 @@ public final class LiveNpcBrain {
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = profile.homeFurnished && !profile.virtualHomePending
                 && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
+        boolean inventoryHasRoom = profile.totalItems() < NpcProfile.MAX_INVENTORY_ITEMS;
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
                 new NpcTaskPlanner.Candidate("construction",
@@ -102,7 +103,7 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
-                new NpcTaskPlanner.Candidate("resource_gather", 34),
+                new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
 
         if ("construction".equals(selectedTask)
@@ -194,6 +195,13 @@ public final class LiveNpcBrain {
             }
         }
 
+        // Do not break natural blocks when the persistent inventory has no room for drops.
+        if (!inventoryHasRoom) {
+            npc.setTargetLog(null);
+            wanderNearby(level, npc, profile);
+            return;
+        }
+
         // Professions are preferences, not job locks: every NPC keeps gathering and surviving.
         BlockPos target = npc.getTargetLog();
         if (target != null && (!level.hasChunkAt(target)
@@ -261,6 +269,7 @@ public final class LiveNpcBrain {
             RandomSource dropRandom = RandomSource.create(
                     level.getSeed() ^ level.getGameTime() ^ target.asLong());
             NpcLootTable.dropsForBlock(blockId, dropRandom).forEach(profile::addItem);
+            NpcTaskPlanner.complete(profile);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
             profile.lastAction = "gathered " + blockId;
             damageTool(npc, profile);
