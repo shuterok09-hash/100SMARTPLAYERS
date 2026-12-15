@@ -488,8 +488,13 @@ public final class ModGameTests {
         require(npc != null, "NPC entity could not be created for ranged combat test");
         npc.initializeProfile("RangedCombatTest", -1);
         npc.setNoAi(true);
-        npc.setInvulnerable(true);
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        for (net.minecraft.world.entity.Mob ambient :
+                level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
+                        npc.getBoundingBox().inflate(48.0D),
+                        candidate -> candidate instanceof net.minecraft.world.entity.monster.Enemy)) {
+            ambient.discard();
+        }
         require(level.addFreshEntity(npc), "server rejected ranged-combat NPC");
 
         net.minecraft.world.entity.monster.Monster zombie =
