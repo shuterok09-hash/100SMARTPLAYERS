@@ -40,10 +40,12 @@ public final class NpcDecisionTrace {
     }
     public static String describe(NpcProfile profile) {
         if (profile == null) return "last decision: unavailable";
-        if (profile.lastDecisionTask == null || profile.lastDecisionTask.isBlank()
-                || "idle".equals(profile.lastDecisionTask) && profile.lastDecisionReason == null) {
-            return "last decision: not recorded";
-        }
+        boolean noStoredDecision = (profile.lastDecisionTask == null
+                || profile.lastDecisionTask.isBlank() || "idle".equals(profile.lastDecisionTask))
+                && (profile.lastDecisionReason == null || profile.lastDecisionReason.isBlank())
+                && (profile.lastDecisionRanking == null || profile.lastDecisionRanking.isBlank())
+                && profile.lastDecisionTick == 0L && profile.lastDecisionScore == 0;
+        if (noStoredDecision) return "last decision: not recorded";
         String reason = profile.lastDecisionReason == null || profile.lastDecisionReason.isBlank()
                 ? "no explanation recorded" : profile.lastDecisionReason;
         String ranking = profile.lastDecisionRanking == null || profile.lastDecisionRanking.isBlank()
