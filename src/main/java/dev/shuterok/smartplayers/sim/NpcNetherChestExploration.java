@@ -5,12 +5,17 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.Map;
@@ -23,9 +28,14 @@ import java.util.Map;
 public final class NpcNetherChestExploration {
     private static final String TARGET = "nether_loot_chest_target";
     private static final String NEXT_SCAN = "nether_loot_chest_next_scan";
+    private static final String STRUCTURE_TARGET = "nether_structure_target";
+    private static final String STRUCTURE_KIND = "nether_structure_kind";
+    private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
     private static final int SEARCH_RADIUS = 12;
     private static final int VERTICAL_RADIUS = 24;
     private static final long SEARCH_INTERVAL = 100L;
+    private static final long STRUCTURE_SEARCH_INTERVAL = 1_200L;
+    private static final int MAX_STRUCTURE_SEARCH_CHUNKS = 6;
 
     private NpcNetherChestExploration() {
     }
@@ -38,14 +48,15 @@ public final class NpcNetherChestExploration {
                 || NpcNetherExpedition.needsExecution(level, profile)) return false;
 
         BlockPos target = readPosition(profile, TARGET);
-        if (target == null) {
-            if (now < readLong(profile, NEXT_SCAN, 0L)) return false;
+        if (target == null && now >= readLong(profile, NEXT_SCAN, 0L)) {
             target = findNearestUnopenedNetherChest(level, npc.blockPosition());
             writeLong(profile, NEXT_SCAN, now + SEARCH_INTERVAL);
-            if (target == null) return false;
-            writePosition(profile, TARGET, target);
-            profile.lastAction = "located an unopened fortress or bastion chest";
+            if (target != null) {
+                writePosition(profile, TARGET, target);
+                profile.lastAction = "located an unopened fortress or bastion chest";
+            }
         }
+        if (target == null) return seekNearestStructure(level, npc, profile, now);
 
         if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
                 target.getX(), target.getZ()) || !level.hasChunkAt(target)) {
@@ -121,6 +132,155 @@ public final class NpcNetherChestExploration {
         // Keep ownership of the task only while there is loot to collect.
         // A full NPC inventory leaves the remaining items safely in the chest.
         return moved > 0;
+    }
+
+    private record StructureTarget(BlockPos position, String kind) {
+    }
+
+    private static boolean seekNearestStructure(ServerLevel level, SmartPlayerEntity npc,
+                                                 NpcProfile profile, long now) {
+        BlockPos destination = readPosition(profile, STRUCTURE_TARGET);
+        String kind = sites(profile).getOrDefault(STRUCTURE_KIND, "Nether structure");
+        if (destination == null && now >= readLong(profile, STRUCTURE_NEXT_SCAN, 0L)) {
+            StructureTarget found = findNearestNetherStructure(level, npc.blockPosition());
+            writeLong(profile, STRUCTURE_NEXT_SCAN, now + STRUCTURE_SEARCH_INTERVAL);
+            if (found != null) {
+                destination = found.position();
+                kind = found.kind();
+                writePosition(profile, STRUCTURE_TARGET, destination);
+                sites(profile).put(STRUCTURE_KIND, kind);
+                profile.lastAction = "located a vanilla " + kind + " inside the Nether travel boundary";
+            }
+        }
+        if (destination == null) return false;
+        if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
+                destination.getX(), destination.getZ())) {
+            clearStructureTarget(profile);
+            return false;
+        }
+
+        long dx = (long) destination.getX() - npc.blockPosition().getX();
+        long dz = (long) destination.getZ() - npc.blockPosition().getZ();
+        if (dx * dx + dz * dz <= 10L * 10L) {
+            clearStructureTarget(profile);
+            writeLong(profile, NEXT_SCAN, now);
+            profile.lastAction = "reached the located " + kind + "; searching its loaded rooms for loot";
+            return true;
+        }
+
+        BlockPos waypoint = findSafeWaypoint(level, npc, dx, dz);
+        if (waypoint == null) {
+            profile.lastAction = "waiting for a safe, naturally loaded waypoint toward the " + kind;
+            return true;
+        }
+
+        PathNavigation navigation = npc.getNavigation();
+        var path = navigation.getPath();
+        if (navigation.isDone() || path == null || !waypoint.equals(path.getTarget())) {
+            navigation.moveTo(waypoint.getX() + 0.5D, waypoint.getY(),
+                    waypoint.getZ() + 0.5D, 1.0D);
+        }
+        if (npc.isNavigationStuck(waypoint, now)) {
+            navigation.stop();
+            npc.resetNavigationProgress();
+            clearStructureTarget(profile);
+            writeLong(profile, STRUCTURE_NEXT_SCAN, now + STRUCTURE_SEARCH_INTERVAL * 2L);
+            profile.lastAction = "abandoned an unsafe route toward the " + kind;
+            return false;
+        }
+        profile.lastAction = "travelling through loaded Nether terrain toward the " + kind;
+        return true;
+    }
+
+    /**
+     * Uses vanilla structure placement search without creating references or loading chunks.
+     * The search radius is derived from the remaining Nether map radius, not from an unbounded
+     * locate request. A returned location is checked again against the hard coordinate limits.
+     */
+    private static StructureTarget findNearestNetherStructure(ServerLevel level, BlockPos origin) {
+        int radius = boundedStructureSearchRadius(origin);
+        if (radius <= 0) return null;
+        try {
+            var structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+            HolderSet<Structure> fortress = HolderSet.direct(
+                    structures.getOrThrow(BuiltinStructures.FORTRESS));
+            HolderSet<Structure> bastion = HolderSet.direct(
+                    structures.getOrThrow(BuiltinStructures.BASTION_REMNANT));
+
+            BlockPos fortressPosition = level.findNearestMapStructure(fortress, origin, radius, false);
+            BlockPos bastionPosition = level.findNearestMapStructure(bastion, origin, radius, false);
+            StructureTarget best = null;
+            double bestDistance = Double.MAX_VALUE;
+            if (isBoundedNetherPosition(fortressPosition)) {
+                double distance = fortressPosition.distToCenterSqr(
+                        origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                best = new StructureTarget(new BlockPos(fortressPosition.getX(), origin.getY(),
+                        fortressPosition.getZ()), "Nether fortress");
+                bestDistance = distance;
+            }
+            if (isBoundedNetherPosition(bastionPosition)) {
+                double distance = bastionPosition.distToCenterSqr(
+                        origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                if (distance < bestDistance) {
+                    best = new StructureTarget(new BlockPos(bastionPosition.getX(), origin.getY(),
+                            bastionPosition.getZ()), "bastion remnant");
+                }
+            }
+            return best;
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    public static int boundedStructureSearchRadius(BlockPos origin) {
+        if (origin == null || !NpcDimensionPolicy.withinTravelBounds(
+                NpcDimensionPolicy.NETHER, origin.getX(), origin.getZ())) return 0;
+        int edgeDistance = NpcDimensionPolicy.NETHER_RETURN_RADIUS
+                - Math.max(Math.abs(origin.getX()), Math.abs(origin.getZ()));
+        return Math.max(0, Math.min(MAX_STRUCTURE_SEARCH_CHUNKS,
+                Math.floorDiv(edgeDistance - 16, 16)));
+    }
+
+    private static boolean isBoundedNetherPosition(BlockPos position) {
+        return position != null && NpcDimensionPolicy.withinTravelBounds(
+                NpcDimensionPolicy.NETHER, position.getX(), position.getZ());
+    }
+
+    private static BlockPos findSafeWaypoint(ServerLevel level, SmartPlayerEntity npc,
+                                             long dx, long dz) {
+        BlockPos origin = npc.blockPosition();
+        int maxStep = (int) Math.min(4L, Math.max(Math.abs(dx), Math.abs(dz)));
+        for (int step = maxStep; step >= 1; step--) {
+            int x = origin.getX() + Long.signum(dx) * step;
+            int z = origin.getZ() + Long.signum(dz) * step;
+            if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)) continue;
+            BlockPos column = new BlockPos(x, origin.getY(), z);
+            if (!level.hasChunkAt(column)) continue;
+            int surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            int[] yCandidates = {origin.getY(), surface, surface - 1, surface - 2,
+                    surface - 3, surface - 4, origin.getY() + 1, origin.getY() - 1};
+            for (int y : yCandidates) {
+                BlockPos feet = new BlockPos(x, y, z);
+                BlockPos floor = feet.below();
+                if (y < level.getMinY() || y + 1 >= level.getMaxY()
+                        || !level.hasChunkAt(feet) || !level.hasChunkAt(feet.above())
+                        || !level.hasChunkAt(floor)
+                        || !level.getWorldBorder().isWithinBounds(feet)) continue;
+                if (!level.getBlockState(feet).isAir()
+                        || !level.getBlockState(feet.above()).isAir()
+                        || !level.getFluidState(feet).isEmpty()
+                        || !level.getFluidState(feet.above()).isEmpty()
+                        || !level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) continue;
+                var path = npc.getNavigation().createPath(feet, 0);
+                if (path != null && path.canReach()) return feet;
+            }
+        }
+        return null;
+    }
+
+    private static void clearStructureTarget(NpcProfile profile) {
+        sites(profile).remove(STRUCTURE_TARGET);
+        sites(profile).remove(STRUCTURE_KIND);
     }
 
     private static int transferContents(Container container, NpcProfile profile, ServerLevel level) {
