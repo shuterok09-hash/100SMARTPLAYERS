@@ -935,8 +935,11 @@ public final class ModGameTests {
             for (int width = 1; width <= 2; width++) {
                 for (int height = 1; height <= 3; height++) {
                     BlockPos interior = base.offset(width, height, 0);
+                    // GameTest structures are embedded into the generated test world;
+                    // explicitly clear the six portal cells before testing vanilla ignition.
+                    level.setBlock(interior, Blocks.AIR.defaultBlockState(), 3);
                     require(level.getBlockState(interior).isAir(),
-                            "portal interior was obstructed before ignition: " + interior);
+                            "portal interior could not be cleared before ignition: " + interior);
                 }
             }
 
