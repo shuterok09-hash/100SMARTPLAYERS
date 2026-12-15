@@ -14,6 +14,8 @@ import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
 import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
+import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
+import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
 import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
@@ -69,6 +71,7 @@ public final class LiveNpcBrain {
 
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         craftFood(profile);
+        NpcRecipeCrafting.craftSimpleSurvivalItems(profile);
         craftTools(profile);
         equipTool(npc, profile);
         NpcArmorCrafting.craftBestArmor(profile);
@@ -142,6 +145,10 @@ public final class LiveNpcBrain {
         BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
         boolean needsEquipmentWork = atHomeDimension && equipmentWork != null
                 && level.hasChunkAt(equipmentWork) && NpcEquipmentProgression.canProgress(level, profile);
+        BlockPos furnaceWork = NpcHomeFurnishing.furnaceWorkPosition(profile);
+        boolean needsSmelting = atHomeDimension && profile.homeFurnished
+                && furnaceWork != null && level.hasChunkAt(furnaceWork)
+                && NpcFurnaceProcessing.canProgress(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
@@ -150,6 +157,7 @@ public final class LiveNpcBrain {
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
+                new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
                 new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
@@ -223,6 +231,32 @@ public final class LiveNpcBrain {
                 handleConstructionWork(level, npc, profile, data);
                 return;
             }
+        }
+
+        if ("smelting".equals(selectedTask) && needsSmelting) {
+            double distance = npc.distanceToSqr(
+                    furnaceWork.getX() + 0.5D, furnaceWork.getY(), furnaceWork.getZ() + 0.5D);
+            if (distance > 4.0D) {
+                moveToPositionIfNeeded(npc, furnaceWork, 1.0D);
+                if (npc.isNavigationStuck(furnaceWork, now)) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    NpcTaskPlanner.fail(profile, now);
+                    profile.lastAction = "could not reach the home furnace";
+                } else {
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                }
+                return;
+            }
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            if (NpcFurnaceProcessing.workAtHomeFurnace(level, profile)) {
+                data.changed();
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
         }
 
         if ("equipment_work".equals(selectedTask) && needsEquipmentWork) {

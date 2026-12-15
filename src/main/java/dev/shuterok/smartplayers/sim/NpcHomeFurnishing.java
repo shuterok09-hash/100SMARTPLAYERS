@@ -224,6 +224,18 @@ public final class NpcHomeFurnishing {
         return false;
     }
 
+    /** Location of the real furnace installed during home furnishing. */
+    public static BlockPos furnacePosition(NpcProfile profile) {
+        if (profile == null) return null;
+        return new BlockPos(profile.homeX - 1, profile.homeY + 1, profile.homeZ + 1);
+    }
+
+    /** Location to stand while interacting with the saved home furnace. */
+    public static BlockPos furnaceWorkPosition(NpcProfile profile) {
+        return profile == null ? null
+                : new BlockPos(profile.homeX, profile.homeY + 1, profile.homeZ + 3);
+    }
+
     public static BlockPos workPosition(NpcProfile profile) {
         if (profile == null) return null;
         int radius = switch (profile.homeTier) {
