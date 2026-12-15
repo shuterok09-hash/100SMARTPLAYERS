@@ -928,6 +928,43 @@ public final class ModGameTests {
                             "resource planner did not select the tree one block above the NPC; target="
                                     + lowerSelection.target() + ", expected=" + lowerTree
                                     + ", reason=" + lowerSelection.reason());
+
+                    // Put a nearer tree inside an unbreakable shell and a second tree farther
+                    // away in the open. Resource ranking must reject the cheap-looking but
+                    // impossible trunk and continue evaluating the reachable alternative.
+                    level.setBlock(lowerTree, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(lowerTree.above(), Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(trunk.above(), Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(trunk.above(2), Blocks.AIR.defaultBlockState(), 3);
+
+                    BlockPos blockedBase = origin.offset(3, 0, 2);
+                    level.setBlock(blockedBase, Blocks.DIRT.defaultBlockState(), 3);
+                    BlockPos blockedTree = blockedBase.above();
+                    level.setBlock(blockedTree, Blocks.OAK_LOG.defaultBlockState(), 3);
+                    for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                        BlockPos side = blockedTree.relative(direction);
+                        level.setBlock(side, Blocks.BEDROCK.defaultBlockState(), 3);
+                        level.setBlock(side.above(), Blocks.BEDROCK.defaultBlockState(), 3);
+                    }
+                    level.setBlock(blockedTree.above(), Blocks.BEDROCK.defaultBlockState(), 3);
+
+                    BlockPos reachableBase = origin.offset(7, 0, 0);
+                    level.setBlock(reachableBase, Blocks.DIRT.defaultBlockState(), 3);
+                    BlockPos reachableTree = reachableBase.above();
+                    level.setBlock(reachableTree, Blocks.OAK_LOG.defaultBlockState(), 3);
+                    level.setBlock(reachableTree.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+                    npc.setTargetLog(null);
+                    npc.setNextResourceSearch(level.getGameTime());
+
+                    NpcResourceTargetPlanner.Selection alternativeSelection = NpcResourceTargetPlanner.select(
+                            level, npc, profile, data, level.getGameTime(), "resource_gather");
+                    require(!alternativeSelection.handled(),
+                            "resource planner unexpectedly deferred alternative tree selection: "
+                                    + alternativeSelection.reason());
+                    require(reachableTree.equals(alternativeSelection.target()),
+                            "planner committed to an unreachable nearby tree instead of the reachable alternative; "
+                                    + "target=" + alternativeSelection.target() + ", blocked=" + blockedTree
+                                    + ", expected=" + reachableTree + ", reason=" + alternativeSelection.reason());
                 } finally {
                     npc.discard();
                     data.profiles.remove(profile.uuid);
