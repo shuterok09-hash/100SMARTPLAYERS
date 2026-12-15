@@ -29,11 +29,11 @@ class NpcDimensionPolicyTest {
     @Test
     void overworldPortalsAreRestrictedToCoordinatesThatScaleBackInsideTheMap() {
         assertTrue(NpcDimensionPolicy.safePortalFramePosition(
-                NpcDimensionPolicy.OVERWORLD, -960, 960));
+                NpcDimensionPolicy.OVERWORLD, -956, 956));
         assertFalse(NpcDimensionPolicy.safePortalFramePosition(
-                NpcDimensionPolicy.OVERWORLD, -961, 0));
+                NpcDimensionPolicy.OVERWORLD, -957, 0));
         assertTrue(NpcDimensionPolicy.safePortalFramePosition(
-                NpcDimensionPolicy.NETHER, 120, -120));
+                NpcDimensionPolicy.NETHER, 116, -116));
         assertFalse(NpcDimensionPolicy.safePortalFramePosition(
                 NpcDimensionPolicy.NETHER, 117, 0));
         assertTrue(NpcDimensionPolicy.safePortalFramePosition(
