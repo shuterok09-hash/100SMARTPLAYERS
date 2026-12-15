@@ -46,6 +46,19 @@ class NpcSurvivalNeedsTest {
     }
 
     @Test
+    void hungryNpcCanEatFoodDirectlyWithoutAnInventorySlot() {
+        NpcProfile profile = new NpcProfile("full-and-hungry", "Full", -1, 0, 64, 0);
+        profile.hunger = 10;
+        profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
+        assertFalse(profile.hasInventorySpace());
+
+        assertTrue(NpcSurvivalNeeds.eatFoodItem(profile, "minecraft:sweet_berries"));
+        assertEquals(22, profile.hunger);
+        assertEquals(0, profile.countItem("minecraft:sweet_berries"));
+        assertFalse(NpcSurvivalNeeds.eatFoodItem(profile, "minecraft:stone"));
+    }
+
+    @Test
     void soupAndHoneyRestoreTheirEmptyContainers() {
         NpcProfile stew = new NpcProfile("stew", "Stew", -1, 0, 64, 0);
         stew.hunger = 20;

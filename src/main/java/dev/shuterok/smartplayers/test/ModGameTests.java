@@ -456,7 +456,28 @@ public final class ModGameTests {
                             + profile.countItem("minecraft:gravel") + ", alive=" + gravel.isAlive()
                             + ", stack=" + gravel.getItem() + ", lastAction=" + profile.lastAction);
 
+            // A completely full inventory must not prevent an NPC from eating a nearby dropped meal.
+            profile.inventory.clear();
+            profile.richInventory.clear();
+            profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
+            profile.hunger = 10;
+            ItemEntity emergencyFood = new ItemEntity(level,
+                    npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D,
+                    new ItemStack(Items.SWEET_BERRIES));
+            require(level.addFreshEntity(emergencyFood), "server rejected emergency food drop");
+            npc.setTarget(null);
+            npc.setPickupTarget(emergencyFood);
+            LiveNpcBrain.tick(npc);
+            require(profile.hunger == 22 && (emergencyFood.isRemoved() || emergencyFood.getItem().isEmpty()),
+                    "full-inventory NPC failed to eat a nearby food drop; hunger=" + profile.hunger
+                            + ", itemAlive=" + emergencyFood.isAlive()
+                            + ", stack=" + emergencyFood.getItem()
+                            + ", action=" + profile.lastAction);
+
             // Now isolate the full ItemStack transfer path from target competition.
+            profile.inventory.clear();
+            profile.richInventory.clear();
+            profile.hunger = 100;
             ItemStack damagedPickaxeStack = new ItemStack(Items.DIAMOND_PICKAXE);
             damagedPickaxeStack.setDamageValue(137);
             ItemEntity damagedPickaxe = new ItemEntity(level,
@@ -484,6 +505,7 @@ public final class ModGameTests {
             diamondBlock.discard();
             gravel.discard();
             damagedPickaxe.discard();
+            emergencyFood.discard();
             profile.inventory.clear();
             profile.inventory.putAll(previousInventory);
             profile.richInventory.clear();

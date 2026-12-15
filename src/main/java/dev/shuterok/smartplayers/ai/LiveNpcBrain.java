@@ -904,11 +904,6 @@ public final class LiveNpcBrain {
 
     private static boolean handleGroundPickup(ServerLevel level, SmartPlayerEntity npc,
                                                NpcProfile profile, SmartPlayersSavedData data) {
-        if (!profile.hasInventorySpace()) {
-            npc.setPickupTarget(null);
-            return false;
-        }
-
         long now = level.getGameTime();
         ItemEntity target = npc.getPickupTarget();
         if (target != null && (!target.isAlive() || target.getItem().isEmpty()
@@ -928,7 +923,8 @@ public final class LiveNpcBrain {
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 int score = NpcItemPickupPolicy.score(itemId, profile.profession,
                         profile.hunger, profile.countItem(itemId));
-                if (score < 24 || !profile.canAddStack(candidate.getItem())) continue;
+                boolean emergencyFood = profile.hunger <= 65 && NpcProfile.isFood(itemId);
+                if (score < 24 || (!emergencyFood && !profile.canAddStack(candidate.getItem()))) continue;
                 double itemDistance = npc.distanceToSqr(candidate);
                 if (itemDistance > 2.25D) {
                     Path path = npc.getNavigation().createPath(candidate, 0);
@@ -962,6 +958,16 @@ public final class LiveNpcBrain {
         npc.resetNavigationProgress();
         ItemStack dropped = target.getItem();
         String itemId = BuiltInRegistries.ITEM.getKey(dropped.getItem()).toString();
+        if (!profile.canAddStack(dropped) && NpcSurvivalNeeds.eatFoodItem(profile, itemId)) {
+            dropped.shrink(1);
+            if (dropped.isEmpty()) target.discard();
+            else target.setItem(dropped);
+            npc.setPickupTarget(null);
+            npc.setNextItemPickupSearch(now + 10L);
+            profile.lastAction = "ate " + itemId + " from the ground";
+            data.changed();
+            return true;
+        }
         int requested = Math.min(dropped.getCount(),
                 profile.inventoryRoomForItem(itemId));
         if (!dropped.isComponentsPatchEmpty() || dropped.isDamageableItem()) {

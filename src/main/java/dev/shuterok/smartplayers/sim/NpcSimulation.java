@@ -659,21 +659,27 @@ public final class NpcSimulation {
         if (!urgent && random.nextInt(100) >= 65) return false;
 
         String food = NpcBiomeResources.forageFoodForBiome(profile.biomeId, random);
-        if (!food.isBlank() && profile.canAddItem(food, 1)
+        if (!food.isBlank() && (profile.canAddItem(food, 1) || profile.hunger <= 65)
                 && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
-            profile.addItem(food, 1);
-            profile.lastAction = "foraged " + food + " in " + profile.biomeId;
+            if (profile.canAddItem(food, 1)) profile.addItem(food, 1);
+            else NpcSurvivalNeeds.eatFoodItem(profile, food);
+            profile.lastAction = profile.canAddItem(food, 1)
+                    ? "foraged " + food + " in " + profile.biomeId
+                    : "foraged and immediately ate " + food + " in " + profile.biomeId;
             return true;
         }
 
         // Every profession can hunt when foraging fails; hunter is only a preference.
         food = NpcBiomeResources.meatForBiome(profile.biomeId, random);
-        if (!profile.canAddItem(food, 1)
+        if ((!profile.canAddItem(food, 1) && profile.hunger > 65)
                 || !NpcResourceLedger.harvest(data, profile, "food", 1, now)) return false;
-        profile.addItem(food, 1);
+        if (profile.canAddItem(food, 1)) profile.addItem(food, 1);
+        else NpcSurvivalNeeds.eatFoodItem(profile, food);
         profile.kills++;
         profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
-        profile.lastAction = "hunted " + food + " for food in " + profile.biomeId;
+        profile.lastAction = profile.canAddItem(food, 1)
+                ? "hunted " + food + " for food in " + profile.biomeId
+                : "hunted and immediately ate " + food + " in " + profile.biomeId;
         if (profile.equippedTool != null && profile.equippedTool.endsWith("_sword")) {
             NpcToolCrafting.damageTool(profile);
         }

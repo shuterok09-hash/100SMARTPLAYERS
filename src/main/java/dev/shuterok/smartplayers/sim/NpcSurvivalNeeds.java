@@ -40,12 +40,19 @@ public final class NpcSurvivalNeeds {
                 .filter(itemId -> profile.takeItem(itemId, 1))
                 .findFirst()
                 .map(itemId -> {
-                    profile.hunger = Math.min(100, profile.hunger + foodValue(itemId));
-                    String container = containerAfterEating(itemId);
-                    if (!container.isBlank()) profile.addItem(container, 1);
+                    eatFoodItem(profile, itemId);
                     return itemId;
                 })
                 .orElse("");
+    }
+
+    /** Eat a single physical or ground-stack item without needing an inventory slot. */
+    public static boolean eatFoodItem(NpcProfile profile, String itemId) {
+        if (profile == null || profile.hunger > 65 || !NpcProfile.isFood(itemId)) return false;
+        profile.hunger = Math.min(100, profile.hunger + foodValue(itemId));
+        String container = containerAfterEating(itemId);
+        if (!container.isBlank() && profile.canAddItem(container, 1)) profile.addItem(container, 1);
+        return true;
     }
 
     /** Returns the health damage to apply; callers use the same rule for entity and profile HP. */
