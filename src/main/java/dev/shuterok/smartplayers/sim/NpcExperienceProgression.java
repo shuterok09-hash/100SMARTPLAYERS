@@ -81,7 +81,8 @@ public final class NpcExperienceProgression {
                 || id.endsWith(":quartz") || id.endsWith(":netherite_scrap")) {
             amount = 2 + random.nextInt(4);
         } else if (id.endsWith(":coal") || id.endsWith(":raw_copper")
-                || id.endsWith(":raw_iron") || id.endsWith(":raw_gold")) {
+                || id.endsWith(":raw_iron") || id.endsWith(":raw_gold")
+                || id.endsWith(":gold_nugget")) {
             amount = 1 + random.nextInt(3);
         } else {
             return 0;

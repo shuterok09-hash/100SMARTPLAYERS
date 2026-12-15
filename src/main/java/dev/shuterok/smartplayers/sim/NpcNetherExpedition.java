@@ -442,8 +442,12 @@ public final class NpcNetherExpedition {
         if (profile.health <= 8 || profile.hunger <= 15 || profile.usedInventorySlots() >= RETURN_INVENTORY_SLOTS) {
             return true;
         }
-        if (profile.countItem("minecraft:netherite_scrap") >= 4
-                && profile.countItem("minecraft:gold_ingot") >= 4) return true;
+        boolean hasAncientDebrisForIngot = profile.countItem("minecraft:ancient_debris") >= 4;
+        boolean hasScrapForIngot = profile.countItem("minecraft:netherite_scrap") >= 4;
+        boolean hasGoldForIngot = profile.countItem("minecraft:gold_ingot") >= 4
+                || profile.countItem("minecraft:gold_nugget") >= 36;
+        if ((hasAncientDebrisForIngot || hasScrapForIngot) && hasGoldForIngot
+                && profile.countItem("minecraft:netherite_upgrade_smithing_template") > 0) return true;
         long started = readLong(profile, STARTED, level.getGameTime());
         return level.getGameTime() - started >= MAX_EXCURSION_TICKS;
     }

@@ -133,6 +133,16 @@ public final class NpcBiomeResources {
     public static String oreForBiome(String biomeId, int y, RandomSource random) {
         String biome = path(biomeId);
         int roll = random.nextInt(100);
+        if (biome.contains("nether") || biome.contains("crimson_forest")
+                || biome.contains("warped_forest") || biome.contains("soul_sand_valley")
+                || biome.contains("basalt_deltas")) {
+            if (y >= 8 && y <= 32 && roll < 3) return "minecraft:ancient_debris";
+            if (roll < 46) return "minecraft:quartz";
+            if (roll < 76) return "minecraft:gold_nugget";
+            if (roll < 90) return "minecraft:glowstone_dust";
+            if (roll < 96) return "minecraft:nether_brick";
+            return "minecraft:quartz";
+        }
         if (biome.contains("badlands") && roll < 28) return "minecraft:raw_gold";
         if ((biome.contains("mountain") || biome.contains("peaks")) && roll < 12) {
             return "minecraft:emerald";

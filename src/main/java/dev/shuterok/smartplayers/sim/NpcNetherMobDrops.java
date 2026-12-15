@@ -41,6 +41,50 @@ public final class NpcNetherMobDrops {
         return Map.copyOf(drops);
     }
 
+    /** Ordinary vanilla mob drops for off-screen encounters, plus player-only table rolls. */
+    public static Map<String, Integer> rollVirtualDrops(String entityPath,
+                                                         int lootingLevel,
+                                                         RandomSource random) {
+        if (entityPath == null || random == null) return Map.of();
+        Map<String, Integer> drops = new LinkedHashMap<>();
+        switch (entityPath) {
+            case "hoglin" -> {
+                drops.put("minecraft:raw_porkchop", 2 + random.nextInt(3));
+                if (random.nextBoolean()) drops.put("minecraft:leather", 1);
+            }
+            case "ghast" -> {
+                if (random.nextBoolean()) drops.put("minecraft:ghast_tear", 1);
+                int powder = random.nextInt(3);
+                if (powder > 0) drops.put("minecraft:gunpowder", powder);
+            }
+            case "wither_skeleton" -> {
+                int bones = random.nextInt(3);
+                if (bones > 0) drops.put("minecraft:bone", bones);
+                if (random.nextInt(3) == 0) drops.put("minecraft:coal", 1);
+            }
+            case "magma_cube" -> {
+                if (random.nextBoolean()) drops.put("minecraft:magma_cream", 1 + random.nextInt(2));
+            }
+            case "zombified_piglin" -> {
+                if (random.nextBoolean()) drops.put("minecraft:rotten_flesh", 1);
+                if (random.nextBoolean()) drops.put("minecraft:gold_nugget", 1);
+            }
+            case "zombie" -> drops.put("minecraft:rotten_flesh", 1);
+            case "skeleton" -> {
+                drops.put("minecraft:bone", 1);
+                drops.put("minecraft:arrow", 1);
+            }
+            case "spider" -> {
+                drops.put("minecraft:string", 1);
+                if (random.nextInt(3) == 0) drops.put("minecraft:spider_eye", 1);
+            }
+            default -> { }
+        }
+        rollPlayerOnlyDrops(entityPath, lootingLevel, random).forEach(
+                (id, count) -> drops.merge(id, count, Integer::sum));
+        return Map.copyOf(drops);
+    }
+
     /** Vanilla blaze-rod uniform-bonus distribution for Looting 0–III. */
     public static int blazeRodsForRoll(int lootingLevel, float roll) {
         int looting = Math.max(0, Math.min(3, lootingLevel));
