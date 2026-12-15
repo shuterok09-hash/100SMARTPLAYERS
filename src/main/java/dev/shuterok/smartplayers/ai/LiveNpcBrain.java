@@ -220,113 +220,10 @@ public final class LiveNpcBrain {
         if (resourceAction.handled()) return;
     }
 
-    static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
-                                                  NpcProfile profile, SmartPlayersSavedData data) {
-        if (NpcWatchtowerDefense.acquireThreat(level, npc, profile)) return true;
-        if (acquireNearbyHostile(level, npc, profile)) return true;
-        if (NpcRecipeCrafting.needsLeather(profile)) {
-            for (Animal animal : level.getEntitiesOfClass(Animal.class,
-                    npc.getBoundingBox().inflate(18.0D),
-                    candidate -> !candidate.isBaby()
-                            && (BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType()).getPath().equals("cow")
-                                || BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType()).getPath().equals("mooshroom"))
-                            && !NpcCombatTaskWatchdog.isRejected(profile,
-                                candidate.getUUID().toString(), level.getGameTime()))) {
-                npc.setTarget(animal);
-                profile.lastAction = "hunting a cow for leather needed by the enchanting hall";
-                return true;
-            }
-        }
-        int foodReserve = "hunter".equals(profile.profession) ? 8 : 2;
-        boolean shouldHunt = profile.totalFood() < foodReserve
-                && ("hunter".equals(profile.profession) || profile.hunger <= 65);
-        if (shouldHunt) {
-            double huntRadius = "hunter".equals(profile.profession) ? 14.0D : 10.0D;
-            for (Animal animal : level.getEntitiesOfClass(Animal.class, npc.getBoundingBox().inflate(huntRadius),
-                    candidate -> isHuntable(candidate)
-                            && !NpcCombatTaskWatchdog.isRejected(profile,
-                                    candidate.getUUID().toString(), level.getGameTime()))) {
-                npc.setTarget(animal);
-                profile.lastAction = "hunting for food";
-                return true;
-            }
-        }
-
-        // Nether-only acquisition for hostile Enemy classes outside Monster (Hoglins,
-        // Ghasts and other flying/brain-driven threats). The Overworld keeps the proven
-        // Monster target goal and the generic scan never selects ordinary Piglins.
-        if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())) {
-        for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(32.0D),
-                candidate -> candidate != npc && candidate.isAlive()
-                        && candidate instanceof Enemy
-                        && !(candidate instanceof Monster)
-                        && !(candidate instanceof Piglin)
-                        && (candidate.getTarget() == null || candidate.getTarget() == npc)
-                        && !NpcCombatTaskWatchdog.isRejected(profile,
-                                candidate.getUUID().toString(), level.getGameTime()))) {
-            npc.setTarget(hostile);
-            profile.lastAction = "engaging hostile " + hostile.getName().getString();
-            return true;
-        }
-        }
-
-        for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
-                npc.getBoundingBox().inflate(16.0D),
-                candidate -> candidate != npc && candidate.isAlive()
-                        && !NpcCombatTaskWatchdog.isRejected(profile,
-                                candidate.getUUID().toString(), level.getGameTime()))) {
-            NpcProfile otherProfile = data.profile(other.getUUID().toString());
-            if (otherProfile != null && NpcClanEngine.isHostileToNpc(data, profile, otherProfile)) {
-                npc.setTarget(other);
-                profile.lastAction = "fighting " + otherProfile.name;
-                return true;
-            }
-        }
-
-        for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class,
-                npc.getBoundingBox().inflate(14.0D), candidate -> !NpcCombatTaskWatchdog.isRejected(
-                        profile, candidate.getUUID().toString(), level.getGameTime()))) {
-            if (NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())) {
-                npc.setTarget(player);
-                profile.lastAction = "fighting " + player.getName().getString();
-                return true;
-            }
-        }
-        return false;
-    }
-
-
     /**
      * Only nearby or actively attacking hostiles may interrupt normal work. The
      * combat evaluator decides whether to fight or retreat before a target is assigned.
      */
-    private static boolean acquireNearbyHostile(ServerLevel level, SmartPlayerEntity npc,
-                                                  NpcProfile profile) {
-        for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(10.0D),
-                candidate -> candidate != npc && candidate.isAlive()
-                        && candidate instanceof Enemy
-                        && (candidate.getTarget() == null || candidate.getTarget() == npc)
-                        && !NpcCombatTaskWatchdog.isRejected(profile,
-                                candidate.getUUID().toString(), level.getGameTime()))) {
-            boolean directThreat = hostile.getTarget() == npc;
-            if (!directThreat && npc.distanceToSqr(hostile) > 9.0D) continue;
-            NpcCombatEvaluator.Decision decision = NpcCombatEvaluator.evaluate(level, npc, hostile);
-            if (decision == NpcCombatEvaluator.Decision.IGNORE) continue;
-            npc.setTarget(hostile);
-            profile.lastAction = decision == NpcCombatEvaluator.Decision.RETREAT
-                    ? "noticed a dangerous hostile and prepared to retreat"
-                    : "engaging a nearby hostile that is safe to fight";
-            return true;
-        }
-        return false;
-    }
-
-    private static boolean isHuntable(Animal animal) {
-        String id = BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).getPath();
-        return !animal.isBaby() && ("cow".equals(id) || "mooshroom".equals(id)
-                || "pig".equals(id) || "sheep".equals(id)
-                || "chicken".equals(id) || "rabbit".equals(id));
-    }
 
     private static void maintainHunger(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
         long now = level.getGameTime();
@@ -490,28 +387,6 @@ public final class LiveNpcBrain {
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     /** Test-facing locator for a loaded, supported and hazard-free descent block. */
     public static BlockPos findSafeNetherDescentTarget(ServerLevel level, SmartPlayerEntity npc,
                                                        BlockPos origin, NpcProfile profile) {
@@ -524,36 +399,18 @@ public final class LiveNpcBrain {
         return NpcResourceTargetPlanner.findSafeNetherDescentPosition(level, npc, origin, profile);
     }
 
-
-
-
-
-
-
     /**
      * Ancient debris is concentrated deep in the Nether rather than beside the roof-level
      * expedition waypoint. Search its actual generation band separately, but only in
      * already-loaded chunks and only while a diamond-tier pickaxe can mine it.
      */
 
-
-
-
     private static void craftFood(NpcProfile profile) {
         if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
     }
 
-
-
-
-
-
-
-
-
     private static void wanderNearby(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
         NpcExplorationPlanner.tickLive(level, npc, profile);
     }
-
 
 }
