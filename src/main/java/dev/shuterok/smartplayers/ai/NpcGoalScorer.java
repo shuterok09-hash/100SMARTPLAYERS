@@ -52,6 +52,10 @@ public final class NpcGoalScorer {
             modifiers.add("profession " + context.profession() + " preference " + signed(professionBonus));
         }
 
+        if ("food".equals(taskId)) {
+            modifiers.add("hunger " + context.hunger() + "%; stored food " + context.foodCount());
+        }
+
         if ("resource_gather".equals(taskId)) {
             if (context.inventorySlots() >= 30) {
                 score -= 24;
