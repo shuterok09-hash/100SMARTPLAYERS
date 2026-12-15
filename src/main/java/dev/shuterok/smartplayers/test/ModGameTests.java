@@ -1158,7 +1158,9 @@ public final class ModGameTests {
         level.setBlock(reachableCrop, Blocks.WHEAT.defaultBlockState()
                 .setValue(CropBlock.AGE, 7), 3);
 
-        UUID uuid = UUID.randomUUID();
+        long firstTick = level.getGameTime() + 1L;
+        UUID uuid = new UUID(UUID.randomUUID().getMostSignificantBits(),
+                Math.floorMod(1L - firstTick, 10L));
         NpcProfile profile = new NpcProfile(uuid.toString(), "Food Route Test", -1,
                 origin.getX(), floorY + 1, origin.getZ());
         profile.dimensionId = level.dimension().identifier().toString();
@@ -1182,48 +1184,55 @@ public final class ModGameTests {
         npc.setSmartPlayersEquipmentInitialized(true);
         npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
 
-        try {
-            require(level.addFreshEntity(npc), "server rejected food route NPC");
-            NpcPathfindingEngine.RoutePreviewResult blockedPreview =
-                    NpcPathfindingEngine.previewRouteResult(level, npc, profile, blockedCrop);
-            require(!blockedPreview.deferred() && !blockedPreview.reachable(),
-                    "bedrock cage unexpectedly exposes a real crop worksite; preview=" + blockedPreview
-                            + ", crop=" + blockedCrop + ", west=" + level.getBlockState(blockedCrop.west())
-                            + ", east=" + level.getBlockState(blockedCrop.east())
-                            + ", north=" + level.getBlockState(blockedCrop.north())
-                            + ", south=" + level.getBlockState(blockedCrop.south()));
-            NpcPathfindingEngine.RoutePreviewResult reachablePreview =
-                    NpcPathfindingEngine.previewRouteResult(level, npc, profile, reachableCrop);
-            require(reachablePreview.reachable(),
-                    "food test fixture's farther wheat is not reachable by A*: deferred="
-                            + reachablePreview.deferred() + ", npc=" + npc.blockPosition()
-                            + ", crop=" + reachableCrop + ", feet=" + level.getBlockState(reachableCrop)
-                            + ", floor=" + level.getBlockState(reachableBase)
-                            + ", approach=" + level.getBlockState(reachableCrop.west())
-                            + ", approachFloor=" + level.getBlockState(reachableCrop.west().below()));
-            NpcActionExecutor.Result result = NpcFoodActionExecutor.execute(
-                    level, npc, profile, data, level.getGameTime(), "food", true);
-            require(result.status() == NpcActionExecutor.Status.RUNNING,
-                    "food executor did not begin travelling to a reachable crop: "
-                            + result.status() + " / " + result.reason()
-                            + ", contract=" + result.contract()
-                            + ", lastAction=" + profile.lastAction
-                            + ", blockedRejected=" + npc.isRejectedTargetLog(blockedCrop, level.getGameTime())
-                            + ", reachableRejected=" + npc.isRejectedTargetLog(reachableCrop, level.getGameTime()));
-            require(result.contract() != null
-                            && reachableCrop.equals(result.contract().worksite()),
-                    "food planner committed to the nearest unreachable crop instead of the reachable one; "
-                            + "contract=" + result.contract() + ", blocked=" + blockedCrop
-                            + ", expected=" + reachableCrop + ", rejected="
-                            + npc.isRejectedTargetLog(blockedCrop, level.getGameTime()));
-            require(npc.isRejectedTargetLog(blockedCrop, level.getGameTime()),
-                    "unreachable nearby crop was not remembered for retry backoff");
-        } finally {
-            npc.discard();
-            data.profiles.remove(profile.uuid);
-            data.changed();
-        }
-        helper.succeed();
+        require(level.addFreshEntity(npc), "server rejected food route NPC");
+        // Navigation is intentionally evaluated after the entity has completed one
+        // real world tick. A just-created mob has not initialized its on-ground/path
+        // navigation state yet; treating that spawn frame as an unreachable route would
+        // poison the resource blacklist with a false failure.
+        helper.runAfterDelay(1, () -> {
+            try {
+                NpcPathfindingEngine.RoutePreviewResult blockedPreview =
+                        NpcPathfindingEngine.previewRouteResult(level, npc, profile, blockedCrop);
+                require(!blockedPreview.deferred() && !blockedPreview.reachable(),
+                        "bedrock cage unexpectedly exposes a real crop worksite; preview=" + blockedPreview
+                                + ", crop=" + blockedCrop + ", west=" + level.getBlockState(blockedCrop.west())
+                                + ", east=" + level.getBlockState(blockedCrop.east())
+                                + ", north=" + level.getBlockState(blockedCrop.north())
+                                + ", south=" + level.getBlockState(blockedCrop.south()));
+                NpcPathfindingEngine.RoutePreviewResult reachablePreview =
+                        NpcPathfindingEngine.previewRouteResult(level, npc, profile, reachableCrop);
+                require(reachablePreview.reachable(),
+                        "food test fixture's farther wheat is not reachable by A*: deferred="
+                                + reachablePreview.deferred() + ", npc=" + npc.blockPosition()
+                                + ", crop=" + reachableCrop + ", preview=" + reachablePreview
+                                + ", feet=" + level.getBlockState(reachableCrop)
+                                + ", floor=" + level.getBlockState(reachableBase)
+                                + ", approach=" + level.getBlockState(reachableCrop.west())
+                                + ", approachFloor=" + level.getBlockState(reachableCrop.west().below()));
+                NpcActionExecutor.Result result = NpcFoodActionExecutor.execute(
+                        level, npc, profile, data, level.getGameTime(), "food", true);
+                require(result.status() == NpcActionExecutor.Status.RUNNING,
+                        "food executor did not begin travelling to a reachable crop: "
+                                + result.status() + " / " + result.reason()
+                                + ", contract=" + result.contract()
+                                + ", lastAction=" + profile.lastAction
+                                + ", blockedRejected=" + npc.isRejectedTargetLog(blockedCrop, level.getGameTime())
+                                + ", reachableRejected=" + npc.isRejectedTargetLog(reachableCrop, level.getGameTime()));
+                require(result.contract() != null
+                                && reachableCrop.equals(result.contract().worksite()),
+                        "food planner committed to the nearest unreachable crop instead of the reachable one; "
+                                + "contract=" + result.contract() + ", blocked=" + blockedCrop
+                                + ", expected=" + reachableCrop + ", rejected="
+                                + npc.isRejectedTargetLog(blockedCrop, level.getGameTime()));
+                require(npc.isRejectedTargetLog(blockedCrop, level.getGameTime()),
+                        "unreachable nearby crop was not remembered for retry backoff");
+            } finally {
+                npc.discard();
+                data.profiles.remove(profile.uuid);
+                data.changed();
+            }
+            helper.succeed();
+        });
     }
 
     private static void verifyNavigationProgressRequiresApproach(GameTestHelper helper) {
