@@ -60,9 +60,7 @@ public record NpcLiveGoalAvailability(
 
         boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                 level.dimension().identifier().toString());
-        int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
-        int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
-        boolean needsFood = profile.hunger < foodThreshold && profile.totalFood() < foodReserve;
+        boolean needsFood = NpcSurvivalGoalPolicy.needsFood(profile);
         boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
                 && now >= profile.nextHomeBuildAttempt
                 && NpcHouseBuilder.nextAffordableTier(profile) == 1;
