@@ -202,7 +202,7 @@ public final class NpcMobCombatSimulator {
             String damageKind = switch (attacker) {
                 case "blaze", "magma_cube" -> "fire";
                 case "ghast" -> "blast";
-                case "skeleton", "wither_skeleton", "ghast" -> "projectile";
+                case "skeleton" -> "projectile";
                 default -> "generic";
             };
             int enchantProtection = NpcArmorCrafting.protectionEnchantmentPoints(
