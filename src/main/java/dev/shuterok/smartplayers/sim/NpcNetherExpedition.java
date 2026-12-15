@@ -41,6 +41,7 @@ public final class NpcNetherExpedition {
     private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
     private static final String STRUCTURE_CHEST_NEXT_SCAN = "nether_structure_chest_next_scan";
     private static final String STRUCTURE_CHEST_SWEEP_STEP = "nether_structure_chest_sweep_step";
+    private static final String BARTER_ITEM = "nether_barter_item_uuid";
     private static final int STRUCTURE_CHEST_SEARCH_RADIUS = 8;
     private static final int STRUCTURE_CHEST_VERTICAL_RADIUS = 16;
     // A persisted 5x5 sweep covers large fortress/bastion footprints without scanning
@@ -642,6 +643,19 @@ public final class NpcNetherExpedition {
                 || !state(profile).equals("exploring")
                 || profile.countItem("minecraft:gold_ingot") <= 0) return;
         long last = readLong(profile, "nether_last_barter", 0L);
+        String outstandingId = sites(profile).getOrDefault(BARTER_ITEM, "");
+        if (!outstandingId.isBlank()) {
+            boolean stillExists = false;
+            try {
+                var outstanding = level.getEntity(java.util.UUID.fromString(outstandingId));
+                stillExists = outstanding instanceof ItemEntity item && item.isAlive();
+            } catch (IllegalArgumentException ignored) {
+                sites(profile).remove(BARTER_ITEM);
+            }
+            // Once a Piglin picks up the gold, give vanilla bartering ample time to finish.
+            if (stillExists || now - last < 2_400L) return;
+            sites(profile).remove(BARTER_ITEM);
+        }
         if (now - last < 200L) return;
 
         var piglins = level.getEntitiesOfClass(
@@ -662,7 +676,14 @@ public final class NpcNetherExpedition {
             return;
         }
         writeLong(profile, "nether_last_barter", now);
+        sites(profile).put(BARTER_ITEM, gold.getUUID().toString());
         profile.lastAction = "offered a real gold ingot to a Piglin for vanilla bartering";
+    }
+
+    /** Excludes an NPC's own active barter offer from ordinary ground-item pickup. */
+    public static boolean isBarterItem(NpcProfile profile, ItemEntity item) {
+        return profile != null && item != null
+                && item.getUUID().toString().equals(sites(profile).getOrDefault(BARTER_ITEM, ""));
     }
 
     private static boolean expeditionMiner(NpcProfile profile) {

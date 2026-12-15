@@ -1403,7 +1403,8 @@ public final class LiveNpcBrain {
             double bestScore = -Double.MAX_VALUE;
             for (ItemEntity candidate : level.getEntitiesOfClass(ItemEntity.class,
                     npc.getBoundingBox().inflate(9.0D),
-                    entity -> entity.isAlive() && !entity.getItem().isEmpty())) {
+                    entity -> entity.isAlive() && !entity.getItem().isEmpty()
+                            && !NpcNetherExpedition.isBarterItem(profile, entity))) {
                 ItemStack stack = candidate.getItem();
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 int score = NpcItemPickupPolicy.score(itemId, profile.profession,
