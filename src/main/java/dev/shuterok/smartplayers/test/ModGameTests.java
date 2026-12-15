@@ -413,15 +413,33 @@ public final class ModGameTests {
                 "NPC did not make an idle hostile mob retaliate");
         require(zombie.getTarget() == npc, "hostile mob did not target the NPC after engagement");
 
+        SmartPlayerEntity hoglinOpponent =
+                ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(hoglinOpponent != null, "second NPC could not be created for Hoglin combat test");
+        hoglinOpponent.initializeProfile("HoglinCombatTest", -1);
+        hoglinOpponent.snapTo(origin.getX() + 20.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(hoglinOpponent), "server rejected Hoglin combat NPC");
+
         Hoglin hoglin = (Hoglin) BuiltInRegistries.ENTITY_TYPE
                 .getValue(Identifier.parse("minecraft:hoglin"))
                 .create(level, EntitySpawnReason.EVENT);
-        require(hoglin != null, "Hoglin could not be created for Nether combat test");
-        hoglin.snapTo(origin.getX() + 5.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(hoglin != null && hoglin instanceof net.minecraft.world.entity.monster.Enemy,
+                "Hoglin must be a live vanilla Enemy implementation");
+        hoglin.snapTo(origin.getX() + 23.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
         require(level.addFreshEntity(hoglin), "server rejected hostile Hoglin entity");
-        require(NpcCombatEngagement.engageUnclaimedEnemy(npc, hoglin),
-                "NPC did not recognize a hostile Enemy that is not a Monster subclass");
-        require(hoglin.getTarget() == npc, "Hoglin did not retaliate against the engaging NPC");
+        hoglin.setTarget(null);
+        require(hoglinOpponent.isAlive() && hoglin.isAlive() && hoglin.getTarget() == null,
+                "Hoglin test fixture was not alive and idle before engagement: npcAlive="
+                        + hoglinOpponent.isAlive() + ", hoglinAlive=" + hoglin.isAlive()
+                        + ", existingTarget=" + hoglin.getTarget());
+        boolean hoglinEngaged = NpcCombatEngagement.engageUnclaimedEnemy(hoglinOpponent, hoglin);
+        require(hoglinEngaged,
+                "NPC did not engage idle Hoglin Enemy: npcAlive=" + hoglinOpponent.isAlive()
+                        + ", hoglinAlive=" + hoglin.isAlive() + ", isEnemy="
+                        + (hoglin instanceof net.minecraft.world.entity.monster.Enemy)
+                        + ", existingTarget=" + hoglin.getTarget());
+        require(hoglin.getTarget() == hoglinOpponent,
+                "Hoglin did not retaliate against the engaging NPC");
         helper.succeed();
     }
 
@@ -458,15 +476,24 @@ public final class ModGameTests {
         require(profile.richInventory.stream().anyMatch(stack -> "minecraft:bow".equals(stack.itemId)
                         && stack.toItemStack(level.registryAccess()).getDamageValue() == 1),
                 "ranged attack did not persist actual bow durability");
-        List<Arrow> fired = level.getEntitiesOfClass(Arrow.class,
-                npc.getBoundingBox().inflate(32.0D), arrow -> arrow.getOwner() == npc);
-        require(fired.size() == 1 && fired.getFirst().getPickupItemStackOrigin().is(Items.ARROW),
-                "ranged combat did not spawn a real server-owned arrow projectile");
-
-        helper.runAfterDelay(8, () -> {
-            require(zombie.getHealth() < zombieHealth,
-                    "real arrow projectile did not damage the hostile target");
-            helper.succeed();
+        helper.runAfterDelay(1, () -> {
+            List<Arrow> fired = level.getEntitiesOfClass(Arrow.class,
+                    npc.getBoundingBox().inflate(64.0D, 64.0D, 64.0D),
+                    arrow -> arrow.getOwner() == npc);
+            require(fired.size() == 1,
+                    "ranged combat did not register exactly one server-owned arrow; found "
+                            + fired.size() + ", owner-matched="
+                            + level.getEntitiesOfClass(Arrow.class,
+                                npc.getBoundingBox().inflate(64.0D, 64.0D, 64.0D),
+                                arrow -> arrow.getOwner() == npc).size());
+            require(fired.getFirst().getPickupItemStackOrigin().is(Items.ARROW),
+                    "server-owned projectile did not retain the real vanilla arrow pickup item: "
+                            + fired.getFirst().getPickupItemStackOrigin());
+            helper.runAfterDelay(8, () -> {
+                require(zombie.getHealth() < zombieHealth,
+                        "real arrow projectile did not damage the hostile target");
+                helper.succeed();
+            });
         });
     }
 

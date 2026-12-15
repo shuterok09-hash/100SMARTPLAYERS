@@ -67,6 +67,7 @@ public final class NpcRangedCombat {
 
         Arrow arrow = new Arrow(level, npc, new ItemStack(Items.ARROW), bow.copy());
         arrow.setPos(origin.x, origin.y, origin.z);
+        arrow.setOwner(npc);
         arrow.setBaseDamage(2.0D);
         arrow.shoot(aim.x, aim.y, aim.z, 3.0F, 0.5F);
 
