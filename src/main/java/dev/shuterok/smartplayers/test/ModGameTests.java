@@ -1184,6 +1184,15 @@ public final class ModGameTests {
 
         try {
             require(level.addFreshEntity(npc), "server rejected food route NPC");
+            NpcPathfindingEngine.RoutePreviewResult reachablePreview =
+                    NpcPathfindingEngine.previewPositionRouteResult(level, npc, profile, reachableCrop);
+            require(reachablePreview.reachable(),
+                    "food test fixture's farther wheat is not reachable by A*: deferred="
+                            + reachablePreview.deferred() + ", npc=" + npc.blockPosition()
+                            + ", crop=" + reachableCrop + ", feet=" + level.getBlockState(reachableCrop)
+                            + ", floor=" + level.getBlockState(reachableBase)
+                            + ", approach=" + level.getBlockState(reachableCrop.west())
+                            + ", approachFloor=" + level.getBlockState(reachableCrop.west().below()));
             NpcActionExecutor.Result result = NpcFoodActionExecutor.execute(
                     level, npc, profile, data, level.getGameTime(), "food", true);
             require(result.status() == NpcActionExecutor.Status.RUNNING,
