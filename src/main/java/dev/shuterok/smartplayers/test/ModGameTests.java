@@ -1567,6 +1567,7 @@ public final class ModGameTests {
                 throw new IllegalStateException("respawned NPC was not materialized; alive="
                         + restoredProfile.alive + ", uuid=" + restoredProfile.uuid
                         + ", existing=" + level.getEntity(UUID.fromString(npcId))
+                        + ", lastAction=" + restoredProfile.lastAction
                         + ", probeLoaded=" + level.hasChunkAt(probe)
                         + ", feet=" + feet + ", feetBlock=" + level.getBlockState(feet)
                         + ", headBlock=" + level.getBlockState(feet.above())
