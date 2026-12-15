@@ -14,6 +14,9 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 /**
  * Executes the survival food-gathering objective independently of the live brain.
@@ -23,6 +26,12 @@ public final class NpcFoodActionExecutor {
     private static final int SEARCH_RADIUS = 12;
     private static final long ACTION_TIMEOUT = 1_200L;
     private static final long REJECTED_SOURCE_COOLDOWN = 200L;
+    private static final int MAX_ROUTE_PREVIEWS_PER_TICK = 4;
+    private static final double ROUTE_DISTANCE_TIE_BREAKER = 0.02D;
+
+    private record FoodCandidate(BlockPos position, double distanceSquared) { }
+
+    private record FoodSourceSelection(BlockPos target, boolean deferred) { }
 
     private NpcFoodActionExecutor() {
     }
@@ -45,9 +54,15 @@ public final class NpcFoodActionExecutor {
                     null, "food action context is incomplete");
         }
 
-        BlockPos source = findNearestFoodSource(level, npc, npc.blockPosition(), now);
+        FoodSourceSelection selection = findNearestFoodSource(level, npc, npc.blockPosition(), now);
+        if (selection.deferred()) {
+            NpcTaskPlanner.renew(profile, now, ACTION_TIMEOUT);
+            return new NpcActionExecutor.Result(NpcActionExecutor.Status.RUNNING,
+                    null, "waiting for the shared A* budget before choosing a food source");
+        }
+        BlockPos source = selection.target();
         if (source == null) {
-            fail(profile, data, now, "no mature food source was found");
+            fail(profile, data, now, "no reachable mature food source was found");
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
                     null, "no reachable mature food source was found");
         }
@@ -66,6 +81,7 @@ public final class NpcFoodActionExecutor {
             if (route == NpcPathfindingEngine.NavigationResult.BLOCKED
                     || npc.isNavigationStuck(source, now)) {
                 npc.rejectTargetLog(source, now + REJECTED_SOURCE_COOLDOWN);
+                npc.setPathfindingGoal(null);
                 npc.getNavigation().stop();
                 npc.resetNavigationProgress();
                 fail(profile, data, now, "changed task after an unreachable food source");
@@ -81,21 +97,32 @@ public final class NpcFoodActionExecutor {
         npc.resetNavigationProgress();
         npc.getNavigation().stop();
         if (!harvestFoodSource(level, source, profile, data)) {
+            npc.rejectTargetLog(source, now + REJECTED_SOURCE_COOLDOWN);
+            npc.setPathfindingGoal(null);
             fail(profile, data, now, "food source changed before harvest; selecting another source");
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
                     contract, "food source was no longer harvestable");
         }
 
+        npc.setPathfindingGoal(null);
         NpcTaskPlanner.complete(profile);
         data.changed();
         return new NpcActionExecutor.Result(NpcActionExecutor.Status.COMPLETED,
                 contract, "harvested a real mature food source");
     }
 
-    private static BlockPos findNearestFoodSource(ServerLevel level, SmartPlayerEntity npc,
-                                                   BlockPos origin, long now) {
-        BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
+    private static FoodSourceSelection findNearestFoodSource(ServerLevel level, SmartPlayerEntity npc,
+                                                               BlockPos origin, long now) {
+        // Keep following a previously selected crop/berry while it remains valid. This
+        // avoids spending a new A* search every tick during a long walk to the same farm.
+        BlockPos activeGoal = npc.getPathfindingGoal();
+        if (activeGoal != null && level.hasChunkAt(activeGoal)
+                && !npc.isRejectedTargetLog(activeGoal, now)
+                && isMatureFoodSource(level.getBlockState(activeGoal))) {
+            return new FoodSourceSelection(activeGoal.immutable(), false);
+        }
+
+        List<FoodCandidate> candidates = new ArrayList<>();
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
@@ -109,14 +136,54 @@ public final class NpcFoodActionExecutor {
 
                     double distance = candidate.distToCenterSqr(
                             origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
-                    if (distance < bestDistance) {
-                        best = candidate.immutable();
-                        bestDistance = distance;
-                    }
+                    candidates.add(new FoodCandidate(candidate.immutable(), distance));
                 }
             }
         }
-        return best;
+
+        candidates.sort(Comparator.comparingDouble(FoodCandidate::distanceSquared)
+                .thenComparingLong(candidate -> candidate.position().asLong()));
+
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        int checked = 0;
+        for (FoodCandidate candidate : candidates) {
+            if (checked >= MAX_ROUTE_PREVIEWS_PER_TICK) break;
+            checked++;
+
+            NpcPathfindingEngine.RoutePreviewResult preview =
+                    NpcPathfindingEngine.previewPositionRouteResult(
+                            level, npc, profile, candidate.position());
+            if (preview.deferred()) {
+                // A shared pathfinding budget is temporary pressure, not evidence that
+                // this crop is unreachable. Keep a result already proven reachable;
+                // otherwise leave the food task active and retry next tick.
+                return best == null
+                        ? new FoodSourceSelection(null, true)
+                        : new FoodSourceSelection(best, false);
+            }
+            if (!preview.reachable()) {
+                npc.rejectTargetLog(candidate.position(), now + REJECTED_SOURCE_COOLDOWN);
+                continue;
+            }
+
+            double score = preview.preview().totalCost()
+                    + candidate.distanceSquared() * ROUTE_DISTANCE_TIE_BREAKER;
+            if (score < bestScore
+                    || (Double.compare(score, bestScore) == 0
+                        && (best == null || candidate.position().asLong() < best.asLong()))) {
+                best = candidate.position();
+                bestScore = score;
+            }
+        }
+
+        if (best != null) return new FoodSourceSelection(best, false);
+        if (checked < candidates.size()) {
+            // The bounded shortlist was exhausted before all remaining sources could be
+            // inspected. Retry on the next tick instead of failing a viable food objective.
+            return new FoodSourceSelection(null, true);
+        }
+        return new FoodSourceSelection(null, false);
     }
 
     private static boolean isMatureFoodSource(BlockState state) {
