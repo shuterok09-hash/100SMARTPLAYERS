@@ -5,10 +5,11 @@ import dev.shuterok.smartplayers.data.NpcResourcePool;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 
 /**
- * Shared depletion and regrowth for off-screen harvesting.
+ * Shared depletion and regrowth for physical and off-screen harvesting.
  *
- * <p>NPCs in the same biome and 64x64 region consume the same pool. Real loaded chunks
- * continue to use actual blocks, drops and vanilla regrowth instead of this abstraction.</p>
+ * <p>NPCs in the same biome and 64x64 region consume the same pool. Loaded chunks remain
+ * authoritative for whether a physical harvest can happen; its result also debits this
+ * ledger so the same NPC cannot receive a second resource allowance after unloading.</p>
  */
 public final class NpcResourceLedger {
     private NpcResourceLedger() {
