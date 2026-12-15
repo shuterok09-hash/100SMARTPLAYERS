@@ -95,31 +95,41 @@ public final class NpcNetherExpedition {
      */
     public static boolean preparePortalMaterials(ServerLevel level, SmartPlayerEntity npc,
                                                  NpcProfile profile) {
-        if (level == null || profile == null || !needsObsidian(profile)
+        if (level == null || profile == null
                 || !NpcDimensionPolicy.OVERWORLD.equals(level.dimension().identifier().toString())) return false;
         long now = level.getGameTime();
         if (now < readLong(profile, "nether_material_next_action", 0L)) return false;
         writeLong(profile, "nether_material_next_action", now + 100L);
-        BlockPos origin = npc == null ? new BlockPos(profile.x, profile.y, profile.z) : npc.blockPosition();
 
         String ownedWater = sites(profile).getOrDefault("nether_expedition_water", "");
-        BlockPos waterSource = decodePosition(ownedWater);
-        if (waterSource != null && level.hasChunkAt(waterSource)
-                && level.getBlockState(waterSource).is(Blocks.WATER)
-                && level.getFluidState(waterSource).isSource()) {
-            if (hasAdjacentObsidian(level, waterSource)
-                    && profile.countItem("minecraft:bucket") > 0
-                    && profile.canAddItem("minecraft:water_bucket", 1)
-                    && profile.takeItem("minecraft:bucket", 1)) {
-                level.setBlock(waterSource, Blocks.AIR.defaultBlockState(), 3);
-                profile.addItem("minecraft:water_bucket", 1);
+        if (!ownedWater.isBlank()) {
+            BlockPos waterSource = decodePosition(ownedWater);
+            if (waterSource == null) {
                 sites(profile).remove("nether_expedition_water");
-                profile.lastAction = "recovered the water bucket after forming real obsidian";
-                return true;
+            } else if (!level.hasChunkAt(waterSource)) {
+                // Keep the ownership record until the naturally loaded chunk returns.
+                return false;
+            } else if (level.getBlockState(waterSource).is(Blocks.WATER)
+                    && level.getFluidState(waterSource).isSource()) {
+                if (hasAdjacentObsidian(level, waterSource)
+                        && profile.countItem("minecraft:bucket") > 0
+                        && profile.canAddItem("minecraft:water_bucket", 1)
+                        && profile.takeItem("minecraft:bucket", 1)) {
+                    level.setBlock(waterSource, Blocks.AIR.defaultBlockState(), 3);
+                    profile.addItem("minecraft:water_bucket", 1);
+                    sites(profile).remove("nether_expedition_water");
+                    profile.lastAction = "recovered the water bucket after forming real obsidian";
+                    return true;
+                }
+                return false;
+            } else {
+                sites(profile).remove("nether_expedition_water");
             }
-            return false;
         }
-        if (!ownedWater.isBlank()) sites(profile).remove("nether_expedition_water");
+
+        // Finish restoring any placed water above before deciding whether more obsidian is needed.
+        if (!needsObsidian(profile)) return false;
+        BlockPos origin = npc == null ? new BlockPos(profile.x, profile.y, profile.z) : npc.blockPosition();
 
         if (profile.countItem("minecraft:water_bucket") > 0) {
             LavaContact contact = findLavaContact(level, origin);
