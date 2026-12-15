@@ -149,6 +149,50 @@ public final class NpcActionExecutor {
     }
 
     /**
+     * Start a new construction project selected by the goal controller, then hand the
+     * active blueprint to the common bounded construction executor.
+     */
+    public static Result executeConstructionProject(
+            ServerLevel level,
+            SmartPlayerEntity npc,
+            NpcProfile profile,
+            SmartPlayersSavedData data,
+            long now,
+            String goalId,
+            boolean eligible
+    ) {
+        if (!eligible || !("starter_home".equals(goalId) || "house_upgrade".equals(goalId)
+                || "facility_build".equals(goalId))) {
+            return Result.notHandled();
+        }
+        if (level == null || npc == null || profile == null || data == null) {
+            return new Result(Status.FAILED, null, "construction project context is incomplete");
+        }
+
+        if ("starter_home".equals(goalId)) {
+            boolean started = NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
+            if (started && NpcHouseBuilder.isConstructing(profile)) {
+                return executeConstructionTask(level, npc, profile, data, now);
+            }
+            NpcTaskPlanner.fail(profile, now);
+            data.changed();
+            return new Result(Status.FAILED, null, "starter home construction could not be started");
+        }
+
+        if ("house_upgrade".equals(goalId)) {
+            NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
+            return NpcHouseBuilder.isConstructing(profile)
+                    ? executeConstructionTask(level, npc, profile, data, now)
+                    : Result.notHandled();
+        }
+
+        NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        return NpcSettlementBuilder.isConstructing(profile)
+                ? executeConstructionTask(level, npc, profile, data, now)
+                : Result.notHandled();
+    }
+
+    /**
      * Execute one bounded construction step for an active house or settlement project.
      * The builder owns blueprint rules; this executor owns travel and progress feedback.
      */
