@@ -38,6 +38,7 @@ public final class NpcResourceActionExecutor {
             NpcProfile profile,
             SmartPlayersSavedData data,
             long now,
+            String goalId,
             BlockPos target
     ) {
         if (target == null) {
@@ -54,7 +55,8 @@ public final class NpcResourceActionExecutor {
         long deadlineAt = profile.activeTaskDeadline > issuedAt
                 ? profile.activeTaskDeadline : now + TASK_TIMEOUT;
         NpcActionExecutor.ActionContract contract = new NpcActionExecutor.ActionContract(
-                "resource_gather", target, issuedAt, deadlineAt, 2.25D, 1.0D);
+                goalId == null || goalId.isBlank() ? "resource_gather" : goalId,
+                target, issuedAt, deadlineAt, 2.25D, 1.0D);
 
         NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
                 level, npc, profile, target, contract.speed());
@@ -110,7 +112,6 @@ public final class NpcResourceActionExecutor {
         LiveNpcBrain.equipTool(npc, profile);
         npc.setTargetLog(null);
         npc.setNextResourceSearch(now + 1L);
-        if (descentBlock) npc.setNextResourceSearch(now + 1L);
         data.changed();
         return new NpcActionExecutor.Result(NpcActionExecutor.Status.COMPLETED,
                 contract, "harvested " + blockId + " and collected its real drops");
