@@ -28,6 +28,8 @@ import net.minecraft.world.level.pathfinder.Path;
 public final class NpcResourceTargetPlanner {
     private static final int SEARCH_RADIUS = 12;
     private static final String NETHER_DEBRIS_TARGET_KEY = "nether_ancient_debris_target";
+    private static final long REJECTED_TREE_COOLDOWN = 200L;
+    private static final int MAX_TREE_ROUTE_PREVIEWS = 5;
 
     private NpcResourceTargetPlanner() {
     }
@@ -36,6 +38,12 @@ public final class NpcResourceTargetPlanner {
         public Selection {
             target = target == null ? null : target.immutable();
             reason = reason == null ? "" : reason;
+        }
+    }
+
+    private record LogSearch(BlockPos target, boolean deferred) {
+        private LogSearch {
+            target = target == null ? null : target.immutable();
         }
     }
 
@@ -63,17 +71,27 @@ public final class NpcResourceTargetPlanner {
             if ("strategic_progression".equals(selectedTask)) {
                 if (NpcStrategicPlanner.needsWoodForPickaxe(profile)
                         || !NpcToolCrafting.hasPickaxeAtTier(profile, 1)) {
-                    target = findNearestLog(level, npc, profile, npc.blockPosition());
+                    LogSearch logs = findNearestLog(level, npc, profile, npc.blockPosition(), now);
+                    if (logs.deferred()) return deferResourceSearch(profile, data, now);
+                    target = logs.target();
                 } else if (NpcStrategicPlanner.needsCobblestone(profile)) {
                     target = findNearestStone(level, npc, npc.blockPosition());
                 } else if (NpcStrategicPlanner.needsIronOre(level, profile)) {
-                    target = NpcToolCrafting.hasPickaxeAtTier(profile, 2)
-                            ? findNearestOre(level, npc, npc.blockPosition(), profile)
-                            : findNearestLog(level, npc, profile, npc.blockPosition());
+                    if (NpcToolCrafting.hasPickaxeAtTier(profile, 2)) {
+                        target = findNearestOre(level, npc, npc.blockPosition(), profile);
+                    } else {
+                        LogSearch logs = findNearestLog(level, npc, profile, npc.blockPosition(), now);
+                        if (logs.deferred()) return deferResourceSearch(profile, data, now);
+                        target = logs.target();
+                    }
                 } else if (NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)) {
-                    target = NpcToolCrafting.hasPickaxeAtTier(profile, 2)
-                            ? findNearestOre(level, npc, npc.blockPosition(), profile)
-                            : findNearestLog(level, npc, profile, npc.blockPosition());
+                    if (NpcToolCrafting.hasPickaxeAtTier(profile, 2)) {
+                        target = findNearestOre(level, npc, npc.blockPosition(), profile);
+                    } else {
+                        LogSearch logs = findNearestLog(level, npc, profile, npc.blockPosition(), now);
+                        if (logs.deferred()) return deferResourceSearch(profile, data, now);
+                        target = logs.target();
+                    }
                 }
             }
 
@@ -156,7 +174,9 @@ public final class NpcResourceTargetPlanner {
                 target = findNearestStone(level, npc, npc.blockPosition());
             }
             if (target == null && !"strategic_progression".equals(selectedTask)) {
-                target = findNearestLog(level, npc, profile, npc.blockPosition());
+                LogSearch logs = findNearestLog(level, npc, profile, npc.blockPosition(), now);
+                if (logs.deferred()) return deferResourceSearch(profile, data, now);
+                target = logs.target();
             }
 
             npc.setNextResourceSearch(now + 100L);
@@ -606,8 +626,8 @@ public final class NpcResourceTargetPlanner {
         return best;
     }
 
-    private static BlockPos findNearestLog(ServerLevel level, SmartPlayerEntity npc,
-                                               NpcProfile profile, BlockPos origin) {
+    private static LogSearch findNearestLog(ServerLevel level, SmartPlayerEntity npc,
+                                                  NpcProfile profile, BlockPos origin, long now) {
         // First collect and rank distinct tree trunks cheaply. A tree is not accepted
         // merely because its log is close: the route planner must find a real worksite.
         java.util.Map<BlockPos, Double> candidates = new java.util.HashMap<>();
@@ -631,7 +651,7 @@ public final class NpcResourceTargetPlanner {
                                 || !level.getBlockState(below).is(BlockTags.LOGS)) break;
                         trunk = below;
                     }
-                    if (npc.isRejectedTargetLog(trunk, level.getGameTime())) continue;
+                    if (npc.isRejectedTargetLog(trunk, now)) continue;
                     double distance = trunk.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
                     candidates.merge(trunk.immutable(), distance, Math::min);
@@ -645,25 +665,43 @@ public final class NpcResourceTargetPlanner {
                 .thenComparingLong(entry -> entry.getKey().asLong()));
 
         // Evaluate a bounded shortlist by actual A* route cost, not straight-line distance.
-        // Each preview considers all safe side/top worksites around that trunk, including
-        // small climbs, foliage clearing and the real cost of placing support blocks.
+        // A budget deferral is not a failed route and must never reject a real tree.
         BlockPos bestTarget = null;
         double bestScore = Double.MAX_VALUE;
         int checked = 0;
         for (java.util.Map.Entry<BlockPos, Double> candidate : ranked) {
-            if (checked++ >= 5) break;
-            NpcPathfindingEngine.RoutePreview route = NpcPathfindingEngine.previewRoute(
-                    level, npc, profile, candidate.getKey());
-            if (route == null) continue;
+            if (checked >= MAX_TREE_ROUTE_PREVIEWS) break;
+            checked++;
+            NpcPathfindingEngine.RoutePreviewResult result =
+                    NpcPathfindingEngine.previewRouteResult(level, npc, profile, candidate.getKey());
+            if (result.deferred()) {
+                return new LogSearch(bestTarget, bestTarget == null);
+            }
+            if (!result.reachable()) {
+                npc.rejectTargetLog(candidate.getKey(), now + REJECTED_TREE_COOLDOWN);
+                continue;
+            }
 
-            // Prefer a cheap route, using straight-line distance only as a gentle tie-breaker.
+            NpcPathfindingEngine.RoutePreview route = result.preview();
             double score = route.totalCost() + candidate.getValue() * 0.02D;
-            if (score < bestScore) {
+            if (score < bestScore
+                    || (Double.compare(score, bestScore) == 0
+                        && (bestTarget == null || candidate.getKey().asLong() < bestTarget.asLong()))) {
                 bestScore = score;
                 bestTarget = candidate.getKey();
             }
         }
-        return bestTarget;
+
+        if (bestTarget != null) return new LogSearch(bestTarget, false);
+        return new LogSearch(null, checked < ranked.size());
     }
 
+    private static Selection deferResourceSearch(NpcProfile profile,
+                                                  SmartPlayersSavedData data, long now) {
+        String reason = "waiting for the shared A* pathfinding budget before selecting a tree";
+        NpcTaskPlanner.renew(profile, now, 1_200L);
+        profile.lastAction = reason;
+        data.changed();
+        return new Selection(null, true, reason);
+    }
 }
