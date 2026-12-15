@@ -6,6 +6,8 @@ import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.ai.NpcResourceTargetPlanner;
+import dev.shuterok.smartplayers.ai.NpcFoodActionExecutor;
+import dev.shuterok.smartplayers.ai.NpcActionExecutor;
 import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.ai.NpcRangedCombat;
@@ -138,6 +140,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_river_hostile_does_not_interrupt_gathering",
                     () -> ModGameTests::verifyRiverHostileDoesNotInterruptGathering);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FOOD_ROUTE_SELECTION =
+            TEST_FUNCTIONS.register("npc_food_selects_reachable_source",
+                    () -> ModGameTests::verifyFoodSelectsReachableSource);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_PROGRESS =
             TEST_FUNCTIONS.register("npc_navigation_requires_approach_progress",
                     () -> ModGameTests::verifyNavigationProgressRequiresApproach);
@@ -261,6 +267,7 @@ public final class ModGameTests {
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
+        registerTest(event, "npc_food_selects_reachable_source", FOOD_ROUTE_SELECTION, data);
         registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
         registerTest(event, "npc_navigation_requires_approach_progress", NAVIGATION_PROGRESS, data);
         registerTest(event, "npc_navigation_remembers_rejected_resources", NAVIGATION_REJECTION_MEMORY, data);
@@ -1110,6 +1117,92 @@ public final class ModGameTests {
             data.changed();
             throw exception;
         }
+    }
+
+    /**
+     * A closer mature crop sealed behind bedrock must not beat a farther reachable crop.
+     * The selected ActionContract must point at the reachable worksite, not just the nearest block.
+     */
+    private static void verifyFoodSelectsReachableSource(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(920, floorY, 920);
+        level.getChunkAt(origin);
+
+        for (int dx = -2; dx <= 7; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos blockedBase = origin.offset(3, 0, 0);
+        BlockPos blockedCrop = blockedBase.above();
+        level.setBlock(blockedBase, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(blockedCrop, Blocks.WHEAT.defaultBlockState()
+                .setValue(CropBlock.AGE, 7), 3);
+
+        // Seal every adjacent standing cell around the nearer crop. The wheat itself is
+        // not a valid feet block, and its farmland does not provide an alternate approach.
+        for (int dx = 2; dx <= 4; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 3 && dz == 0) continue;
+                level.setBlock(origin.offset(dx, 1, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 2, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos reachableBase = origin.offset(7, 0, 0);
+        BlockPos reachableCrop = reachableBase.above();
+        level.setBlock(reachableBase, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(reachableCrop, Blocks.WHEAT.defaultBlockState()
+                .setValue(CropBlock.AGE, 7), 3);
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Food Route Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "farmer";
+        profile.hunger = 20;
+        profile.activeTask = "food";
+        profile.activeTaskSince = level.getGameTime();
+        profile.activeTaskDeadline = level.getGameTime() + 1_200L;
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create food route NPC");
+            return;
+        }
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        try {
+            require(level.addFreshEntity(npc), "server rejected food route NPC");
+            NpcActionExecutor.Result result = NpcFoodActionExecutor.execute(
+                    level, npc, profile, data, level.getGameTime(), "food", true);
+            require(result.status() == NpcActionExecutor.Status.RUNNING,
+                    "food executor did not begin travelling to a reachable crop: "
+                            + result.status() + " / " + result.reason());
+            require(result.contract() != null
+                            && reachableCrop.equals(result.contract().worksite()),
+                    "food planner committed to the nearest unreachable crop instead of the reachable one; "
+                            + "contract=" + result.contract() + ", blocked=" + blockedCrop
+                            + ", expected=" + reachableCrop + ", rejected="
+                            + npc.isRejectedTargetLog(blockedCrop, level.getGameTime()));
+            require(npc.isRejectedTargetLog(blockedCrop, level.getGameTime()),
+                    "unreachable nearby crop was not remembered for retry backoff");
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+        }
+        helper.succeed();
     }
 
     private static void verifyNavigationProgressRequiresApproach(GameTestHelper helper) {
