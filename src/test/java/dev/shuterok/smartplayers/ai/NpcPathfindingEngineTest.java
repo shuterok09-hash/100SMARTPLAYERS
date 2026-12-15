@@ -7,6 +7,36 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NpcPathfindingEngineTest {
     @Test
+    void routePreviewReportsReachableWorksiteAndFiniteAStarCost() {
+        var step = new NpcPathfindingEngine.RouteStep(
+                new net.minecraft.core.BlockPos(1, 64, 0),
+                NpcPathfindingEngine.Action.JUMP, null);
+        var preview = new NpcPathfindingEngine.RoutePreview(
+                step, new net.minecraft.core.BlockPos(4, 66, 0), 5.35D, 18);
+
+        assertEquals(step, preview.firstStep());
+        assertEquals(new net.minecraft.core.BlockPos(4, 66, 0), preview.worksite());
+        assertEquals(5.35D, preview.totalCost());
+        assertEquals(18, preview.expandedNodes());
+    }
+
+    @Test
+    void routePreviewRejectsMissingWorksiteOrInvalidCost() {
+        var step = new NpcPathfindingEngine.RouteStep(
+                new net.minecraft.core.BlockPos(1, 64, 0),
+                NpcPathfindingEngine.Action.WALK, null);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new NpcPathfindingEngine.RoutePreview(step, null, 1.0D, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> new NpcPathfindingEngine.RoutePreview(step,
+                        new net.minecraft.core.BlockPos(1, 64, 0), Double.NaN, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> new NpcPathfindingEngine.RoutePreview(step,
+                        new net.minecraft.core.BlockPos(1, 64, 0), 1.0D, -1));
+    }
+
+    @Test
     void groundItemsDoNotInterruptAnActiveResourceOrConstructionTask() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
 
