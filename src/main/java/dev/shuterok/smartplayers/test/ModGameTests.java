@@ -138,6 +138,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RAISED_TREE_APPROACH =
             TEST_FUNCTIONS.register("npc_raised_tree_approach",
                     () -> ModGameTests::verifyRaisedTreeApproach);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> VIRTUAL_LOADED_CHUNK_NO_FREE_DROPS =
+            TEST_FUNCTIONS.register("npc_virtual_loaded_chunk_no_free_drops",
+                    () -> ModGameTests::verifyVirtualLoadedChunkDoesNotInventDrops);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RIVER_HOSTILE_NON_INTERRUPT =
             TEST_FUNCTIONS.register("npc_river_hostile_does_not_interrupt_gathering",
                     () -> ModGameTests::verifyRiverHostileDoesNotInterruptGathering);
@@ -1251,6 +1254,69 @@ public final class ModGameTests {
             }
             helper.succeed();
         });
+    }
+
+    /**
+     * Off-screen simulation may use abstract resources only while the profile's chunk is
+     * unloaded. A loaded but empty world is authoritative and must not yield free drops.
+     */
+    private static void verifyVirtualLoadedChunkDoesNotInventDrops(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(980, floorY, 980);
+        level.getChunkAt(origin);
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Virtual Loaded Chunk Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "lumberjack";
+        profile.hunger = 100;
+        profile.activeTask = "resource_gather";
+        profile.activeTaskSince = level.getGameTime();
+        profile.activeTaskDeadline = level.getGameTime() + 1_200L;
+        profile.taskCooldowns = new java.util.HashMap<>();
+        for (String task : java.util.List.of("food", "construction", "starter_home",
+                "home_furnishing", "house_upgrade", "facility_build", "smelting",
+                "crafting", "equipment_work", "enchanting", "strategic_progression",
+                "nether_expedition")) {
+            profile.taskCooldowns.put(task, level.getGameTime() + 1_000L);
+        }
+        data.profiles.put(profile.uuid, profile);
+
+        int itemsBefore = profile.totalItems();
+        long coinsBefore = profile.coins;
+        long decisionsBefore = profile.decisions;
+        try {
+            require(level.hasChunkAt(origin), "test fixture's chunk is not loaded");
+            boolean returnedEarly = NpcVirtualActionExecutor.execute(
+                    level, data, profile,
+                    net.minecraft.util.RandomSource.create(0x51A7L),
+                    level.getGameTime(), origin, true);
+
+            require(!returnedEarly, "resource-gather virtual action unexpectedly short-circuited");
+            require(profile.totalItems() == itemsBefore,
+                    "virtual executor invented items inside a loaded empty chunk; before="
+                            + itemsBefore + ", after=" + profile.totalItems()
+                            + ", lastAction=" + profile.lastAction);
+            require(profile.coins == coinsBefore,
+                    "virtual executor invented coins inside a loaded empty chunk");
+            require(profile.decisions == decisionsBefore + 1,
+                    "virtual executor did not complete exactly one decision tick");
+            require(profile.lastSimTick == level.getGameTime(),
+                    "virtual executor did not stamp the completed simulation tick");
+        } finally {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+        }
+        helper.succeed();
     }
 
     private static void verifyNavigationProgressRequiresApproach(GameTestHelper helper) {
