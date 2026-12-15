@@ -224,6 +224,12 @@ public final class NpcHomeFurnishing {
         return false;
     }
 
+    /** Location of the real crafting table installed during home furnishing. */
+    public static BlockPos craftingTablePosition(NpcProfile profile) {
+        if (profile == null) return null;
+        return new BlockPos(profile.homeX + 1, profile.homeY + 1, profile.homeZ + 1);
+    }
+
     /** Location of the real furnace installed during home furnishing. */
     public static BlockPos furnacePosition(NpcProfile profile) {
         if (profile == null) return null;
