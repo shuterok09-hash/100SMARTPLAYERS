@@ -103,7 +103,7 @@ public final class NpcPathfindingEngine {
     private static final int SEARCH_VERTICAL = 5;
     private static final int MAX_EXPANSIONS = 1_440;
     private static final int MAX_SEARCHES_PER_SERVER_TICK = 12;
-    private static final int MAX_ROUTE_PREVIEWS_PER_SERVER_TICK = 8;
+    private static final int MAX_ROUTE_PREVIEWS_PER_SERVER_TICK = 16;
     private static final int NAVIGATION_BREAK_WORK_TICKS = 3;
     private static long budgetTick = Long.MIN_VALUE;
     private static int searchesThisTick;
