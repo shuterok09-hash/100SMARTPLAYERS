@@ -6,7 +6,7 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -27,7 +27,7 @@ public final class NpcRangedCombat {
 
     public static boolean tryFire(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile,
                                   LivingEntity target, long now) {
-        if (level == null || npc == null || profile == null || !(target instanceof Monster)
+        if (level == null || npc == null || profile == null || !(target instanceof Enemy)
                 || !npc.isAlive() || !target.isAlive() || target.level() != level
                 || profile.countItem("minecraft:arrow") <= 0
                 || profile.taskCooldowns == null

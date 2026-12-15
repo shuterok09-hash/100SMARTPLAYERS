@@ -19,6 +19,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
@@ -202,7 +203,7 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onNpcMonsterDrops(LivingDropsEvent event) {
-        if (!(event.getEntity() instanceof Monster)) return;
+        if (!(event.getEntity() instanceof Enemy)) return;
         if (!(event.getSource().getEntity() instanceof SmartPlayerEntity npc)) return;
         if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
 
@@ -347,7 +348,7 @@ public final class CommonEvents {
     private static long killReward(Entity victim) {
         if (victim instanceof Player) return 25L;
         if (victim instanceof SmartPlayerEntity) return 15L;
-        if (victim instanceof Monster) return 3L;
+        if (victim instanceof Enemy) return 3L;
         if (victim instanceof Animal) return 2L;
         return 0L;
     }

@@ -52,6 +52,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.hoglin.Hoglin;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -411,6 +412,15 @@ public final class ModGameTests {
         require(NpcCombatEngagement.engageUnclaimedMonster(npc, zombie),
                 "NPC did not make an idle hostile mob retaliate");
         require(zombie.getTarget() == npc, "hostile mob did not target the NPC after engagement");
+
+        Hoglin hoglin = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("minecraft:hoglin"))
+                .create(level, EntitySpawnReason.EVENT);
+        require(hoglin != null, "Hoglin could not be created for Nether combat test");
+        hoglin.snapTo(origin.getX() + 5.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(hoglin), "server rejected hostile Hoglin entity");
+        require(NpcCombatEngagement.engageUnclaimedEnemy(npc, hoglin),
+                "NPC did not recognize a hostile Enemy that is not a Monster subclass");
+        require(hoglin.getTarget() == npc, "Hoglin did not retaliate against the engaging NPC");
         helper.succeed();
     }
 
