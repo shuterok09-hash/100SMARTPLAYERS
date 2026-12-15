@@ -123,10 +123,12 @@ public final class NpcFurnaceProcessing {
     }
 
     private static String nextSmeltable(NpcProfile profile) {
-        if (profile.countItem("minecraft:ancient_debris") > 0) return "minecraft:ancient_debris";
+        // Preserve the established raw-ore queue; rare Netherite progression resources
+        // are smelted after the NPC's already-prioritized iron/gold/copper work.
         if (profile.countItem("minecraft:raw_iron") > 0) return "minecraft:raw_iron";
         if (profile.countItem("minecraft:raw_gold") > 0) return "minecraft:raw_gold";
         if (profile.countItem("minecraft:raw_copper") > 0) return "minecraft:raw_copper";
+        if (profile.countItem("minecraft:ancient_debris") > 0) return "minecraft:ancient_debris";
         return "";
     }
 
