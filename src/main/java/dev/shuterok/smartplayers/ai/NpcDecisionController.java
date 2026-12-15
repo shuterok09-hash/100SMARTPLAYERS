@@ -82,6 +82,8 @@ public final class NpcDecisionController {
 
         ranked.sort(Comparator.comparingInt(NpcGoalScorer.ScoredGoal::score).reversed());
 
+        boolean currentWouldReplaceLeader = current != null && best != null
+                && !current.id().equals(best.id());
         boolean retainedCurrent = current != null
                 && (best == null || current.score() + SWITCH_MARGIN >= best.score());
         if (retainedCurrent) best = current;
@@ -95,7 +97,7 @@ public final class NpcDecisionController {
 
         NpcTaskPlanner.activate(profile, best.id(), now);
         String reason = best.explanation();
-        if (retainedCurrent && ranked.size() > 1) {
+        if (retainedCurrent && currentWouldReplaceLeader) {
             reason += "; kept the current goal because the best alternative is within "
                     + SWITCH_MARGIN + " points";
         }
