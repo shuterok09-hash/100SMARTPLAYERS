@@ -1,5 +1,6 @@
 package dev.shuterok.smartplayers.sim;
 
+import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import org.junit.jupiter.api.Test;
 
@@ -305,6 +306,25 @@ class NpcToolCraftingTest {
         assertEquals(2, builder.countItem("minecraft:diamond"));
         assertEquals(2, NpcRecipeCrafting.requiredDiamondsForEnchantingTable(builder));
         assertFalse(NpcRecipeCrafting.needsDiamonds(builder));
+    }
+
+    @Test
+    void committedIronArmorPlanCanSpendLogsReservedForTheNextHouseUpgrade() {
+        NpcProfile miner = new NpcProfile("strategic-reserved-logs", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.homeBuilt = true;
+        miner.homeFurnished = true;
+        miner.homeTier = 1;
+        miner.strategicGoal = NpcStrategicPlanner.GOAL_IRON_ARMOR;
+        miner.addItem("minecraft:oak_log", 2);
+
+        assertEquals(32, NpcHouseBuilder.requiredLogsForNextTier(miner));
+        assertTrue(NpcToolCrafting.craftBestTool(miner),
+                "the committed iron-armor plan must be allowed to craft its first real pickaxe");
+        assertEquals("minecraft:wooden_pickaxe", miner.equippedTool);
+        assertEquals(0, miner.countItem("minecraft:oak_log"));
+        assertEquals(3, miner.countItem("minecraft:oak_planks"));
+        assertEquals(2, miner.countItem("minecraft:stick"));
     }
 
 }

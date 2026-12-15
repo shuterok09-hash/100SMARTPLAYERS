@@ -42,6 +42,7 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -468,6 +469,10 @@ public final class LiveNpcBrain {
         if (target != null && (!level.hasChunkAt(target)
                 || !isTargetResource(level, npc, target, profile))) {
             npc.setTargetLog(null);
+            // A phase change can make the old resource obsolete (for example, once the
+            // wooden pickaxe is crafted). Search for the next dependency immediately;
+            // retaining the previous 100-tick scan cooldown leaves the NPC idle.
+            npc.setNextResourceSearch(level.getGameTime());
             target = null;
         }
 
@@ -597,6 +602,8 @@ public final class LiveNpcBrain {
         npc.getNavigation().stop();
         npc.getLookControl().setLookAt(target.getX() + 0.5D,
                 target.getY() + 0.5D, target.getZ() + 0.5D);
+        // Make resource work visible rather than standing motionless through the work timer.
+        npc.swingForAttack(InteractionHand.MAIN_HAND);
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
         boolean descentBlock = isNetherDescentBlockTarget(level, npc, target, profile);
@@ -620,8 +627,13 @@ public final class LiveNpcBrain {
             equipTool(npc, profile);
             if (descentBlock) npc.setNextResourceSearch(level.getGameTime() + 1L);
             data.changed();
+        } else {
+            npc.rejectTargetLog(target, level.getGameTime() + 200L);
+            profile.lastAction = "could not harvest " + blockId + "; searching for another resource";
         }
         npc.setTargetLog(null);
+        // Mining is a completed subtask, not a reason to idle for the old search interval.
+        npc.setNextResourceSearch(level.getGameTime() + 1L);
     }
 
 

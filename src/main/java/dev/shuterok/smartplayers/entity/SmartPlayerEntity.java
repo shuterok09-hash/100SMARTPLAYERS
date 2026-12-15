@@ -80,6 +80,13 @@ public class SmartPlayerEntity extends PathfinderMob {
     @Override
     public void tick() {
         super.tick();
+        // Vanilla look goals run inside super.tick(). Reassert the active work target
+        // afterwards so nearby players/random idle looks cannot make a working NPC
+        // appear to abandon its resource or construction destination.
+        if (!this.level().isClientSide() && this.targetLog != null) {
+            this.getLookControl().setLookAt(this.targetLog.getX() + 0.5D,
+                    this.targetLog.getY() + 0.5D, this.targetLog.getZ() + 0.5D);
+        }
         // Spread the 100 live brains across the ten-tick cadence instead of making
         // every NPC request path searches on the same server tick.
         if (!this.level().isClientSide()
@@ -119,11 +126,14 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public void setTargetLog(BlockPos targetLog) {
-        if (this.targetLog == null ? targetLog != null : !this.targetLog.equals(targetLog)) {
+        BlockPos next = targetLog == null ? null : targetLog.immutable();
+        boolean changed = this.targetLog == null ? next != null
+                : next == null || !this.targetLog.equals(next);
+        if (changed) {
             resetNavigationProgress();
+            this.choppingTicks = 0;
         }
-        this.targetLog = targetLog == null ? null : targetLog.immutable();
-        this.choppingTicks = 0;
+        this.targetLog = next;
     }
 
     public int getChoppingTicks() {

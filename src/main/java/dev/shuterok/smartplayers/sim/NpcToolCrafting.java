@@ -28,7 +28,7 @@ public final class NpcToolCrafting {
         // is gathering cobblestone/iron/coal. Without this guard, role-tool crafting
         // would swap the pickaxe out on the next brain tick.
         int strategicPickaxeTier = NpcStrategicPlanner.requiredPickaxeTier(profile);
-        if (strategicPickaxeTier > 0) return preparePickaxe(profile, strategicPickaxeTier);
+        if (strategicPickaxeTier > 0) return preparePickaxe(profile, strategicPickaxeTier, true);
 
         // The enchanting-table chain needs a real mining tool, not the NPC's preferred
         // profession tool. Keep the pickaxe equipped while the committed material task
@@ -118,6 +118,11 @@ public final class NpcToolCrafting {
     }
 
     private static boolean craftRecipe(NpcProfile profile, String material, String suffix) {
+        return craftRecipe(profile, material, suffix, false);
+    }
+
+    private static boolean craftRecipe(NpcProfile profile, String material, String suffix,
+                                       boolean allowReservedLogs) {
         int materialCount = ("pickaxe".equals(suffix) || "axe".equals(suffix)) ? 3 : 2;
         int sticksNeeded = "sword".equals(suffix) ? 1 : 2;
         String materialId = switch (material) {
@@ -129,12 +134,12 @@ public final class NpcToolCrafting {
         };
 
         if ("wooden".equals(material)) {
-            if (!ensurePlanks(profile, materialCount + 2)) return false;
+            if (!ensurePlanks(profile, materialCount + 2, allowReservedLogs)) return false;
         } else if (materialId == null || profile.countItem(materialId) < materialCount) {
             return false;
         }
 
-        if (!ensureSticks(profile, sticksNeeded)) return false;
+        if (!ensureSticks(profile, sticksNeeded, allowReservedLogs)) return false;
 
         if ("wooden".equals(material)) {
             if (!takeAnyPlanks(profile, materialCount)) return false;
@@ -145,10 +150,14 @@ public final class NpcToolCrafting {
     }
 
     private static boolean ensureSticks(NpcProfile profile, int needed) {
+        return ensureSticks(profile, needed, false);
+    }
+
+    private static boolean ensureSticks(NpcProfile profile, int needed, boolean allowReservedLogs) {
         if (profile.countItem("minecraft:stick") >= needed) return true;
         int sticksToCraft = needed - profile.countItem("minecraft:stick");
         int planksToCraft = ((sticksToCraft + 3) / 4) * 2;
-        if (!ensurePlanks(profile, planksToCraft)) return false;
+        if (!ensurePlanks(profile, planksToCraft, allowReservedLogs)) return false;
         if (!takeAnyPlanks(profile, planksToCraft)) return false;
         profile.addItem("minecraft:stick", (planksToCraft / 2) * 4);
         return profile.countItem("minecraft:stick") >= needed;
@@ -166,12 +175,12 @@ public final class NpcToolCrafting {
         return profile != null && ensurePlanks(profile, needed, true);
     }
 
-    private static boolean ensurePlanks(NpcProfile profile, int needed, boolean forHome) {
+    private static boolean ensurePlanks(NpcProfile profile, int needed, boolean allowReservedLogs) {
         if (profile == null || needed < 0) return false;
         int missingPlanks = Math.max(0, needed - totalPlanks(profile));
         int logsRequired = (missingPlanks + 3) / 4;
         int protectedLogs = 0;
-        if (!forHome) {
+        if (!allowReservedLogs) {
             if (!profile.homeBuilt) {
                 protectedLogs = 14; // Full starter hut budget, not the old nine-log partial reserve.
             } else {
@@ -359,6 +368,11 @@ public final class NpcToolCrafting {
      * damage/components in the NPC inventory.
      */
     public static boolean preparePickaxe(NpcProfile profile, int minimumTier) {
+        return preparePickaxe(profile, minimumTier, false);
+    }
+
+    private static boolean preparePickaxe(NpcProfile profile, int minimumTier,
+                                          boolean allowReservedLogs) {
         if (profile == null || minimumTier < 1 || minimumTier > 5) return false;
         if (isPickaxe(profile.equippedTool)
                 && tier(profile.equippedTool) >= minimumTier
@@ -388,7 +402,7 @@ public final class NpcToolCrafting {
             profile.equippedToolData = selected.stackData;
             profile.equippedToolDamage = selected.toItemStack().getDamageValue();
             profile.lastAction = "temporarily equipped collected " + selected.itemId
-                    + " for the enchanting-material task";
+                    + " for the current mining plan";
             return true;
         }
 
@@ -413,7 +427,7 @@ public final class NpcToolCrafting {
             profile.equippedToolData = "";
             profile.equippedToolDamage = 0;
             profile.lastAction = "temporarily equipped collected " + bestSimpleId
-                    + " for the enchanting-material task";
+                    + " for the current mining plan";
             return true;
         }
 
@@ -423,14 +437,14 @@ public final class NpcToolCrafting {
             if (candidateTier < minimumTier || candidateTier <= currentPickaxeTier) continue;
             if (profile.equippedTool != null && !profile.equippedTool.isBlank()
                     && !profile.hasFreeInventorySlot()) return false;
-            if (!craftRecipe(profile, material, "pickaxe")) continue;
+            if (!craftRecipe(profile, material, "pickaxe", allowReservedLogs)) continue;
 
             String candidate = "minecraft:" + material + "_pickaxe";
             returnEquippedTool(profile);
             profile.equippedTool = candidate;
             profile.equippedToolDamage = 0;
             profile.equippedToolData = "";
-            profile.lastAction = "crafted " + candidate + " from stored materials for the enchanting-material task";
+            profile.lastAction = "crafted " + candidate + " from stored materials for the current mining plan";
             return true;
         }
         return false;

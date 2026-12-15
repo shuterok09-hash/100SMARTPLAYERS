@@ -42,4 +42,10 @@ class NpcLootTableTest {
         assertEquals(Map.of("minecraft:oak_log", 1),
                 NpcLootTable.dropsForBlock("minecraft:oak_log", RandomSource.create(5L)));
     }
+    @Test
+    void ordinaryStoneMiningProducesCobblestone() {
+        assertEquals(Map.of("minecraft:cobblestone", 1),
+                NpcLootTable.dropsForBlock("minecraft:stone", RandomSource.create(17L)));
+    }
+
 }
