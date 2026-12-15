@@ -6,7 +6,7 @@ import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
-import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcEquipmentService;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
@@ -327,7 +327,7 @@ public final class NpcSimulation {
         entity.initializeProfile(profile.name, profile.groupId);
         entity.snapTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
         entity.setHealth(Math.max(1.0F, Math.min(20.0F, profile.health)));
-        LiveNpcBrain.restoreEquipment(entity, profile);
+        NpcEquipmentService.restoreEquipment(entity, profile);
         if (!level.addFreshEntity(entity)) {
             profile.lastAction = "materialization failed: ServerLevel rejected the entity at " + pos;
             return null;
@@ -585,10 +585,7 @@ public final class NpcSimulation {
             current = new BlockPos(profile.x, profile.y, profile.z);
         }
 
-        NpcStrategicPlanner.refresh(profile, now);
-        craftBasicTools(profile);
-        NpcArmorCrafting.craftBestArmor(profile);
-        NpcStrategicPlanner.refresh(profile, now);
+        NpcVirtualMaintenanceService.prepare(profile, now);
 
         if (NpcVirtualActionExecutor.execute(
                 level, data, profile, random, now, current, chunkLoaded)) return;
@@ -598,14 +595,6 @@ public final class NpcSimulation {
      * Simulates work in distant, unloaded regions without forcing chunk generation.
      * The same inventory is used by live AI and the auction house when the NPC returns.
      */
-
-    private static void craftBasicTools(NpcProfile profile) {
-        NpcToolCrafting.craftBestTool(profile);
-    }
-
-    static boolean planSmallShelter(NpcProfile profile) {
-        return NpcHouseBuilder.planNextVirtual(profile);
-    }
 
     static int clamp(int coord) {
         return Math.max(MIN_TRAVEL_COORD, Math.min(MAX_TRAVEL_COORD, coord));
