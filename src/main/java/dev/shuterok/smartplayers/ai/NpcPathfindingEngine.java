@@ -557,7 +557,9 @@ public final class NpcPathfindingEngine {
         int dz = Math.abs(position.getZ() - target.getZ());
         int dy = Math.abs(position.getY() - target.getY());
         int horizontal = Math.max(0, dx + dz - (mode == GoalMode.ENTITY ? 1 : 2));
-        return horizontal + dy * 1.6D;
+        // Keep the heuristic admissible: a one-block vertical transition costs at least
+        // one JUMP action (1.35), so A* can compare actual route costs without overestimating.
+        return horizontal + dy * 1.35D;
     }
 
     /** Test-facing A* preview; it does not mutate the world or move the NPC. */
