@@ -90,7 +90,7 @@ class NpcDecisionControllerTest {
     void fullInventoryMakesGatheringUnavailableEvenIfCallerOffersIt() {
         NpcProfile profile = new NpcProfile("full", "Full", -1, 0, 64, 0);
         for (int i = 0; i < NpcProfile.INVENTORY_SLOTS; i++) {
-            profile.addItem("test:item_" + i, 1);
+            profile.addItem("test:item_" + i, 64);
         }
 
         NpcDecisionController.Decision decision = NpcDecisionController.decide(profile, 1,
