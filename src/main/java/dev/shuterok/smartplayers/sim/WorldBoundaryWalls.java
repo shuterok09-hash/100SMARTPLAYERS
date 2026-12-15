@@ -91,14 +91,32 @@ public final class WorldBoundaryWalls {
 
     /** Only Overworld perimeter chunks receive physical bedrock wall work. */
     public static void onChunkLoad(ServerLevel level, ChunkPos chunkPos) {
-        if (!isOverworld(level)) return;
-        clearLegacyInnerWalls(level, chunkPos);
-        scheduleBoundaryChunk(level, chunkPos);
+        if (level == null || chunkPos == null) return;
+        if (isOverworld(level)) {
+            clearLegacyInnerWalls(level, chunkPos);
+            scheduleBoundaryChunk(level, chunkPos);
+        } else if (isEnd(level)) {
+            // Previous releases applied full-height mod walls to every dimension.
+            // Remove those saved End walls as the affected chunks naturally load.
+            clearLegacyInnerWalls(level, chunkPos);
+            clearCurrentBoundaryWalls(level, chunkPos);
+        }
     }
 
     private static boolean isOverworld(ServerLevel level) {
         return level != null && buildsPhysicalBoundaryWalls(
                 level.dimension().identifier().toString());
+    }
+
+    private static boolean isEnd(ServerLevel level) {
+        return level != null && "minecraft:the_end".equals(
+                level.dimension().identifier().toString());
+    }
+
+    /** Existing mod walls may be cleaned in the End, but may never be built there. */
+    public static boolean cleansHistoricalBoundaryWalls(String dimensionId) {
+        return NpcDimensionPolicy.OVERWORLD.equals(dimensionId)
+                || "minecraft:the_end".equals(dimensionId);
     }
 
     /**
@@ -107,14 +125,17 @@ public final class WorldBoundaryWalls {
      * terrain on either side rather than leaving a vertical void through hills.
      */
     public static void clearLegacyInnerWalls(ServerLevel level, ChunkPos chunkPos) {
-        if (!isOverworld(level) || chunkPos == null) return;
+        if (level == null || !cleansHistoricalBoundaryWalls(
+                level.dimension().identifier().toString()) || chunkPos == null) return;
         boolean oldXEdge = chunkPos.x() == LEGACY_MIN_WALL_CHUNK
                 || chunkPos.x() == LEGACY_MAX_WALL_CHUNK;
         boolean oldZEdge = chunkPos.z() == LEGACY_MIN_WALL_CHUNK
                 || chunkPos.z() == LEGACY_MAX_WALL_CHUNK;
         if (!oldXEdge && !oldZEdge) return;
 
-        int startY = level.getMinY() + 5; // Preserve the natural bedrock floor layers.
+        // Preserve the Overworld's five natural floor-bedrock layers. The End has no
+        // bedrock floor, so remove old full-height mod walls from its minY upward.
+        int startY = isEnd(level) ? level.getMinY() : level.getMinY() + 5;
         int maxY = level.getMaxY();
         if (oldXEdge) {
             int wallX = chunkPos.x() == LEGACY_MIN_WALL_CHUNK
@@ -135,6 +156,40 @@ public final class WorldBoundaryWalls {
             int maxX = Math.min(LEGACY_MAX_WALL_BLOCK, chunkPos.getMinBlockX() + 15);
             for (int x = minX; x <= maxX; x++) {
                 for (int y = startY; y < maxY; y++) {
+                    BlockPos wall = new BlockPos(x, y, wallZ);
+                    restoreLegacyBedrock(level, wall, wall.north(), wall.south());
+                }
+            }
+        }
+    }
+
+    /**
+     * Remove the current 2000x2000 mod wall coordinates from old End saves.
+     * This only touches perimeter columns in the naturally loaded chunk.
+     */
+    public static void clearCurrentBoundaryWalls(ServerLevel level, ChunkPos chunkPos) {
+        if (!isEnd(level) || chunkPos == null) return;
+        boolean xEdge = chunkPos.x() == MIN_WALL_CHUNK || chunkPos.x() == MAX_WALL_CHUNK;
+        boolean zEdge = chunkPos.z() == MIN_WALL_CHUNK || chunkPos.z() == MAX_WALL_CHUNK;
+        if (!xEdge && !zEdge) return;
+
+        if (xEdge) {
+            int wallX = chunkPos.x() == MIN_WALL_CHUNK ? MIN_WALL_BLOCK : MAX_WALL_BLOCK;
+            int minZ = Math.max(MIN_WALL_BLOCK, chunkPos.getMinBlockZ());
+            int maxZ = Math.min(MAX_WALL_BLOCK, chunkPos.getMinBlockZ() + 15);
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int y = level.getMinY(); y < level.getMaxY(); y++) {
+                    BlockPos wall = new BlockPos(wallX, y, z);
+                    restoreLegacyBedrock(level, wall, wall.west(), wall.east());
+                }
+            }
+        }
+        if (zEdge) {
+            int wallZ = chunkPos.z() == MIN_WALL_CHUNK ? MIN_WALL_BLOCK : MAX_WALL_BLOCK;
+            int minX = Math.max(MIN_WALL_BLOCK, chunkPos.getMinBlockX());
+            int maxX = Math.min(MAX_WALL_BLOCK, chunkPos.getMinBlockX() + 15);
+            for (int x = minX; x <= maxX; x++) {
+                for (int y = level.getMinY(); y < level.getMaxY(); y++) {
                     BlockPos wall = new BlockPos(x, y, wallZ);
                     restoreLegacyBedrock(level, wall, wall.north(), wall.south());
                 }
@@ -173,7 +228,8 @@ public final class WorldBoundaryWalls {
                 || state.is(Blocks.CLAY) || state.is(Blocks.WATER)
                 || state.is(Blocks.LAVA) || state.is(Blocks.ICE)
                 || state.is(Blocks.PACKED_ICE) || state.is(Blocks.BLUE_ICE)
-                || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.MOSS_BLOCK);
+                || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.MOSS_BLOCK)
+                || state.is(Blocks.END_STONE);
     }
 
     /** Public to let GameTests exercise the exact production wall queue. */

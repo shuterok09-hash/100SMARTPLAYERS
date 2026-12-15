@@ -24,6 +24,9 @@ class NpcDimensionPolicyTest {
         assertTrue(WorldBoundaryWalls.buildsPhysicalBoundaryWalls(NpcDimensionPolicy.OVERWORLD));
         assertFalse(WorldBoundaryWalls.buildsPhysicalBoundaryWalls(NpcDimensionPolicy.NETHER));
         assertFalse(WorldBoundaryWalls.buildsPhysicalBoundaryWalls("minecraft:the_end"));
+        assertTrue(WorldBoundaryWalls.cleansHistoricalBoundaryWalls("minecraft:the_end"));
+        assertTrue(WorldBoundaryWalls.cleansHistoricalBoundaryWalls(NpcDimensionPolicy.OVERWORLD));
+        assertFalse(WorldBoundaryWalls.cleansHistoricalBoundaryWalls(NpcDimensionPolicy.NETHER));
         assertEquals(2_000.0D,
                 WorldBoundaryWalls.worldBorderSizeForDimension(NpcDimensionPolicy.OVERWORLD));
         assertEquals(242.0D,
