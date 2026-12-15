@@ -43,7 +43,7 @@ public final class NpcLiveDecisionOrchestrator {
                 new NpcActionPipeline.Stage("combat", PRIORITY_COMBAT,
                         () -> NpcCombatActionExecutor.execute(level, npc, profile, data, now)),
                 new NpcActionPipeline.Stage("command", PRIORITY_COMMAND,
-                        () -> NpcCommandActionExecutor.execute(level, npc, profile, now)),
+                        () -> NpcCommandActionExecutor.execute(level, npc, profile, data, now)),
                 new NpcActionPipeline.Stage("pickup", PRIORITY_PICKUP,
                         () -> NpcPickupActionExecutor.execute(level, npc, profile, data, now))
         );
