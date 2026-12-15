@@ -244,6 +244,7 @@ public final class ModGameTests {
         );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
+        registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
         registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
@@ -768,51 +769,62 @@ public final class ModGameTests {
         // Model the stale scan cooldown that was left behind while the NPC approached the tree.
         npc.setNextResourceSearch(level.getGameTime() + 100L);
 
-        try {
-            border.setCenter(origin.getX(), origin.getZ());
-            border.setSize(64.0D);
-            require(level.addFreshEntity(npc), "server rejected strategic-retarget NPC");
+        border.setCenter(origin.getX(), origin.getZ());
+        border.setSize(64.0D);
+        require(level.addFreshEntity(npc), "server rejected strategic-retarget NPC");
 
-            LiveNpcBrain.tick(npc);
+        LiveNpcBrain.tick(npc);
 
-            require(NpcStrategicPlanner.hasIronArmorGoal(profile),
-                    "test NPC did not activate its persistent iron-armor goal");
-            require("minecraft:wooden_pickaxe".equals(profile.equippedTool),
-                    "strategic crafting refused to spend the two logs reserved for a future house upgrade; tool="
-                            + profile.equippedTool + ", action=" + profile.lastAction);
-            require(stoneTarget.equals(npc.getTargetLog()),
-                    "NPC discarded the obsolete tree target but did not immediately select stone; target="
-                            + npc.getTargetLog() + ", searchAt=" + npc.getNextResourceSearch()
-                            + ", now=" + level.getGameTime() + ", action=" + profile.lastAction);
-            require(npc.getNavigation().getPath() != null && !npc.getNavigation().isDone(),
-                    "NPC selected stone but did not start a real navigation path");
-            require(level.getBlockState(oldTreeTarget).is(Blocks.OAK_LOG),
-                    "NPC mined the now-unneeded tree instead of following the next dependency");
+        require(NpcStrategicPlanner.hasIronArmorGoal(profile),
+                "test NPC did not activate its persistent iron-armor goal");
+        require("minecraft:wooden_pickaxe".equals(profile.equippedTool),
+                "strategic crafting refused to spend the two logs reserved for a future house upgrade; tool="
+                        + profile.equippedTool + ", action=" + profile.lastAction);
+        require(stoneTarget.equals(npc.getTargetLog()),
+                "NPC discarded the obsolete tree target but did not immediately select stone; target="
+                        + npc.getTargetLog() + ", searchAt=" + npc.getNextResourceSearch()
+                        + ", now=" + level.getGameTime() + ", action=" + profile.lastAction);
+        require(level.getBlockState(oldTreeTarget).is(Blocks.OAK_LOG),
+                "NPC mined the now-unneeded tree instead of following the next dependency");
+        double initialDistance = npc.distanceToSqr(stoneTarget.getX() + 0.5D,
+                stoneTarget.getY() + 0.5D, stoneTarget.getZ() + 0.5D);
 
-            // Put the NPC on a valid adjacent work cell and exercise the real six-tick
-            // mining action. The produced item must match normal stone drops: cobblestone.
-            npc.snapTo(stoneTarget.getX() - 0.5D, floorY + 1.0D,
-                    stoneTarget.getZ() + 0.5D, 0.0F, 0.0F);
-            for (int tick = 0; tick < 6; tick++) {
-                LiveNpcBrain.tick(npc);
+        helper.runAfterDelay(20, () -> {
+            try {
+                require(stoneTarget.equals(npc.getTargetLog()),
+                        "live NPC lost its selected stone target while navigating; action=" + profile.lastAction);
+                double currentDistance = npc.distanceToSqr(stoneTarget.getX() + 0.5D,
+                        stoneTarget.getY() + 0.5D, stoneTarget.getZ() + 0.5D);
+                require(currentDistance < initialDistance,
+                        "NPC selected the correct resource but did not physically move toward it; startDistance="
+                                + initialDistance + ", currentDistance=" + currentDistance
+                                + ", action=" + profile.lastAction);
+
+                // Put the NPC on a valid adjacent work cell and exercise the real six-tick
+                // mining action. The produced item must match normal stone drops: cobblestone.
+                npc.snapTo(stoneTarget.getX() - 0.5D, floorY + 1.0D,
+                        stoneTarget.getZ() + 0.5D, 0.0F, 0.0F);
+                for (int tick = 0; tick < 6; tick++) {
+                    LiveNpcBrain.tick(npc);
+                }
+                require(level.getBlockState(stoneTarget).isAir(),
+                        "NPC reached the stone target but did not finish its mining action; action="
+                                + profile.lastAction + ", chopTicks=" + npc.getChoppingTicks());
+                require(profile.countItem("minecraft:cobblestone") == 1,
+                        "mined stone did not produce the cobblestone needed by the next pickaxe; inventory="
+                                + profile.inventory + ", items=" + profile.itemIds());
+                require(npc.getTargetLog() == null
+                                && npc.getNextResourceSearch() <= level.getGameTime() + 1L,
+                        "completed mining left the NPC on the old long resource-search cooldown");
+            } finally {
+                npc.discard();
+                data.profiles.remove(profile.uuid);
+                border.setCenter(oldCenterX, oldCenterZ);
+                border.setSize(oldSize);
+                data.changed();
             }
-            require(level.getBlockState(stoneTarget).isAir(),
-                    "NPC reached the stone target but did not finish its mining action; action="
-                            + profile.lastAction + ", chopTicks=" + npc.getChoppingTicks());
-            require(profile.countItem("minecraft:cobblestone") == 1,
-                    "mined stone did not produce the cobblestone needed by the next pickaxe; inventory="
-                            + profile.inventory + ", items=" + profile.itemIds());
-            require(npc.getTargetLog() == null
-                            && npc.getNextResourceSearch() <= level.getGameTime() + 1L,
-                    "completed mining left the NPC on the old long resource-search cooldown");
-        } finally {
-            npc.discard();
-            data.profiles.remove(profile.uuid);
-            border.setCenter(oldCenterX, oldCenterZ);
-            border.setSize(oldSize);
-        }
-        data.changed();
-        helper.succeed();
+            helper.succeed();
+        });
     }
 
     private static void verifyNavigationClearsNaturalObstacle(GameTestHelper helper) {
