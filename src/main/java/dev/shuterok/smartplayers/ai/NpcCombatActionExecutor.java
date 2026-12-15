@@ -51,7 +51,7 @@ public final class NpcCombatActionExecutor {
             currentTarget = null;
         }
 
-        if (currentTarget == null) LiveNpcBrain.acquireHostileTarget(level, npc, profile, data);
+        if (currentTarget == null) NpcTargetAcquisitionService.acquireHostileTarget(level, npc, profile, data);
         currentTarget = npc.getTarget();
 
         if (currentTarget instanceof Mob hostile && currentTarget instanceof Enemy
