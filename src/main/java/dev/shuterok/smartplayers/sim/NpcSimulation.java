@@ -171,18 +171,22 @@ public final class NpcSimulation {
 
     public static void tick(MinecraftServer server, long tick) {
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
-        ServerLevel level = server.overworld();
+        ServerLevel overworld = server.overworld();
         NpcClanEngine.tick(server, tick);
         NpcClanEngine.buildRelationships(data, tick);
         NpcGroupEngine.tick(data, tick);
 
         if (tick % 20L == 0L) {
             NpcRespawnManager.tick(data, tick);
-            materializeNearby(level, data);
+            for (ServerLevel dimension : server.getAllLevels()) {
+                materializeNearby(dimension, data);
+            }
         }
-        if (tick % 1200L == 0L) NpcMarketplace.tick(level, data);
+        if (tick % 1200L == 0L) NpcMarketplace.tick(overworld, data);
         if (tick % 20L == 0L) NpcAchievements.tick(server, data);
-        NpcCombatSimulator.tick(level, data, tick);
+        for (ServerLevel dimension : server.getAllLevels()) {
+            NpcCombatSimulator.tick(dimension, data, tick);
+        }
 
         if (data.profiles.isEmpty() || tick % 5L != 0L) return;
 
@@ -191,29 +195,75 @@ public final class NpcSimulation {
         for (int i = 0; i < count; i++) {
             int index = Math.floorMod(data.offlineCursor++, profiles.size());
             NpcProfile profile = profiles.get(index);
-            if (profile.alive) advance(level, data, profile);
+            if (profile.alive) {
+                ServerLevel liveLevel = NpcDimensionPolicy.findLiveEntityLevel(server, profile.uuid);
+                ServerLevel profileLevel = liveLevel != null
+                        ? liveLevel : NpcDimensionPolicy.resolveLevel(server, profile.dimensionId);
+                if (profileLevel != null) {
+                    if (liveLevel != null) {
+                        profile.dimensionId = profileLevel.dimension().identifier().toString();
+                    }
+                    advance(profileLevel, data, profile);
+                }
+            }
         }
         data.changed();
     }
 
     private static void materializeNearby(ServerLevel level, SmartPlayersSavedData data) {
+        String currentDimension = level.dimension().identifier().toString();
         for (NpcProfile profile : data.profiles.values()) {
-            if (profile.pendingDeathDrops) materializePendingDeathLoot(level, data, profile);
+            if (profile.pendingDeathDrops
+                    && NpcDimensionPolicy.sameDimension(profile.deathDimensionId, currentDimension)) {
+                materializePendingDeathLoot(level, data, profile);
+            }
             if (!profile.alive) continue;
 
-            if (profile.virtualHomePending) {
-                BlockPos homeProbe = new BlockPos(profile.homeX, profile.homeY, profile.homeZ);
-                if (level.hasChunkAt(homeProbe) && NpcHouseBuilder.materializeVirtualHome(level, profile)) {
+            UUID npcUuid;
+            try {
+                npcUuid = UUID.fromString(profile.uuid);
+            } catch (IllegalArgumentException exception) {
+                data.markNpcDead(profile.uuid, "invalid UUID", level.getGameTime());
+                continue;
+            }
+
+            // Vanilla portal handling owns live entities. Discover them across dimensions
+            // without asking Minecraft to load an entity's old or destination chunk.
+            ServerLevel liveLevel = NpcDimensionPolicy.findLiveEntityLevel(level.getServer(), profile.uuid);
+            if (liveLevel != null) {
+                profile.dimensionId = liveLevel.dimension().identifier().toString();
+                var liveEntity = liveLevel.getEntity(npcUuid);
+                if (liveEntity != null) {
+                    profile.x = liveEntity.blockPosition().getX();
+                    profile.y = liveEntity.blockPosition().getY();
+                    profile.z = liveEntity.blockPosition().getZ();
+                }
+                continue;
+            }
+
+            String normalizedDimension = NpcDimensionPolicy.normalizeDimensionId(profile.dimensionId);
+            if (!normalizedDimension.equals(profile.dimensionId)) {
+                profile.dimensionId = normalizedDimension;
+                data.changed();
+            }
+            if (!NpcDimensionPolicy.sameDimension(profile.dimensionId, currentDimension)) continue;
+
+            // Homes, settlement facilities and construction sites stay in their home dimension.
+            if (NpcDimensionPolicy.sameDimension(profile.homeDimensionId, currentDimension)) {
+                if (profile.virtualHomePending) {
+                    BlockPos homeProbe = new BlockPos(profile.homeX, profile.homeY, profile.homeZ);
+                    if (level.hasChunkAt(homeProbe)
+                            && NpcHouseBuilder.materializeVirtualHome(level, profile)) {
+                        data.changed();
+                    }
+                }
+                if (NpcSettlementBuilder.materializePending(level, profile)) {
                     data.changed();
                 }
             }
-            if (NpcSettlementBuilder.materializePending(level, profile)) {
-                data.changed();
-            }
 
-            UUID npcUuid = UUID.fromString(profile.uuid);
-            // Existing live entities own their coordinates; only materialize missing entities.
-            if (level.getEntity(npcUuid) != null) continue;
+            profile.x = NpcDimensionPolicy.clampCoordinate(currentDimension, profile.x);
+            profile.z = NpcDimensionPolicy.clampCoordinate(currentDimension, profile.z);
             BlockPos pos = findSafeSpawnPosition(level, profile.x, profile.y, profile.z);
             if (pos == null) continue;
             profile.x = pos.getX();
@@ -235,6 +285,11 @@ public final class NpcSimulation {
     public static SmartPlayerEntity materializeNpcEntity(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null || !profile.alive || profile.uuid == null) {
             if (profile != null) profile.lastAction = "materialization rejected: profile is not alive or has no UUID";
+            return null;
+        }
+        if (!NpcDimensionPolicy.sameDimension(profile.dimensionId,
+                level.dimension().identifier().toString())) {
+            profile.lastAction = "materialization deferred: profile belongs to another dimension";
             return null;
         }
         UUID npcUuid;
@@ -270,6 +325,7 @@ public final class NpcSimulation {
         profile.x = pos.getX();
         profile.y = pos.getY();
         profile.z = pos.getZ();
+        profile.dimensionId = level.dimension().identifier().toString();
         entity.setUUID(npcUuid);
         entity.initializeProfile(profile.name, profile.groupId);
         entity.snapTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
@@ -462,6 +518,7 @@ public final class NpcSimulation {
         }
 
         if (live != null) {
+            profile.dimensionId = level.dimension().identifier().toString();
             profile.x = live.blockPosition().getX();
             profile.y = live.blockPosition().getY();
             profile.z = live.blockPosition().getZ();
@@ -505,13 +562,15 @@ public final class NpcSimulation {
         NpcArmorCrafting.craftBestArmor(profile);
 
         boolean needsFood = profile.hunger <= 65 && profile.totalFood() < 3;
-        boolean needsFurnishing = NpcHomeFurnishing.canProgress(profile);
-        boolean needsHouseUpgrade = profile.homeFurnished && !profile.virtualHomePending
+        boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
+                level.dimension().identifier().toString());
+        boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
+        boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
-        boolean needsFacility = profile.homeBuilt && profile.homeFurnished && !profile.virtualHomePending
-                && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
-        boolean constructionInProgress = NpcHouseBuilder.isConstructing(profile)
-                || NpcSettlementBuilder.isConstructing(profile);
+        boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
+                && !profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
+        boolean constructionInProgress = atHomeDimension
+                && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile));
         BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
         boolean needsEnchanting = chunkLoaded && NpcEnchantingProgression.canEnchant(profile)
                 && enchantingWork != null && level.hasChunkAt(enchantingWork);
@@ -665,8 +724,10 @@ public final class NpcSimulation {
                         && !profile.lastAction.startsWith("scouting")
                         && !profile.lastAction.startsWith("regional resources depleted")
                         && !profile.lastAction.startsWith("local hunting grounds are depleted");
-                int nextX = clamp(profile.x + random.nextInt(7) - 3);
-                int nextZ = clamp(profile.z + random.nextInt(7) - 3);
+                int nextX = NpcDimensionPolicy.clampCoordinate(
+                        profile.dimensionId, profile.x + random.nextInt(7) - 3);
+                int nextZ = NpcDimensionPolicy.clampCoordinate(
+                        profile.dimensionId, profile.z + random.nextInt(7) - 3);
                 profile.x = nextX;
                 profile.z = nextZ;
                 // Do not call heightmap queries for unloaded chunks; they can cause world generation.
@@ -677,8 +738,10 @@ public final class NpcSimulation {
                 else if (profile.lastAction == null || profile.lastAction.isBlank()) profile.lastAction = "exploring";
             }
         } else if ("explore".equals(selectedTask)) {
-            int nextX = clamp(profile.x + random.nextInt(7) - 3);
-            int nextZ = clamp(profile.z + random.nextInt(7) - 3);
+            int nextX = NpcDimensionPolicy.clampCoordinate(
+                    profile.dimensionId, profile.x + random.nextInt(7) - 3);
+            int nextZ = NpcDimensionPolicy.clampCoordinate(
+                    profile.dimensionId, profile.z + random.nextInt(7) - 3);
             profile.x = nextX;
             profile.z = nextZ;
             if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
@@ -966,8 +1029,11 @@ public final class NpcSimulation {
                 if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 for (int dy = -8; dy <= 3; dy++) {
                     BlockPos candidate = new BlockPos(x, profile.y + dy, z);
+                    if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)) continue;
                     String path = BuiltInRegistries.BLOCK.getKey(level.getBlockState(candidate).getBlock()).getPath();
-                    if (!path.endsWith("_ore")) continue;
+                    boolean ancientDebris = "ancient_debris".equals(path);
+                    if (!path.endsWith("_ore") && !ancientDebris) continue;
+                    if (ancientDebris && NpcToolCrafting.tierOf(profile.equippedTool) < 4) continue;
                     double distance = candidate.distToCenterSqr(profile.x + 0.5D,
                             profile.y, profile.z + 0.5D);
                     if (distance < bestDistance) {
@@ -987,7 +1053,8 @@ public final class NpcSimulation {
             for (int dz = -8; dz <= 8; dz++) {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
-                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 for (int dy = -8; dy <= 0; dy++) {
                     BlockPos candidate = new BlockPos(x, profile.y + dy, z);
                     if (!level.hasChunkAt(candidate)
@@ -1030,6 +1097,9 @@ public final class NpcSimulation {
                     profile.commandX = player.blockPosition().getX();
                     profile.commandY = player.blockPosition().getY();
                     profile.commandZ = player.blockPosition().getZ();
+                } else if (player != null) {
+                    profile.lastAction = "waiting for followed player in another dimension";
+                    return true;
                 }
             } catch (IllegalArgumentException | NullPointerException exception) {
                 profile.commandMode = "autonomous";
@@ -1043,8 +1113,10 @@ public final class NpcSimulation {
             long distanceSquared = (long) dx * dx + (long) dz * dz;
             int radius = "guard".equals(mode) ? profile.commandRadius : 4;
             if (distanceSquared > (long) radius * radius) {
-                profile.x = moveTowards(profile.x, profile.commandX, 2);
-                profile.z = moveTowards(profile.z, profile.commandZ, 2);
+                profile.x = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
+                        moveTowards(profile.x, profile.commandX, 2));
+                profile.z = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
+                        moveTowards(profile.z, profile.commandZ, 2));
                 if (level.hasChunkAt(new BlockPos(profile.x, profile.y, profile.z))) {
                     profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.x, profile.z);
                 }
@@ -1168,8 +1240,7 @@ public final class NpcSimulation {
             for (int dz = -radius; dz <= radius; dz++) {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
-                if (x < MIN_TRAVEL_COORD || x > MAX_TRAVEL_COORD
-                        || z < MIN_TRAVEL_COORD || z > MAX_TRAVEL_COORD) continue;
+                if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)) continue;
                 if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
                 for (int dy = 0; dy <= 7; dy++) {

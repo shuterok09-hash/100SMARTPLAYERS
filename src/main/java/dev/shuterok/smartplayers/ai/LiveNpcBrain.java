@@ -60,6 +60,7 @@ public final class LiveNpcBrain {
         profile.x = npc.blockPosition().getX();
         profile.y = npc.blockPosition().getY();
         profile.z = npc.blockPosition().getZ();
+        profile.dimensionId = level.dimension().identifier().toString();
         profile.biomeId = level.getBiome(npc.blockPosition()).unwrapKey()
                 .map(key -> key.identifier().toString()).orElse(profile.biomeId);
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
@@ -124,11 +125,13 @@ public final class LiveNpcBrain {
         int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
         int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
         boolean needsFood = profile.hunger < foodThreshold && profile.totalFood() < foodReserve;
-        boolean needsFurnishing = NpcHomeFurnishing.canProgress(profile);
-        boolean needsHouseUpgrade = profile.homeFurnished && !profile.virtualHomePending
+        boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
+                level.dimension().identifier().toString());
+        boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
+        boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
-        boolean needsFacility = profile.homeFurnished && !profile.virtualHomePending
-                && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
+        boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
+                && !profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
         BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
         boolean needsEnchanting = NpcEnchantingProgression.canEnchant(profile)
                 && enchantingWork != null && level.hasChunkAt(enchantingWork);
@@ -144,7 +147,7 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
 
-        if ("construction".equals(selectedTask)
+        if ("construction".equals(selectedTask) && atHomeDimension
                 && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile))) {
             handleConstructionWork(level, npc, profile, data);
             return;
@@ -668,7 +671,10 @@ public final class LiveNpcBrain {
     private static boolean isTargetResource(BlockState state, NpcProfile profile) {
         if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-            if ("miner".equals(profile.profession) && path.endsWith("_ore")) return true;
+            if ("miner".equals(profile.profession)
+                    && (path.endsWith("_ore") || "ancient_debris".equals(path))
+                    && (!"ancient_debris".equals(path)
+                        || NpcToolCrafting.tierOf(profile.equippedTool) >= 4)) return true;
             return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
         }
         return state.is(BlockTags.LOGS);
@@ -681,10 +687,16 @@ public final class LiveNpcBrain {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
-                if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
                 for (int dy = -8; dy <= 3; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
+                    String path = BuiltInRegistries.BLOCK.getKey(
+                            level.getBlockState(candidate).getBlock()).getPath();
+                    if ("ancient_debris".equals(path)
+                            && NpcToolCrafting.tierOf(profile.equippedTool) < 4) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
@@ -705,7 +717,9 @@ public final class LiveNpcBrain {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
-                if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
                 for (int dy = -8; dy <= 0; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(Blocks.STONE)
@@ -812,8 +826,8 @@ public final class LiveNpcBrain {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
-                if (x < WorldBoundaryWalls.MIN_TRAVEL_BLOCK || x > WorldBoundaryWalls.MAX_TRAVEL_BLOCK
-                    || z < WorldBoundaryWalls.MIN_TRAVEL_BLOCK || z > WorldBoundaryWalls.MAX_TRAVEL_BLOCK) continue;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)) continue;
                 if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
 
                 for (int dy = -3; dy <= 8; dy++) {
@@ -887,8 +901,8 @@ public final class LiveNpcBrain {
         for (int attempt = 0; attempt < 8; attempt++) {
             int x = origin.getX() + random.nextInt(17) - 8;
             int z = origin.getZ() + random.nextInt(17) - 8;
-            if (x < WorldBoundaryWalls.MIN_TRAVEL_BLOCK || x > WorldBoundaryWalls.MAX_TRAVEL_BLOCK
-                    || z < WorldBoundaryWalls.MIN_TRAVEL_BLOCK || z > WorldBoundaryWalls.MAX_TRAVEL_BLOCK) continue;
+            if (!NpcDimensionPolicy.withinTravelBounds(
+                    level.dimension().identifier().toString(), x, z)) continue;
             // Do not query heightmaps in unloaded chunks and accidentally load/generate terrain.
             if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
