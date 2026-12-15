@@ -7,9 +7,9 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Blocks;
+import dev.shuterok.smartplayers.sim.NpcLootCollection;
+import dev.shuterok.smartplayers.sim.NpcResourceLedger;
+import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -26,6 +26,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
@@ -37,107 +39,33 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-import java.util.ArrayDeque;
-import java.util.HashSet;
-import java.util.Queue;
-import java.util.Set;
 
 public final class CommonEvents {
-    private static final int MIN_BORDER_CHUNK = -32;
-    private static final int MAX_BORDER_CHUNK = 31;
-    private static final int MIN_BORDER_BLOCK = -500;
-    private static final int MAX_BORDER_BLOCK = 499;
-    private static final int WALL_HEIGHT_PER_TICK = 16;
-    private static final int MAX_WALL_JOBS_PER_TICK = 4;
-
-    private final Queue<BoundaryWallJob> pendingBoundaryWalls = new ArrayDeque<>();
-    private final Set<String> scheduledBoundaryChunks = new HashSet<>();
-
-    private static final class BoundaryWallJob {
-        private final net.minecraft.server.level.ServerLevel level;
-        private final ChunkPos chunkPos;
-        private final boolean westOrEast;
-        private final boolean northOrSouth;
-        private int nextY;
-
-        private BoundaryWallJob(net.minecraft.server.level.ServerLevel level, ChunkPos chunkPos,
-                                boolean westOrEast, boolean northOrSouth) {
-            this.level = level;
-            this.chunkPos = chunkPos;
-            this.westOrEast = westOrEast;
-            this.northOrSouth = northOrSouth;
-            this.nextY = level.getMinY();
-        }
-
-        private String key() {
-            return level.dimension().identifier() + "|" + chunkPos.x() + "|" + chunkPos.z();
-        }
-    }
-
     @SubscribeEvent
     public void onBoundaryChunkLoad(ChunkEvent.Load event) {
         if (!(event.getChunk().getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
-        ChunkPos pos = event.getChunk().getPos();
-        boolean xEdge = pos.x() == MIN_BORDER_CHUNK || pos.x() == MAX_BORDER_CHUNK;
-        boolean zEdge = pos.z() == MIN_BORDER_CHUNK || pos.z() == MAX_BORDER_CHUNK;
-        if (!xEdge && !zEdge) return;
-
-        BoundaryWallJob job = new BoundaryWallJob(level, pos, xEdge, zEdge);
-        if (scheduledBoundaryChunks.add(job.key())) pendingBoundaryWalls.add(job);
+        WorldBoundaryWalls.onChunkLoad(level, event.getChunk().getPos());
     }
 
     private void processBoundaryWalls() {
-        int jobs = Math.min(MAX_WALL_JOBS_PER_TICK, pendingBoundaryWalls.size());
-        for (int i = 0; i < jobs; i++) {
-            BoundaryWallJob job = pendingBoundaryWalls.poll();
-            if (job == null) break;
+        WorldBoundaryWalls.tick();
+    }
 
-            net.minecraft.server.level.ServerLevel level = job.level;
-            int minY = level.getMinY();
-            int maxY = level.getMaxY();
-            BlockPos loadedProbe = new BlockPos(job.chunkPos.getMinBlockX(), minY,
-                    job.chunkPos.getMinBlockZ());
-            if (!level.hasChunkAt(loadedProbe)) {
-                scheduledBoundaryChunks.remove(job.key());
-                continue;
-            }
-
-            int endY = Math.min(maxY, job.nextY + WALL_HEIGHT_PER_TICK);
-            for (int y = job.nextY; y < endY; y++) {
-                if (job.westOrEast) {
-                    int wallX = job.chunkPos.x() == MIN_BORDER_CHUNK
-                            ? MIN_BORDER_BLOCK : MAX_BORDER_BLOCK;
-                    int minZ = Math.max(MIN_BORDER_BLOCK, job.chunkPos.getMinBlockZ());
-                    int maxZ = Math.min(MAX_BORDER_BLOCK, job.chunkPos.getMinBlockZ() + 15);
-                    for (int z = minZ; z <= maxZ; z++) {
-                        BlockPos wallPos = new BlockPos(wallX, y, z);
-                        if (!level.getBlockState(wallPos).is(Blocks.BEDROCK)) {
-                            level.setBlock(wallPos, Blocks.BEDROCK.defaultBlockState(), 2);
-                        }
-                    }
-                }
-                if (job.northOrSouth) {
-                    int wallZ = job.chunkPos.z() == MIN_BORDER_CHUNK
-                            ? MIN_BORDER_BLOCK : MAX_BORDER_BLOCK;
-                    int minX = Math.max(MIN_BORDER_BLOCK, job.chunkPos.getMinBlockX());
-                    int maxX = Math.min(MAX_BORDER_BLOCK, job.chunkPos.getMinBlockX() + 15);
-                    for (int x = minX; x <= maxX; x++) {
-                        BlockPos wallPos = new BlockPos(x, y, wallZ);
-                        if (!level.getBlockState(wallPos).is(Blocks.BEDROCK)) {
-                            level.setBlock(wallPos, Blocks.BEDROCK.defaultBlockState(), 2);
-                        }
-                    }
-                }
-            }
-
-            job.nextY = endY;
-            if (job.nextY < maxY) {
-                pendingBoundaryWalls.add(job);
-            } else {
-                scheduledBoundaryChunks.remove(job.key());
+    @SubscribeEvent
+    public void onNpcDimensionTravel(EntityTravelToDimensionEvent event) {
+        if (!(event.getEntity() instanceof SmartPlayerEntity npc)) return;
+        // The End remains a normal vanilla dimension. Autonomous Smart Players never enter it.
+        if (Level.END.equals(event.getDimension())) {
+            event.setCanceled(true);
+            SmartPlayersSavedData data = SmartPlayersSavedData.get(npc.level().getServer());
+            NpcProfile profile = data.profile(npc.getUUID().toString());
+            if (profile != null) {
+                profile.lastAction = "refused travel to the End";
+                data.changed();
             }
         }
     }
+
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
         NpcSimulation.initializeWorld(event.getServer());
@@ -219,9 +147,10 @@ public final class CommonEvents {
     @SubscribeEvent
     public void onRewardableBlockPlaced(BlockEvent.EntityPlaceEvent event) {
         if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
-        String blockId = BuiltInRegistries.BLOCK.getKey(event.getPlacedBlock().getBlock()).toString();
-        if (!MiningRewards.isRewardable(blockId)) return;
+        if (!(event.getEntity() instanceof ServerPlayer)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        // Track every player-placed block, not only rewardable ores/logs. NPC site clearing
+        // may remove natural vegetation and trees, but must never overwrite a player build.
         data.trackPlacedRewardBlock(level.dimension().identifier().toString(), event.getPos());
     }
 
@@ -250,18 +179,51 @@ public final class CommonEvents {
         NpcProfile hunter = data.profile(npc.getUUID().toString());
         if (hunter == null || !hunter.alive) return;
 
-        // Transfer the actual vanilla loot-table drops to the NPC inventory.
-        // This preserves species-specific drops such as leather, wool, feathers and rabbit hide.
+        // Transfer the actual vanilla loot-table drops through the shared inventory path.
+        // Overflow is dropped at the hunter rather than silently discarded by addItem().
+        int foodUnits = 0;
         for (ItemEntity drop : event.getDrops()) {
             ItemStack stack = drop.getItem();
             if (stack.isEmpty()) continue;
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-            hunter.addItem(itemId, stack.getCount());
+            NpcLootCollection.collectOrDrop((net.minecraft.server.level.ServerLevel) npc.level(),
+                    npc.blockPosition(), hunter, itemId, stack.getCount());
+            if (NpcProfile.isFood(itemId)) foodUnits += stack.getCount();
+        }
+        if (foodUnits > 0) {
+            NpcResourceLedger.recordPhysicalHarvest(data, hunter, "food", foodUnits,
+                    npc.level().getGameTime());
         }
         event.getDrops().clear();
         String animalId = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath();
         hunter.lastAction = "collected drops from " + animalId;
         data.changed();
+    }
+
+    @SubscribeEvent
+    public void onNpcMonsterDrops(LivingDropsEvent event) {
+        if (!(event.getEntity() instanceof Monster)) return;
+        if (!(event.getSource().getEntity() instanceof SmartPlayerEntity npc)) return;
+        if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile hunter = data.profile(npc.getUUID().toString());
+        if (hunter == null || !hunter.alive) return;
+
+        int collected = 0;
+        for (ItemEntity drop : event.getDrops()) {
+            ItemStack stack = drop.getItem();
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            NpcLootCollection.collectOrDrop(level, npc.blockPosition(), hunter, itemId, stack.getCount());
+            collected += stack.getCount();
+        }
+        event.getDrops().clear();
+        if (collected > 0) {
+            String mobId = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath();
+            hunter.lastAction = "collected real loot from " + mobId;
+            data.changed();
+        }
     }
 
     @SubscribeEvent
@@ -309,8 +271,12 @@ public final class CommonEvents {
         if (victim instanceof SmartPlayerEntity npc) {
             NpcProfile profile = data.profile(npc.getUUID().toString());
             if (profile != null && profile.alive) {
+                profile.x = npc.blockPosition().getX();
+                profile.y = npc.blockPosition().getY();
+                profile.z = npc.blockPosition().getZ();
                 dropNpcInventory(npc, profile);
-                data.markNpcDead(profile.uuid, event.getSource().getMsgId());
+                data.markNpcDead(profile.uuid, event.getSource().getMsgId(),
+                        npc.level().getGameTime());
             }
         }
     }

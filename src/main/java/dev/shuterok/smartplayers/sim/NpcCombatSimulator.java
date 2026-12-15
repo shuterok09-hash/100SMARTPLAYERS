@@ -20,13 +20,18 @@ public final class NpcCombatSimulator {
         List<NpcProfile> profiles = new ArrayList<>(data.profiles.values());
         if (profiles.size() < 2) return;
 
+        String currentDimension = level.dimension().identifier().toString();
         RandomSource random = RandomSource.create(level.getSeed() ^ tick ^ 0xB4771EL);
         for (int i = 0; i < profiles.size(); i++) {
             NpcProfile first = profiles.get(i);
-            if (!first.alive || isMaterialized(level, data, first)) continue;
+            if (!first.alive
+                    || !NpcDimensionPolicy.sameDimension(first.dimensionId, currentDimension)
+                    || isMaterialized(level, data, first)) continue;
             for (int j = i + 1; j < profiles.size(); j++) {
                 NpcProfile second = profiles.get(j);
-                if (!second.alive || isMaterialized(level, data, second)) continue;
+                if (!second.alive
+                        || !NpcDimensionPolicy.sameDimension(second.dimensionId, currentDimension)
+                        || isMaterialized(level, data, second)) continue;
                 if (!data.areHostile(first, second)) continue;
                 if (distanceSquared(first, second) > 24L * 24L) continue;
                 if (random.nextInt(100) >= 18) continue;
@@ -46,8 +51,9 @@ public final class NpcCombatSimulator {
                 if (victim.health == 0) {
                     String attackerClanId = attacker.clanId;
                     String victimClanId = victim.clanId;
-                    data.markNpcDead(victim.uuid, "combat with " + attacker.name);
+                    data.markNpcDead(victim.uuid, "combat with " + attacker.name, tick);
                     attacker.kills++;
+                    NpcExperienceProgression.grant(attacker, 12);
                     attacker.coins = SmartPlayersSavedData.saturatingAdd(
                             attacker.coins, 15L, Long.MAX_VALUE / 2L);
                     attacker.lastAction = "defeated " + victim.name;

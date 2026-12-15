@@ -7,6 +7,51 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NpcToolCraftingTest {
     @Test
+    void richInventoryResourcesAreVisibleToToolAndHomeCrafting() {
+        NpcProfile builder = new NpcProfile("rich-logs", "Builder", -1, 0, 64, 0);
+        builder.homeBuilt = true;
+        builder.homeTier = 1;
+        builder.richInventory.add(new dev.shuterok.smartplayers.data.NpcStoredStack(
+                "minecraft:oak_log", 2, "", 0));
+
+        assertEquals(2, builder.totalLogs());
+        assertTrue(builder.itemIds().contains("minecraft:oak_log"));
+        assertTrue(NpcToolCrafting.preparePlanksForHome(builder, 4));
+        assertEquals(1, builder.countItem("minecraft:oak_log"));
+        assertEquals(4, builder.countItem("minecraft:oak_planks"));
+        assertEquals(1, builder.richInventory.size());
+    }
+
+    @Test
+    void minerCanReplaceAHighTierToolThatDoesNotMatchItsProfession() {
+        NpcProfile miner = new NpcProfile("miner-role", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:diamond_axe";
+        miner.addItem("minecraft:diamond", 3);
+        miner.addItem("minecraft:stick", 2);
+
+        assertTrue(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("minecraft:diamond_pickaxe", miner.equippedTool);
+        assertEquals(1, miner.countItem("minecraft:diamond_axe"));
+    }
+
+    @Test
+    void fullInventoryDoesNotConsumeMaterialsForAnUnequippableUpgrade() {
+        NpcProfile miner = new NpcProfile("miner-full", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:wooden_pickaxe";
+        miner.addItem("minecraft:oak_log", 34 * 64);
+        miner.addItem("minecraft:cobblestone", 3);
+        miner.addItem("minecraft:stick", 2);
+
+        assertEquals(NpcProfile.INVENTORY_SLOTS, miner.usedInventorySlots());
+        assertFalse(NpcToolCrafting.craftBestTool(miner));
+        assertEquals(3, miner.countItem("minecraft:cobblestone"));
+        assertEquals(2, miner.countItem("minecraft:stick"));
+        assertEquals("minecraft:wooden_pickaxe", miner.equippedTool);
+    }
+
+    @Test
     void minerCraftsDiamondPickaxeOnlyWhenItHasIngredients() {
         NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
@@ -25,6 +70,10 @@ class NpcToolCraftingTest {
         NpcProfile lumberjack = new NpcProfile("lumberjack", "Lumberjack", -1, 0, 64, 0);
         lumberjack.profession = "lumberjack";
         lumberjack.homeBuilt = true;
+        lumberjack.homeTier = NpcHouseBuilder.MAX_TIER;
+        lumberjack.structureSites.put("sawmill", "built|20|64|20");
+        lumberjack.structureSites.put("warehouse", "built|30|64|20");
+        lumberjack.structureSites.put("smithy", "built|40|64|20");
         lumberjack.addItem("minecraft:birch_log", 2);
 
         assertTrue(NpcToolCrafting.craftBestTool(lumberjack));
@@ -45,12 +94,14 @@ class NpcToolCraftingTest {
         assertTrue(NpcToolCrafting.craftBestTool(miner));
         assertEquals("minecraft:stone_pickaxe", miner.equippedTool);
         assertEquals(1, miner.countItem("minecraft:wooden_pickaxe"));
+        assertEquals(1, miner.richInventory.size());
 
         miner.addItem("minecraft:iron_ingot", 3);
         miner.addItem("minecraft:stick", 2);
         assertTrue(NpcToolCrafting.craftBestTool(miner));
         assertEquals("minecraft:iron_pickaxe", miner.equippedTool);
         assertEquals(1, miner.countItem("minecraft:stone_pickaxe"));
+        assertEquals(2, miner.richInventory.size());
     }
 
     @Test
@@ -69,32 +120,76 @@ class NpcToolCraftingTest {
     }
 
     @Test
-    void diamondToolUpgradesToNetheriteThroughSmithingIngredient() {
+    void diamondToolOnlyUpgradesAtARealSmithingTable() {
         NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
         miner.equippedTool = "minecraft:diamond_pickaxe";
         miner.equippedToolDamage = 781;
         miner.addItem("minecraft:netherite_ingot", 1);
 
-        assertTrue(NpcToolCrafting.craftBestTool(miner));
-        assertEquals("minecraft:netherite_pickaxe", miner.equippedTool);
-        assertEquals(1016, miner.equippedToolDamage);
-        assertEquals(0, miner.countItem("minecraft:netherite_ingot"));
+        assertFalse(NpcToolCrafting.craftBestTool(miner),
+                "inventory materials alone must not bypass the real smithing-table task");
+        assertEquals("minecraft:diamond_pickaxe", miner.equippedTool);
+        assertEquals(781, miner.equippedToolDamage);
+        assertEquals(1, miner.countItem("minecraft:netherite_ingot"));
     }
 
     @Test
-    void firstToolDoesNotConsumeTheNineLogsReservedForShelter() {
+    void netheriteUpgradeDoesNotStripExistingToolComponents() {
+        NpcProfile miner = new NpcProfile("miner-rich-tool", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:diamond_pickaxe";
+        miner.equippedToolDamage = 74;
+        miner.equippedToolData = "component-payload";
+        miner.addItem("minecraft:netherite_ingot", 1);
+
+        assertFalse(NpcToolCrafting.craftBestTool(miner));
+        assertEquals("minecraft:diamond_pickaxe", miner.equippedTool);
+        assertEquals(74, miner.equippedToolDamage);
+        assertEquals("component-payload", miner.equippedToolData);
+        assertEquals(1, miner.countItem("minecraft:netherite_ingot"));
+    }
+
+    @Test
+    void firstToolDoesNotConsumeTheFourteenLogsReservedForStarterHome() {
         NpcProfile lumberjack = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
         lumberjack.profession = "lumberjack";
-        lumberjack.addItem("minecraft:oak_log", 9);
+        lumberjack.addItem("minecraft:oak_log", 14);
 
         assertFalse(NpcToolCrafting.craftBestTool(lumberjack));
-        assertEquals(9, lumberjack.totalLogs());
+        assertEquals(14, lumberjack.totalLogs());
 
         lumberjack.addItem("minecraft:oak_log", 2);
         assertTrue(NpcToolCrafting.craftBestTool(lumberjack));
-        assertEquals(9, lumberjack.totalLogs());
+        assertEquals(14, lumberjack.totalLogs());
         assertEquals("minecraft:wooden_axe", lumberjack.equippedTool);
+    }
+
+    @Test
+    void shearsAreCraftedOnlyFromTwoStoredIronIngots() {
+        NpcProfile hunter = new NpcProfile("shearer", "Shearer", -1, 0, 64, 0);
+        hunter.addItem("minecraft:iron_ingot", 1);
+        assertFalse(NpcToolCrafting.ensureShears(hunter));
+        assertEquals(1, hunter.countItem("minecraft:iron_ingot"));
+        assertEquals(0, hunter.countItem("minecraft:shears"));
+
+        hunter.addItem("minecraft:iron_ingot", 1);
+        assertTrue(NpcToolCrafting.ensureShears(hunter));
+        assertEquals(1, hunter.countItem("minecraft:shears"));
+        assertEquals(0, hunter.countItem("minecraft:iron_ingot"));
+        assertEquals(0, hunter.shearsDamage);
+    }
+
+    @Test
+    void homeFurnishingCanConvertItsCommittedLogsIntoPlanks() {
+        NpcProfile builder = new NpcProfile("home-planks", "Builder", -1, 0, 64, 0);
+        builder.homeBuilt = true;
+        builder.homeTier = 1;
+        builder.addItem("minecraft:oak_log", 1);
+
+        assertTrue(NpcToolCrafting.preparePlanksForHome(builder, 3));
+        assertEquals(0, builder.totalLogs());
+        assertEquals(4, builder.countItem("minecraft:oak_planks"));
     }
 
     @Test
@@ -105,4 +200,20 @@ class NpcToolCraftingTest {
         assertFalse(NpcToolCrafting.craftBestTool(miner));
         assertEquals("", miner.equippedTool);
     }
+    @Test
+    void toolCraftingPreservesTheNextProfessionBuildingAfterTheHomeIsComplete() {
+        NpcProfile farmer = new NpcProfile("farmer-tools", "Farmer", -1, 0, 64, 0);
+        farmer.profession = "farmer";
+        farmer.homeBuilt = true;
+        farmer.homeTier = NpcHouseBuilder.MAX_TIER;
+        farmer.addItem("minecraft:oak_log", 12);
+        assertFalse(NpcToolCrafting.craftBestTool(farmer),
+                "the farmstead timber budget must not become tool planks");
+        assertEquals(12, farmer.totalLogs());
+
+        farmer.addItem("minecraft:oak_log", 2);
+        assertTrue(NpcToolCrafting.craftBestTool(farmer));
+        assertEquals(13, farmer.totalLogs());
+    }
+
 }

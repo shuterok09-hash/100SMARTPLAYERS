@@ -46,6 +46,9 @@ class NpcProfileTest {
         assertEquals(4, profile.totalFood());
         assertEquals(2, profile.totalLogs());
         assertTrue(NpcProfile.isFood("minecraft:cooked_beef"));
+        assertTrue(NpcProfile.isFood("minecraft:golden_carrot"));
+        assertTrue(NpcProfile.isFood("minecraft:mushroom_stew"));
+        assertTrue(NpcProfile.isFood("minecraft:chorus_fruit"));
         assertFalse(NpcProfile.isFood("minecraft:stone"));
     }
 

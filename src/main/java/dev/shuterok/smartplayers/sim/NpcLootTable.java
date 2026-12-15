@@ -13,10 +13,15 @@ public final class NpcLootTable {
     }
 
     public static Map<String, Integer> dropsForBlock(String blockId, RandomSource random) {
-        if (blockId == null || blockId.isBlank()) return Map.of();
+        if (blockId == null || blockId.isBlank() || random == null) return Map.of();
         String path = blockId.substring(blockId.indexOf(':') + 1);
 
-        if (path.contains("ancient_debris")) return Map.of("minecraft:netherite_scrap", 1);
+        if ("ancient_debris".equals(path)) return Map.of("minecraft:netherite_scrap", 1);
+        if ("gravel".equals(path)) {
+            return random.nextFloat() < 0.10F
+                    ? Map.of("minecraft:flint", 1) : Map.of("minecraft:gravel", 1);
+        }
+        if ("glowstone".equals(path)) return Map.of("minecraft:glowstone_dust", 2 + random.nextInt(3));
         if (!path.endsWith("_ore")) return Map.of(blockId, 1);
 
         if (path.contains("coal")) return Map.of("minecraft:coal", 1 + random.nextInt(2));
@@ -31,7 +36,6 @@ public final class NpcLootTable {
         if (path.contains("lapis")) return Map.of("minecraft:lapis_lazuli", 4 + random.nextInt(6));
         if (path.contains("redstone")) return Map.of("minecraft:redstone", 4 + random.nextInt(2));
         if (path.contains("quartz")) return Map.of("minecraft:quartz", 1);
-        if (path.contains("netherite")) return Map.of("minecraft:netherite_scrap", 1);
         return Map.of(blockId, 1);
     }
 

@@ -19,7 +19,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -80,11 +82,15 @@ public final class SmartPlayersSavedData extends SavedData {
     public final Map<String, NpcProfile> profiles = new LinkedHashMap<>();
     public final Map<String, Long> wallets = new LinkedHashMap<>();
     public final Map<Long, AuctionListing> auction = new LinkedHashMap<>();
+    /** Serialized item stacks reserved for players whose inventory was full at delivery time. */
+    public final Map<String, List<String>> mailboxes = new LinkedHashMap<>();
     public final Map<String, NpcClan> clans = new LinkedHashMap<>();
     public final Map<String, String> playerClans = new LinkedHashMap<>();
     public final Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
     public final Map<String, Integer> relationships = new LinkedHashMap<>();
     public final Map<String, Integer> clanRelations = new LinkedHashMap<>();
+    /** Shared finite natural-resource pools for virtual work in unloaded 64x64 regions. */
+    public final Map<String, NpcResourcePool> resourcePools = new LinkedHashMap<>();
     /** Positions placed by entities, used to prevent mining rewards from being farmed by re-breaking builds. */
     public final Set<String> placedRewardBlocks = new LinkedHashSet<>();
     public long nextListingId = 1L;
@@ -164,6 +170,12 @@ public final class SmartPlayersSavedData extends SavedData {
         setDirty();
     }
 
+    /** True when a player placed this block in the current world save. */
+    public boolean isPlayerPlacedBlock(String dimension, BlockPos position) {
+        if (dimension == null || dimension.isBlank() || position == null) return false;
+        return placedRewardBlocks.contains(placedBlockKey(dimension, position));
+    }
+
     /** Returns true once when a tracked placed block is broken, then removes the marker. */
     public boolean consumePlacedRewardBlock(String dimension, BlockPos position) {
         if (dimension == null || dimension.isBlank() || position == null) return false;
@@ -187,6 +199,39 @@ public final class SmartPlayersSavedData extends SavedData {
         AuctionListing removed = auction.remove(id);
         if (removed != null) setDirty();
         return removed;
+    }
+
+    public boolean addMailboxItem(String playerUuid, String serializedStack) {
+        if (playerUuid == null || playerUuid.isBlank()
+                || serializedStack == null || serializedStack.isBlank()) return false;
+        List<String> inbox = mailboxes.computeIfAbsent(playerUuid, ignored -> new ArrayList<>());
+        if (inbox.size() >= 256) return false;
+        inbox.add(serializedStack);
+        setDirty();
+        return true;
+    }
+
+    public List<String> mailboxItems(String playerUuid) {
+        List<String> inbox = mailboxes.get(playerUuid);
+        return inbox == null ? List.of() : List.copyOf(inbox);
+    }
+
+    public String removeMailboxItem(String playerUuid, int index) {
+        List<String> inbox = mailboxes.get(playerUuid);
+        if (inbox == null || index < 0 || index >= inbox.size()) return null;
+        String removed = inbox.remove(index);
+        if (inbox.isEmpty()) mailboxes.remove(playerUuid);
+        setDirty();
+        return removed;
+    }
+
+    public boolean replaceMailboxItem(String playerUuid, int index, String serializedStack) {
+        List<String> inbox = mailboxes.get(playerUuid);
+        if (inbox == null || index < 0 || index >= inbox.size()
+                || serializedStack == null || serializedStack.isBlank()) return false;
+        inbox.set(index, serializedStack);
+        setDirty();
+        return true;
     }
 
     public NpcClan createNpcClan(String name, String leaderUuid, int x, int y, int z, long tick) {
@@ -236,15 +281,84 @@ public final class SmartPlayersSavedData extends SavedData {
 
     public void markNpcDead(String npcUuid, String cause) {
         NpcProfile profile = profiles.get(npcUuid);
+        long now = profile == null ? 0L : Math.max(0L, profile.lastSimTick);
+        markNpcDead(npcUuid, cause, now);
+    }
+
+    /** Records one death, snapshots its drops and schedules the same persistent NPC to return. */
+    public void markNpcDead(String npcUuid, String cause, long now) {
+        NpcProfile profile = profiles.get(npcUuid);
         if (profile == null || !profile.alive) return;
+
+        profile.deathX = profile.x;
+        profile.deathY = profile.y;
+        profile.deathZ = profile.z;
+        profile.deathDimensionId = profile.dimensionId == null || profile.dimensionId.isBlank()
+                ? "minecraft:overworld" : profile.dimensionId;
+        profile.deathPositionSaved = true;
+        profile.deathClanId = profile.clanId == null ? "" : profile.clanId;
+
+        // Snapshot the old life before clearing its inventory. New-life items must never
+        // be mixed into a delayed death-drop queue when the old chunk is still unloaded.
+        profile.pendingDeathInventory = new LinkedHashMap<>(profile.inventory);
+        profile.inventory.clear();
+        profile.pendingDeathInventoryStacks = new ArrayList<>();
+        if (profile.richInventory != null) {
+            for (NpcStoredStack stack : profile.richInventory) {
+                if (stack != null && stack.isValid()) profile.pendingDeathInventoryStacks.add(stack.copy());
+            }
+            profile.richInventory.clear();
+        }
+        profile.pendingDeathTool = profile.equippedTool == null ? "" : profile.equippedTool;
+        profile.pendingDeathToolData = profile.equippedToolData == null ? "" : profile.equippedToolData;
+        profile.pendingDeathToolDamage = profile.equippedToolDamage;
+        profile.equippedTool = "";
+        profile.equippedToolData = "";
+        profile.equippedToolDamage = 0;
+
+        profile.pendingDeathHelmet = profile.helmet == null ? "" : profile.helmet;
+        profile.pendingDeathChestplate = profile.chestplate == null ? "" : profile.chestplate;
+        profile.pendingDeathLeggings = profile.leggings == null ? "" : profile.leggings;
+        profile.pendingDeathBoots = profile.boots == null ? "" : profile.boots;
+        profile.pendingDeathHelmetData = profile.helmetData == null ? "" : profile.helmetData;
+        profile.pendingDeathChestplateData = profile.chestplateData == null ? "" : profile.chestplateData;
+        profile.pendingDeathLeggingsData = profile.leggingsData == null ? "" : profile.leggingsData;
+        profile.pendingDeathBootsData = profile.bootsData == null ? "" : profile.bootsData;
+        profile.pendingDeathHelmetDamage = profile.helmetDamage;
+        profile.pendingDeathChestplateDamage = profile.chestplateDamage;
+        profile.pendingDeathLeggingsDamage = profile.leggingsDamage;
+        profile.pendingDeathBootsDamage = profile.bootsDamage;
+        profile.helmet = "";
+        profile.chestplate = "";
+        profile.leggings = "";
+        profile.boots = "";
+        profile.helmetData = "";
+        profile.chestplateData = "";
+        profile.leggingsData = "";
+        profile.bootsData = "";
+        profile.helmetDamage = 0;
+        profile.chestplateDamage = 0;
+        profile.leggingsDamage = 0;
+        profile.bootsDamage = 0;
+
         profile.alive = false;
         profile.health = 0;
         profile.deaths++;
         profile.deathCause = cause == null ? "unknown" : cause;
-        profile.pendingDeathDrops = !profile.inventory.isEmpty()
-                || (profile.equippedTool != null && !profile.equippedTool.isBlank())
-                || !profile.helmet.isBlank() || !profile.chestplate.isBlank()
-                || !profile.leggings.isBlank() || !profile.boots.isBlank();
+        profile.activeTask = "idle";
+        profile.activeTaskSince = 0L;
+        profile.activeTaskDeadline = 0L;
+        if (profile.taskCooldowns != null) profile.taskCooldowns.clear();
+        if (profile.taskFailures != null) profile.taskFailures.clear();
+        profile.pendingDeathDrops = !profile.pendingDeathInventory.isEmpty()
+                || !profile.pendingDeathInventoryStacks.isEmpty()
+                || !profile.pendingDeathTool.isBlank()
+                || !profile.pendingDeathHelmet.isBlank()
+                || !profile.pendingDeathChestplate.isBlank()
+                || !profile.pendingDeathLeggings.isBlank()
+                || !profile.pendingDeathBoots.isBlank();
+        profile.respawnAtTick = "invalid UUID".equals(profile.deathCause)
+                ? 0L : dev.shuterok.smartplayers.sim.NpcRespawnManager.deadline(now);
         profile.lastAction = "died";
         removeNpcFromClan(npcUuid);
         setDirty();
@@ -454,11 +568,13 @@ public final class SmartPlayersSavedData extends SavedData {
         snapshot.profiles = profiles;
         snapshot.wallets = wallets;
         snapshot.auction = auction;
+        snapshot.mailboxes = mailboxes;
         snapshot.clans = clans;
         snapshot.playerClans = playerClans;
         snapshot.pendingPlayerInvites = pendingPlayerInvites;
         snapshot.relationships = relationships;
         snapshot.clanRelations = clanRelations;
+        snapshot.resourcePools = resourcePools;
         snapshot.placedRewardBlocks = placedRewardBlocks;
         snapshot.nextListingId = nextListingId;
         snapshot.populationCreated = populationCreated;
@@ -476,11 +592,19 @@ public final class SmartPlayersSavedData extends SavedData {
                 if (snapshot.profiles != null) data.profiles.putAll(snapshot.profiles);
                 if (snapshot.wallets != null) data.wallets.putAll(snapshot.wallets);
                 if (snapshot.auction != null) data.auction.putAll(snapshot.auction);
+                if (snapshot.mailboxes != null) {
+                    snapshot.mailboxes.forEach((owner, items) -> {
+                        if (owner != null && !owner.isBlank() && items != null) {
+                            data.mailboxes.put(owner, new ArrayList<>(items));
+                        }
+                    });
+                }
                 if (snapshot.clans != null) data.clans.putAll(snapshot.clans);
                 if (snapshot.playerClans != null) data.playerClans.putAll(snapshot.playerClans);
                 if (snapshot.pendingPlayerInvites != null) data.pendingPlayerInvites.putAll(snapshot.pendingPlayerInvites);
                 if (snapshot.relationships != null) data.relationships.putAll(snapshot.relationships);
                 if (snapshot.clanRelations != null) data.clanRelations.putAll(snapshot.clanRelations);
+                if (snapshot.resourcePools != null) data.resourcePools.putAll(snapshot.resourcePools);
                 if (snapshot.placedRewardBlocks != null) data.placedRewardBlocks.addAll(snapshot.placedRewardBlocks);
                 data.nextListingId = Math.max(1L, snapshot.nextListingId);
                 data.populationCreated = snapshot.populationCreated;
@@ -501,7 +625,131 @@ public final class SmartPlayersSavedData extends SavedData {
             NpcProfile profile = entry.getValue();
             profile.uuid = entry.getKey();
             if (profile.name == null || profile.name.isBlank()) profile.name = "Unknown";
+            if (profile.dimensionId == null || profile.dimensionId.isBlank()) {
+                profile.dimensionId = "minecraft:overworld";
+            }
+            if (profile.deathDimensionId == null || profile.deathDimensionId.isBlank()) {
+                profile.deathDimensionId = profile.dimensionId;
+            }
+            if (profile.homeDimensionId == null || profile.homeDimensionId.isBlank()) {
+                profile.homeDimensionId = profile.dimensionId;
+            }
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
+            profile.inventory.entrySet().removeIf(item -> item.getKey() == null || item.getKey().isBlank()
+                    || item.getValue() == null || item.getValue() <= 0);
+            profile.inventory.replaceAll((item, count) -> Math.min(NpcProfile.MAX_INVENTORY_ITEMS, count));
+            if (profile.richInventory == null) profile.richInventory = new ArrayList<>();
+            if (profile.pendingDeathInventoryStacks == null) profile.pendingDeathInventoryStacks = new ArrayList<>();
+            profile.richInventory.removeIf(stack -> stack == null || !stack.isValid());
+            profile.pendingDeathInventoryStacks.removeIf(stack -> stack == null || !stack.isValid());
+            if (profile.equippedToolData == null) profile.equippedToolData = "";
+            if (profile.structureSites == null) profile.structureSites = new LinkedHashMap<>();
+            if (profile.pendingDeathInventory == null) profile.pendingDeathInventory = new LinkedHashMap<>();
+            if (profile.taskCooldowns == null) profile.taskCooldowns = new LinkedHashMap<>();
+            if (profile.taskFailures == null) profile.taskFailures = new LinkedHashMap<>();
+            if (profile.activeTask == null || profile.activeTask.isBlank()) profile.activeTask = "idle";
+            profile.taskCooldowns.entrySet().removeIf(task -> task.getKey() == null || task.getKey().isBlank()
+                    || task.getValue() == null || task.getValue() <= 0L);
+            profile.taskFailures.entrySet().removeIf(task -> task.getKey() == null || task.getKey().isBlank()
+                    || task.getValue() == null || task.getValue() <= 0);
+            profile.taskFailures.replaceAll((task, failures) -> Math.min(10, failures));
+            if (profile.combatTargetId == null) profile.combatTargetId = "";
+            if (!Float.isFinite(profile.combatTargetHealth)) profile.combatTargetHealth = -1.0F;
+            profile.combatLastProgressTick = Math.max(0L, profile.combatLastProgressTick);
+            profile.experiencePoints = Math.max(0L, Math.min(1_000_000_000L, profile.experiencePoints));
+            profile.lastThreatTick = Math.max(0L, profile.lastThreatTick);
+            profile.constructionClearingProgress = Math.max(0, profile.constructionClearingProgress);
+            Map<String, Integer> sanitizedDeathInventory = new LinkedHashMap<>();
+            for (Map.Entry<String, Integer> item : profile.pendingDeathInventory.entrySet()) {
+                if (item.getKey() == null || item.getKey().isBlank()
+                        || item.getValue() == null || item.getValue() <= 0) continue;
+                sanitizedDeathInventory.put(item.getKey(), Math.min(64 * 36, item.getValue()));
+            }
+            profile.pendingDeathInventory = sanitizedDeathInventory;
+            if (profile.pendingDeathTool == null) profile.pendingDeathTool = "";
+            if (profile.pendingDeathToolData == null) profile.pendingDeathToolData = "";
+            if (profile.pendingDeathHelmet == null) profile.pendingDeathHelmet = "";
+            if (profile.pendingDeathChestplate == null) profile.pendingDeathChestplate = "";
+            if (profile.pendingDeathLeggings == null) profile.pendingDeathLeggings = "";
+            if (profile.pendingDeathBoots == null) profile.pendingDeathBoots = "";
+            if (profile.pendingDeathHelmetData == null) profile.pendingDeathHelmetData = "";
+            if (profile.pendingDeathChestplateData == null) profile.pendingDeathChestplateData = "";
+            if (profile.pendingDeathLeggingsData == null) profile.pendingDeathLeggingsData = "";
+            if (profile.pendingDeathBootsData == null) profile.pendingDeathBootsData = "";
+            if (profile.helmetData == null) profile.helmetData = "";
+            if (profile.chestplateData == null) profile.chestplateData = "";
+            if (profile.leggingsData == null) profile.leggingsData = "";
+            if (profile.bootsData == null) profile.bootsData = "";
+            if (profile.achievements == null) profile.achievements = new LinkedHashSet<>();
+            if (profile.homeBuilt && profile.homeTier <= 0 && !profile.homeFurnished) {
+                // Legacy nine-log shelters have a 1x1 interior. Treat them as obsolete
+                // so the NPC can save toward a new spacious home instead of furnishing a
+                // floor plan that physically cannot hold the required furniture.
+                profile.homeFurnished = true;
+            }
+            if (profile.shearsDamage < 0 || profile.shearsDamage >= 238) profile.shearsDamage = 0;
+            if (profile.deathClanId == null) profile.deathClanId = "";
+            if (profile.respawnAtTick < 0L) profile.respawnAtTick = 0L;
+            // Old dead profiles had no separate death-coordinate fields. Their last saved
+            // profile coordinates are the best available return point, even when inventory is empty.
+            if (!profile.alive && !profile.deathPositionSaved) {
+                profile.deathX = profile.x;
+                profile.deathY = profile.y;
+                profile.deathZ = profile.z;
+                profile.deathPositionSaved = true;
+            }
+            if (profile.pendingDeathTool == null) profile.pendingDeathTool = "";
+            if (profile.pendingDeathHelmet == null) profile.pendingDeathHelmet = "";
+            if (profile.pendingDeathChestplate == null) profile.pendingDeathChestplate = "";
+            if (profile.pendingDeathLeggings == null) profile.pendingDeathLeggings = "";
+            if (profile.pendingDeathBoots == null) profile.pendingDeathBoots = "";
+            if (profile.pendingDeathDrops && profile.deathX == 0 && profile.deathY == 0 && profile.deathZ == 0) {
+                profile.deathX = profile.x;
+                profile.deathY = profile.y;
+                profile.deathZ = profile.z;
+            }
+
+            // Migrate pre-respawn saves: previously dead identities were never scheduled to return.
+            if (!profile.alive && profile.respawnAtTick == 0L
+                    && !"invalid UUID".equals(profile.deathCause)) {
+                profile.respawnAtTick = 1L;
+            }
+
+            // Migrate death queues written by versions which kept drops in the live inventory.
+            if (profile.pendingDeathDrops && profile.pendingDeathInventory.isEmpty()) {
+                profile.pendingDeathInventory.putAll(profile.inventory);
+                profile.inventory.clear();
+                if (profile.pendingDeathTool == null || profile.pendingDeathTool.isBlank()) {
+                    profile.pendingDeathTool = profile.equippedTool == null ? "" : profile.equippedTool;
+                    profile.pendingDeathToolDamage = profile.equippedToolDamage;
+                    profile.equippedTool = "";
+                    profile.equippedToolDamage = 0;
+                }
+                if (profile.pendingDeathHelmet == null || profile.pendingDeathHelmet.isBlank()) {
+                    profile.pendingDeathHelmet = profile.helmet == null ? "" : profile.helmet;
+                    profile.pendingDeathHelmetDamage = profile.helmetDamage;
+                    profile.helmet = "";
+                    profile.helmetDamage = 0;
+                }
+                if (profile.pendingDeathChestplate == null || profile.pendingDeathChestplate.isBlank()) {
+                    profile.pendingDeathChestplate = profile.chestplate == null ? "" : profile.chestplate;
+                    profile.pendingDeathChestplateDamage = profile.chestplateDamage;
+                    profile.chestplate = "";
+                    profile.chestplateDamage = 0;
+                }
+                if (profile.pendingDeathLeggings == null || profile.pendingDeathLeggings.isBlank()) {
+                    profile.pendingDeathLeggings = profile.leggings == null ? "" : profile.leggings;
+                    profile.pendingDeathLeggingsDamage = profile.leggingsDamage;
+                    profile.leggings = "";
+                    profile.leggingsDamage = 0;
+                }
+                if (profile.pendingDeathBoots == null || profile.pendingDeathBoots.isBlank()) {
+                    profile.pendingDeathBoots = profile.boots == null ? "" : profile.boots;
+                    profile.pendingDeathBootsDamage = profile.bootsDamage;
+                    profile.boots = "";
+                    profile.bootsDamage = 0;
+                }
+            }
             Map<String, Integer> sanitizedInventory = new LinkedHashMap<>();
             for (Map.Entry<String, Integer> item : profile.inventory.entrySet()) {
                 if (item.getKey() == null || item.getKey().isBlank()
@@ -582,6 +830,19 @@ public final class SmartPlayersSavedData extends SavedData {
             entry.setValue(clamp(entry.getValue(), -100, 100));
         }
 
+        resourcePools.entrySet().removeIf(entry -> entry.getKey() == null || entry.getKey().isBlank()
+                || entry.getValue() == null);
+        for (NpcResourcePool pool : resourcePools.values()) {
+            pool.stock = Math.max(0, Math.min(4096, pool.stock));
+            pool.lastRegrowTick = Math.max(0L, pool.lastRegrowTick);
+        }
+        while (resourcePools.size() > 100_000) {
+            var iterator = resourcePools.keySet().iterator();
+            if (!iterator.hasNext()) break;
+            iterator.next();
+            iterator.remove();
+        }
+
         placedRewardBlocks.removeIf(key -> key == null || key.isBlank());
         while (placedRewardBlocks.size() > 100_000) {
             var iterator = placedRewardBlocks.iterator();
@@ -614,6 +875,16 @@ public final class SmartPlayersSavedData extends SavedData {
             return ids.length != 2 || !clans.containsKey(ids[0]) || !clans.containsKey(ids[1]);
         });
         auction.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        mailboxes.entrySet().removeIf(entry -> entry.getKey() == null || entry.getKey().isBlank()
+                || entry.getValue() == null);
+        for (Map.Entry<String, List<String>> entry : mailboxes.entrySet()) {
+            List<String> sanitized = entry.getValue().stream()
+                    .filter(value -> value != null && !value.isBlank())
+                    .limit(256)
+                    .toList();
+            entry.setValue(new ArrayList<>(sanitized));
+        }
+        mailboxes.entrySet().removeIf(entry -> entry.getValue().isEmpty());
         nextListingId = Math.max(1L, nextListingId);
         offlineCursor = Math.max(0, offlineCursor);
         socialCursor = Math.max(0, socialCursor);
@@ -633,11 +904,13 @@ public final class SmartPlayersSavedData extends SavedData {
         Map<String, NpcProfile> profiles = new LinkedHashMap<>();
         Map<String, Long> wallets = new LinkedHashMap<>();
         Map<Long, AuctionListing> auction = new LinkedHashMap<>();
+        Map<String, List<String>> mailboxes = new LinkedHashMap<>();
         Map<String, NpcClan> clans = new LinkedHashMap<>();
         Map<String, String> playerClans = new LinkedHashMap<>();
         Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
         Map<String, Integer> relationships = new LinkedHashMap<>();
         Map<String, Integer> clanRelations = new LinkedHashMap<>();
+        Map<String, NpcResourcePool> resourcePools = new LinkedHashMap<>();
         Set<String> placedRewardBlocks = new LinkedHashSet<>();
         long nextListingId = 1L;
         boolean populationCreated;

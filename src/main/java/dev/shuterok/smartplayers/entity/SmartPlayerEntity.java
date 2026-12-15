@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.entity;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
@@ -13,7 +14,6 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
-import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
@@ -30,6 +30,14 @@ public class SmartPlayerEntity extends PathfinderMob {
     private long nextResourceSearch;
     private int brainTicker;
     private boolean smartPlayersEquipmentInitialized;
+    private long nextAmbientAction;
+    private BlockPos rejectedTargetLog;
+    private long rejectedTargetLogUntil;
+    private ItemEntity pickupTarget;
+    private long nextItemPickupSearch;
+    private BlockPos monitoredNavigationTarget;
+    private BlockPos lastNavigationPosition;
+    private long lastNavigationProgressTick;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -58,7 +66,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.15D, false));
-        this.goalSelector.addGoal(2, new RandomStrollGoal(this, 0.85D));
+        // Autonomous movement is scheduled by LiveNpcBrain so it cannot fight task navigation.
         this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 12.0F));
         this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
 
@@ -105,7 +113,10 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public void setTargetLog(BlockPos targetLog) {
-        this.targetLog = targetLog;
+        if (this.targetLog == null ? targetLog != null : !this.targetLog.equals(targetLog)) {
+            resetNavigationProgress();
+        }
+        this.targetLog = targetLog == null ? null : targetLog.immutable();
         this.choppingTicks = 0;
     }
 
@@ -125,9 +136,72 @@ public class SmartPlayerEntity extends PathfinderMob {
         this.nextResourceSearch = nextResourceSearch;
     }
 
-    @Override
+    public long getNextAmbientAction() {
+        return nextAmbientAction;
+    }
+
+    public void setNextAmbientAction(long nextAmbientAction) {
+        this.nextAmbientAction = nextAmbientAction;
+    }
+
+    public boolean isRejectedTargetLog(BlockPos position, long gameTime) {
+        return rejectedTargetLog != null && rejectedTargetLog.equals(position)
+                && gameTime < rejectedTargetLogUntil;
+    }
+
+    public void rejectTargetLog(BlockPos position, long retryAt) {
+        this.rejectedTargetLog = position == null ? null : position.immutable();
+        this.rejectedTargetLogUntil = Math.max(0L, retryAt);
+    }
+
+    public ItemEntity getPickupTarget() {
+        return pickupTarget;
+    }
+
+    public void setPickupTarget(ItemEntity pickupTarget) {
+        if (this.pickupTarget != pickupTarget) resetNavigationProgress();
+        this.pickupTarget = pickupTarget;
+    }
+
+    public long getNextItemPickupSearch() {
+        return nextItemPickupSearch;
+    }
+
+    public void setNextItemPickupSearch(long nextItemPickupSearch) {
+        this.nextItemPickupSearch = nextItemPickupSearch;
+    }
+
+    public boolean isNavigationStuck(BlockPos target, long gameTime) {
+        if (target == null) {
+            resetNavigationProgress();
+            return false;
+        }
+        BlockPos watched = target.immutable();
+        if (monitoredNavigationTarget == null || !monitoredNavigationTarget.equals(watched)) {
+            monitoredNavigationTarget = watched;
+            lastNavigationPosition = blockPosition();
+            lastNavigationProgressTick = gameTime;
+            return false;
+        }
+        BlockPos current = blockPosition();
+        if (lastNavigationPosition == null || current.distSqr(lastNavigationPosition) >= 1L) {
+            lastNavigationPosition = current;
+            lastNavigationProgressTick = gameTime;
+            return false;
+        }
+        return gameTime - lastNavigationProgressTick >= 100L;
+    }
+
+    public void resetNavigationProgress() {
+        monitoredNavigationTarget = null;
+        lastNavigationPosition = null;
+        lastNavigationProgressTick = 0L;
+    }
+
     public boolean canPickUpLoot() {
-        return true;
+        // LiveNpcBrain owns all ground-item collection and applies the usefulness filter.
+        // Disable vanilla Mob pickup so it cannot bypass policy or desync the profile inventory.
+        return false;
     }
 
     @Override

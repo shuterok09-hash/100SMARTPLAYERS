@@ -2,12 +2,38 @@ package dev.shuterok.smartplayers.test;
 
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
+import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
+import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
+import dev.shuterok.smartplayers.sim.NpcShearingTask;
+import dev.shuterok.smartplayers.sim.NpcRespawnManager;
+import dev.shuterok.smartplayers.market.NpcMarketplace;
+import net.minecraft.world.entity.animal.sheep.Sheep;
+import dev.shuterok.smartplayers.sim.NpcFarming;
+import dev.shuterok.smartplayers.sim.NpcConstructionManager;
+import dev.shuterok.smartplayers.sim.NpcLootCollection;
+import dev.shuterok.smartplayers.sim.NpcSimulation;
+import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
+import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.EnchantmentInstance;
+import net.minecraft.world.item.enchantment.Enchantments;
+import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import com.mojang.brigadier.tree.RootCommandNode;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -22,6 +48,12 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.border.WorldBorder;
 import net.neoforged.bus.api.IEventBus;
@@ -32,6 +64,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -52,6 +85,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ENTITY =
             TEST_FUNCTIONS.register("npc_entity_spawn", () -> ModGameTests::verifyEntitySpawn);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_RETALIATION =
+            TEST_FUNCTIONS.register("npc_combat_retaliation", () -> ModGameTests::verifyCombatRetaliation);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMANDS =
             TEST_FUNCTIONS.register("command_registration", () -> ModGameTests::verifyCommands);
 
@@ -60,6 +96,60 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> TICK =
             TEST_FUNCTIONS.register("simulation_ticks", () -> ModGameTests::verifySimulationTicks);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SIMULATION_SOAK =
+            TEST_FUNCTIONS.register("npc_100_profile_survival_soak", () -> ModGameTests::verifySimulationSoak);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DEATH_RESPAWN =
+            TEST_FUNCTIONS.register("npc_death_respawn_recovery", () -> ModGameTests::verifyDeathRespawnRecovery);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
+            TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FULL_INVENTORY_LOOT_OVERFLOW =
+            TEST_FUNCTIONS.register("npc_full_inventory_loot_overflow", () -> ModGameTests::verifyLootOverflow);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_ENCHANTING =
+            TEST_FUNCTIONS.register("npc_enchanting_progression", () -> ModGameTests::verifyEnchantingProgression);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_EQUIPMENT =
+            TEST_FUNCTIONS.register("npc_equipment_anvil_smithing", () -> ModGameTests::verifyEquipmentProgression);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_FURNACE =
+            TEST_FUNCTIONS.register("npc_real_furnace_smelting", () -> ModGameTests::verifyRealFurnaceSmelting);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_PORTAL =
+            TEST_FUNCTIONS.register("npc_vanilla_nether_portal_frame", () -> ModGameTests::verifyVanillaNetherPortalFrame);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
+            TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
+            TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOME_FURNISHING =
+            TEST_FUNCTIONS.register("npc_home_furnishing", () -> ModGameTests::verifyHomeFurnishing);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_SHEARING =
+            TEST_FUNCTIONS.register("npc_shearing_for_bedding", () -> ModGameTests::verifyNpcShearing);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_BARGAIN =
+            TEST_FUNCTIONS.register("npc_bargain_auction_purchase", () -> ModGameTests::verifyNpcBargainPurchase);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SETTLEMENT_BUILDER =
+            TEST_FUNCTIONS.register("npc_settlement_builder", () -> ModGameTests::verifySettlementBuilder);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SITE_CLEARING =
+            TEST_FUNCTIONS.register("npc_site_clearing_protection", () -> ModGameTests::verifySiteClearingProtection);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FARM_CYCLE =
+            TEST_FUNCTIONS.register("npc_farmstead_cycle", () -> ModGameTests::verifyFarmsteadCycle);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SLOPE_EXCAVATION =
+            TEST_FUNCTIONS.register("npc_slope_excavation", () -> ModGameTests::verifySlopeExcavation);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> WORLD_BOUNDARY =
+            TEST_FUNCTIONS.register("world_boundary_bedrock_walls", () -> ModGameTests::verifyWorldBoundaryWalls);
 
     private ModGameTests() {
     }
@@ -84,9 +174,42 @@ public final class ModGameTests {
 
         registerTest(event, "world_population", POPULATION, data);
         registerTest(event, "npc_entity_spawn", ENTITY, data);
+        registerTest(event, "npc_combat_retaliation", COMBAT_RETALIATION, data);
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
+
+        TestData<Holder<TestEnvironmentDefinition<?>>> simulationSoakData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 12_500, 0, true
+        );
+        registerTest(event, "npc_100_profile_survival_soak", SIMULATION_SOAK, simulationSoakData);
+
+        TestData<Holder<TestEnvironmentDefinition<?>>> equipmentData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
+        );
+        TestData<Holder<TestEnvironmentDefinition<?>>> furnaceData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
+        );
+        TestData<Holder<TestEnvironmentDefinition<?>>> deathRespawnData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 1_500, 0, true
+        );
+        registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
+        registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
+        registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
+        registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
+        registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, equipmentData);
+        registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
+        registerTest(event, "npc_vanilla_nether_portal_frame", NETHER_PORTAL, furnaceData);
+        registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
+        registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
+        registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
+        registerTest(event, "npc_shearing_for_bedding", NPC_SHEARING, data);
+        registerTest(event, "npc_bargain_auction_purchase", NPC_BARGAIN, data);
+        registerTest(event, "npc_settlement_builder", SETTLEMENT_BUILDER, data);
+        registerTest(event, "npc_site_clearing_protection", SITE_CLEARING, data);
+        registerTest(event, "npc_farmstead_cycle", FARM_CYCLE, data);
+        registerTest(event, "npc_slope_excavation", SLOPE_EXCAVATION, data);
+        registerTest(event, "world_boundary_bedrock_walls", WORLD_BOUNDARY, data);
     }
 
     private static void registerTest(
@@ -99,6 +222,119 @@ public final class ModGameTests {
         ResourceKey<Consumer<GameTestHelper>> functionKey = ResourceKey.create(
                 net.minecraft.core.registries.Registries.TEST_FUNCTION, function.getId());
         event.registerTest(id, new FunctionGameTestInstance(functionKey, data));
+    }
+
+    private static void verifyWorldBoundaryWalls(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        WorldBorder border = level.getWorldBorder();
+        require(Math.abs(border.getCenterX()) < 0.01D && Math.abs(border.getCenterZ()) < 0.01D,
+                "world border is not centered at spawn 0,0");
+        require(Math.abs(border.getSize() - 2000.0D) < 0.01D,
+                "players must have 1000 blocks to the border in each X/Z direction");
+
+        int minY = level.getMinY();
+        int maxY = level.getMaxY();
+        int middleY = minY + (maxY - minY) / 2;
+        ChunkPos west = new ChunkPos(WorldBoundaryWalls.MIN_WALL_CHUNK, 0);
+        ChunkPos east = new ChunkPos(WorldBoundaryWalls.MAX_WALL_CHUNK, 0);
+        ChunkPos north = new ChunkPos(0, WorldBoundaryWalls.MIN_WALL_CHUNK);
+        ChunkPos south = new ChunkPos(0, WorldBoundaryWalls.MAX_WALL_CHUNK);
+        ChunkPos northWest = new ChunkPos(WorldBoundaryWalls.MIN_WALL_CHUNK,
+                WorldBoundaryWalls.MIN_WALL_CHUNK);
+        ChunkPos northEast = new ChunkPos(WorldBoundaryWalls.MAX_WALL_CHUNK,
+                WorldBoundaryWalls.MIN_WALL_CHUNK);
+        ChunkPos southWest = new ChunkPos(WorldBoundaryWalls.MIN_WALL_CHUNK,
+                WorldBoundaryWalls.MAX_WALL_CHUNK);
+        ChunkPos southEast = new ChunkPos(WorldBoundaryWalls.MAX_WALL_CHUNK,
+                WorldBoundaryWalls.MAX_WALL_CHUNK);
+
+        // These are actual perimeter chunks. Loading them in this GameTest is deliberate;
+        // production never force-loads them and only builds when players load the chunks.
+        for (BlockPos boundary : List.of(
+                new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, middleY, 0),
+                new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, 0),
+                new BlockPos(0, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK),
+                new BlockPos(0, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK),
+                new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK),
+                new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, WorldBoundaryWalls.MIN_WALL_BLOCK),
+                new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK),
+                new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, middleY, WorldBoundaryWalls.MAX_WALL_BLOCK))) {
+            level.getChunkAt(boundary);
+        }
+        for (ChunkPos edgeChunk : List.of(west, east, north, south,
+                northWest, northEast, southWest, southEast)) {
+            WorldBoundaryWalls.buildBoundaryChunkNowForTesting(level, edgeChunk);
+        }
+
+        // Test an old inner wall from the former 500-block radius. The natural terrain
+        // next to the wall must be restored; non-natural/player-built blocks are not copied.
+        ChunkPos legacyWest = new ChunkPos(-32, 0);
+        level.getChunkAt(new BlockPos(-500, middleY, 0));
+        BlockPos oldBedrock = new BlockPos(-500, middleY, 0);
+        level.setBlock(oldBedrock, Blocks.BEDROCK.defaultBlockState(), 3);
+        level.setBlock(oldBedrock.west(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(oldBedrock.east(), Blocks.AIR.defaultBlockState(), 3);
+        WorldBoundaryWalls.clearLegacyInnerWalls(level, legacyWest);
+        require(level.getBlockState(oldBedrock).is(Blocks.STONE),
+                "legacy 500-radius bedrock wall was not replaced with adjacent natural terrain");
+
+        BlockPos oldBedrockBesideBuild = new BlockPos(-500, middleY + 1, 0);
+        level.setBlock(oldBedrockBesideBuild, Blocks.BEDROCK.defaultBlockState(), 3);
+        level.setBlock(oldBedrockBesideBuild.west(), Blocks.CHEST.defaultBlockState(), 3);
+        level.setBlock(oldBedrockBesideBuild.east(), Blocks.AIR.defaultBlockState(), 3);
+        WorldBoundaryWalls.clearLegacyInnerWalls(level, legacyWest);
+        require(level.getBlockState(oldBedrockBesideBuild).isAir(),
+                "legacy wall migration copied a player-built chest into the terrain");
+
+        int[] heights = {minY + 1, middleY, maxY - 1};
+        for (int y : heights) {
+            require(level.getBlockState(new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK, y, 0))
+                            .is(Blocks.BEDROCK),
+                    "west wall is missing bedrock at y=" + y);
+            require(level.getBlockState(new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK, y, 0))
+                            .is(Blocks.BEDROCK),
+                    "east wall is missing bedrock at y=" + y);
+            require(level.getBlockState(new BlockPos(0, y, WorldBoundaryWalls.MIN_WALL_BLOCK))
+                            .is(Blocks.BEDROCK),
+                    "north wall is missing bedrock at y=" + y);
+            require(level.getBlockState(new BlockPos(0, y, WorldBoundaryWalls.MAX_WALL_BLOCK))
+                            .is(Blocks.BEDROCK),
+                    "south wall is missing bedrock at y=" + y);
+        }
+
+        for (int offset = 0; offset < 16; offset++) {
+            require(level.getBlockState(new BlockPos(WorldBoundaryWalls.MIN_WALL_BLOCK,
+                            middleY, offset)).is(Blocks.BEDROCK),
+                    "west wall has a horizontal gap at z offset " + offset);
+            require(level.getBlockState(new BlockPos(WorldBoundaryWalls.MAX_WALL_BLOCK,
+                            middleY, offset)).is(Blocks.BEDROCK),
+                    "east wall has a horizontal gap at z offset " + offset);
+            require(level.getBlockState(new BlockPos(offset, middleY,
+                            WorldBoundaryWalls.MIN_WALL_BLOCK)).is(Blocks.BEDROCK),
+                    "north wall has a horizontal gap at x offset " + offset);
+            require(level.getBlockState(new BlockPos(offset, middleY,
+                            WorldBoundaryWalls.MAX_WALL_BLOCK)).is(Blocks.BEDROCK),
+                    "south wall has a horizontal gap at x offset " + offset);
+        }
+        for (int x : new int[]{WorldBoundaryWalls.MIN_WALL_BLOCK, WorldBoundaryWalls.MAX_WALL_BLOCK}) {
+            for (int z : new int[]{WorldBoundaryWalls.MIN_WALL_BLOCK, WorldBoundaryWalls.MAX_WALL_BLOCK}) {
+                require(level.getBlockState(new BlockPos(x, middleY, z)).is(Blocks.BEDROCK),
+                        "bedrock walls do not meet at corner " + x + "," + z);
+            }
+        }
+
+        require(!level.getBlockState(new BlockPos(WorldBoundaryWalls.MIN_TRAVEL_BLOCK,
+                        middleY, 0)).is(Blocks.BEDROCK),
+                "west wall intrudes into the playable interior");
+        require(!level.getBlockState(new BlockPos(WorldBoundaryWalls.MAX_TRAVEL_BLOCK,
+                        middleY, 0)).is(Blocks.BEDROCK),
+                "east wall intrudes into the playable interior");
+        require(Math.abs(border.getMinX() + 1000.0D) < 0.01D
+                        && Math.abs(border.getMaxX() - 1000.0D) < 0.01D
+                        && Math.abs(border.getMinZ() + 1000.0D) < 0.01D
+                        && Math.abs(border.getMaxZ() - 1000.0D) < 0.01D,
+                "world border extents do not match +/-1000 on both axes");
+        helper.succeed();
     }
 
     private static void verifyPopulation(GameTestHelper helper) {
@@ -117,15 +353,19 @@ public final class ModGameTests {
             require(names.add(profile.name), "duplicate NPC name: " + profile.name);
             require(NpcProfile.isProfession(profile.profession),
                     "invalid NPC profession for " + profile.name + ": " + profile.profession);
-            require(profile.x >= -500 && profile.x <= 499, "NPC X coordinate outside world area");
-            require(profile.z >= -500 && profile.z <= 499, "NPC Z coordinate outside world area");
+            require(profile.x >= NpcSimulation.MIN_TRAVEL_COORD
+                            && profile.x <= NpcSimulation.MAX_TRAVEL_COORD,
+                    "NPC X coordinate outside world area: " + profile.x);
+            require(profile.z >= NpcSimulation.MIN_TRAVEL_COORD
+                            && profile.z <= NpcSimulation.MAX_TRAVEL_COORD,
+                    "NPC Z coordinate outside world area: " + profile.z);
             require(profile.groupId >= -1, "invalid starter-group ID");
             UUID.fromString(profile.uuid);
         }
 
         WorldBorder border = server.overworld().getWorldBorder();
-        require(Math.abs(border.getSize() - 1000.0D) < 0.01D,
-                "world border size is not 1000 blocks: " + border.getSize());
+        require(Math.abs(border.getSize() - WorldBoundaryWalls.WORLD_SIZE) < 0.01D,
+                "world border size is not 2000 blocks: " + border.getSize());
         require(Math.abs(border.getCenterX()) < 0.01D && Math.abs(border.getCenterZ()) < 0.01D,
                 "world border is not centered at 0,0");
 
@@ -136,6 +376,29 @@ public final class ModGameTests {
                         "NPC clan member index is inconsistent");
             }
         }
+        helper.succeed();
+    }
+
+    private static void verifyCombatRetaliation(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC entity could not be created for combat test");
+        npc.initializeProfile("CombatTest", -1);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        net.minecraft.world.entity.monster.Monster zombie = (net.minecraft.world.entity.monster.Monster)
+                BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(zombie != null, "zombie could not be created for combat test");
+        zombie.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        level.addFreshEntity(npc);
+        level.addFreshEntity(zombie);
+        npc.setTarget(zombie);
+
+        require(NpcCombatEngagement.engageUnclaimedMonster(npc, zombie),
+                "NPC did not make an idle hostile mob retaliate");
+        require(zombie.getTarget() == npc, "hostile mob did not target the NPC after engagement");
         helper.succeed();
     }
 
@@ -151,6 +414,1125 @@ public final class ModGameTests {
         require(level.addFreshEntity(npc), "server rejected a new SmartPlayer entity");
         require(level.getEntity(npc.getUUID()) == npc, "spawned NPC is not present in the server level");
         npc.discard();
+        helper.succeed();
+    }
+
+    private static void verifyGroundItemPickup(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create NPC for ground-item pickup test");
+        npc.initializeProfile("Pickup Test NPC", -1);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D,
+                floor.getZ() + 0.5D, 0.0F, 0.0F);
+
+        NpcProfile profile = new NpcProfile(UUID.randomUUID().toString(), "Pickup Test NPC", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        data.profiles.put(profile.uuid, profile);
+        java.util.UUID npcId = UUID.fromString(profile.uuid);
+        npc.setUUID(npcId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        Map<String, Integer> previousInventory = new java.util.HashMap<>(profile.inventory);
+        List<dev.shuterok.smartplayers.data.NpcStoredStack> previousRichInventory =
+                profile.richInventory.stream().map(dev.shuterok.smartplayers.data.NpcStoredStack::copy).toList();
+        String previousEquippedTool = profile.equippedTool;
+        int previousEquippedToolDamage = profile.equippedToolDamage;
+        String previousEquippedToolData = profile.equippedToolData;
+        int previousHunger = profile.hunger;
+        String previousProfession = profile.profession;
+        String previousCommandMode = profile.commandMode;
+        boolean previousAlive = profile.alive;
+        boolean previousHomeBuilt = profile.homeBuilt;
+        boolean previousHomeFurnished = profile.homeFurnished;
+        profile.inventory.clear();
+        profile.richInventory.clear();
+        profile.equippedTool = "";
+        profile.equippedToolDamage = 0;
+        profile.equippedToolData = "";
+        profile.hunger = 100;
+        profile.profession = "wanderer";
+        profile.commandMode = "autonomous";
+        profile.alive = true;
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        npc.setTarget(null);
+        npc.getNavigation().stop();
+        npc.setNextItemPickupSearch(0L);
+        require(level.addFreshEntity(npc), "server rejected pickup-test NPC");
+
+        ItemEntity diamondBlock = new ItemEntity(level,
+                npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D,
+                new ItemStack(Items.DIAMOND_BLOCK));
+        ItemEntity gravel = new ItemEntity(level,
+                npc.getX() + 0.35D, npc.getY(), npc.getZ() + 0.35D,
+                new ItemStack(Items.GRAVEL));
+        require(level.addFreshEntity(diamondBlock), "server rejected diamond-block drop");
+        require(level.addFreshEntity(gravel), "server rejected gravel drop");
+        require(npc.getUUID().toString().equals(profile.uuid),
+                "pickup test entity UUID does not match the selected profile");
+        require(data.profile(npc.getUUID().toString()) == profile,
+                "pickup test entity did not resolve to the selected profile");
+
+        // Exercise one authoritative brain decision immediately, then allow normal entity ticks too.
+        LiveNpcBrain.tick(npc);
+
+        helper.runAfterDelay(80, () -> {
+            require(profile.countItem("minecraft:diamond_block") == 1,
+                    "live NPC did not move diamond block; action=" + profile.lastAction
+                            + ", target=" + npc.getPickupTarget()
+                            + ", diamondAlive=" + diamondBlock.isAlive()
+                            + ", diamondStack=" + diamondBlock.getItem()
+                            + ", entityUuid=" + npc.getUUID()
+                            + ", profileUuid=" + profile.uuid
+                            + ", searchAt=" + npc.getNextItemPickupSearch()
+                            + ", nearbyDrops=" + level.getEntitiesOfClass(ItemEntity.class,
+                                    npc.getBoundingBox().inflate(9.0D)).size()
+                            + ", inventory=" + profile.inventory);
+            require(diamondBlock.isRemoved() || diamondBlock.getItem().isEmpty(),
+                    "diamond-block ItemEntity still contains the collected item");
+            require(profile.countItem("minecraft:gravel") == 0
+                            && gravel.isAlive() && gravel.getItem().getCount() == 1,
+                    "low-priority gravel was collected or lost; profileCount="
+                            + profile.countItem("minecraft:gravel") + ", alive=" + gravel.isAlive()
+                            + ", stack=" + gravel.getItem() + ", lastAction=" + profile.lastAction);
+
+            // A completely full inventory must not prevent an NPC from eating a nearby dropped meal.
+            profile.inventory.clear();
+            profile.richInventory.clear();
+            profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
+            profile.hunger = 60;
+            profile.health = 18;
+            npc.setHealth(18.0F);
+            ItemEntity emergencyFood = new ItemEntity(level,
+                    npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D,
+                    new ItemStack(Items.SWEET_BERRIES));
+            require(level.addFreshEntity(emergencyFood), "server rejected emergency food drop");
+            npc.setTarget(null);
+            npc.setPickupTarget(emergencyFood);
+            LiveNpcBrain.tick(npc);
+            require(profile.hunger == 72 && profile.health == 20
+                            && npc.getHealth() == 20.0F
+                            && (emergencyFood.isRemoved() || emergencyFood.getItem().isEmpty()),
+                    "full-inventory NPC failed to eat and recover from a nearby food drop; hunger="
+                            + profile.hunger + ", profileHealth=" + profile.health
+                            + ", entityHealth=" + npc.getHealth()
+                            + ", itemAlive=" + emergencyFood.isAlive()
+                            + ", stack=" + emergencyFood.getItem()
+                            + ", action=" + profile.lastAction);
+
+            // Now isolate the full ItemStack transfer path from target competition.
+            profile.inventory.clear();
+            profile.richInventory.clear();
+            profile.hunger = 100;
+            ItemStack damagedPickaxeStack = new ItemStack(Items.DIAMOND_PICKAXE);
+            damagedPickaxeStack.setDamageValue(137);
+            ItemEntity damagedPickaxe = new ItemEntity(level,
+                    npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D, damagedPickaxeStack);
+            require(level.addFreshEntity(damagedPickaxe), "server rejected damaged pickaxe drop");
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            npc.setPickupTarget(damagedPickaxe);
+            int slotsBeforePickaxe = profile.usedInventorySlots();
+            LiveNpcBrain.tick(npc);
+            require(profile.richInventory.stream().anyMatch(stack -> stack != null
+                            && "minecraft:diamond_pickaxe".equals(stack.itemId)
+                            && stack.toItemStack().getDamageValue() == 137),
+                    "live NPC did not preserve the damaged pickaxe components in its rich inventory; "
+                            + "action=" + profile.lastAction
+                            + ", target=" + npc.getPickupTarget()
+                            + ", itemAlive=" + damagedPickaxe.isAlive()
+                            + ", stack=" + damagedPickaxe.getItem()
+                            + ", slotsBefore=" + slotsBeforePickaxe
+                            + ", slotsAfter=" + profile.usedInventorySlots()
+                            + ", items=" + profile.itemIds());
+            require(damagedPickaxe.isRemoved() || damagedPickaxe.getItem().isEmpty(),
+                    "damaged pickaxe ItemEntity still contains the collected tool");
+            npc.discard();
+            diamondBlock.discard();
+            gravel.discard();
+            damagedPickaxe.discard();
+            emergencyFood.discard();
+            profile.inventory.clear();
+            profile.inventory.putAll(previousInventory);
+            profile.richInventory.clear();
+            profile.richInventory.addAll(previousRichInventory);
+            profile.equippedTool = previousEquippedTool;
+            profile.equippedToolDamage = previousEquippedToolDamage;
+            profile.equippedToolData = previousEquippedToolData;
+            profile.hunger = previousHunger;
+            profile.profession = previousProfession;
+            profile.commandMode = previousCommandMode;
+            profile.alive = previousAlive;
+            profile.homeBuilt = previousHomeBuilt;
+            profile.homeFurnished = previousHomeFurnished;
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            helper.succeed();
+        });
+    }
+
+    private static void verifyLootOverflow(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            BlockPos dropPosition = helper.absolutePos(new BlockPos(2, 1, 2));
+            // GameTest sites are allocated millions of blocks from spawn; temporarily place
+            // this test site inside a wide test-only border so real ItemEntity insertion works.
+            border.setCenter(dropPosition.getX() + 3.5D, dropPosition.getZ() + 0.5D);
+            border.setSize(128.0D);
+            require(border.isWithinBounds(dropPosition),
+                    "test drop position is outside temporary border: center="
+                            + border.getCenterX() + "," + border.getCenterZ()
+                            + " size=" + border.getSize() + " pos=" + dropPosition);
+        level.setBlock(dropPosition.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(dropPosition, Blocks.AIR.defaultBlockState(), 3);
+        NpcProfile profile = new NpcProfile("loot-overflow-test", "Overflow", -1,
+                dropPosition.getX(), dropPosition.getY(), dropPosition.getZ());
+        profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
+        require(profile.usedInventorySlots() == NpcProfile.INVENTORY_SLOTS,
+                "test NPC inventory did not fill all 36 slots");
+
+        NpcLootCollection.collectOrDrop(level, dropPosition, profile,
+                java.util.Map.of("minecraft:diamond", 1, "minecraft:raw_iron", 3));
+
+        require(profile.countItem("minecraft:diamond") == 0
+                        && profile.countItem("minecraft:raw_iron") == 0,
+                "overflowing loot was inserted into a full inventory");
+        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
+                dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
+                dropPosition.getX() + 0.9D, dropPosition.getY() + 0.9D, dropPosition.getZ() + 0.9D);
+        long dropped = level.getEntitiesOfClass(ItemEntity.class, bounds,
+                item -> item.isAlive() && (item.getItem().is(Items.DIAMOND)
+                        || item.getItem().is(Items.RAW_IRON))).stream()
+                .mapToLong(item -> item.getItem().getCount()).sum();
+        require(dropped == 4L, "full inventory loot was not dropped into the world; expected=4, found="
+                + dropped + ", nearby=" + level.getEntitiesOfClass(ItemEntity.class, bounds).stream()
+                        .map(item -> BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
+                                + "x" + item.getItem().getCount() + "@" + item.position())
+                        .toList());
+
+        BlockPos farmCenter = helper.absolutePos(new BlockPos(7, 1, 2));
+        BlockPos farmland = farmCenter.below();
+        level.setBlock(farmland, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(farmCenter, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3);
+        NpcProfile farmer = new NpcProfile("full-farm-overflow", "Full Farmer", -1,
+                farmCenter.getX(), farmCenter.getY(), farmCenter.getZ());
+        farmer.profession = "farmer";
+        farmer.homeBuilt = true;
+        farmer.homeFurnished = true;
+        farmer.homeX = farmCenter.getX();
+        farmer.homeY = farmCenter.getY();
+        farmer.homeZ = farmCenter.getZ();
+        farmer.structureSites.put("farmstead", "built|" + farmCenter.getX() + "|"
+                + farmCenter.getY() + "|" + farmCenter.getZ());
+        farmer.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
+        farmer.lastFarmWorkTick = level.getGameTime() - 1_000L;
+        require(NpcFarming.workFarm(level, farmer), "full-inventory farmer did not harvest mature wheat");
+        require(farmer.countItem("minecraft:wheat") == 0
+                        && farmer.countItem("minecraft:wheat_seeds") == 0,
+                "full-inventory farmer silently retained or lost farm drops");
+        long farmDrops = level.getEntitiesOfClass(ItemEntity.class,
+                new net.minecraft.world.phys.AABB(
+                        farmCenter.getX() - 2.0D, farmCenter.getY() - 2.0D, farmCenter.getZ() - 2.0D,
+                        farmCenter.getX() + 3.0D, farmCenter.getY() + 3.0D, farmCenter.getZ() + 3.0D),
+                item -> item.isAlive() && (item.getItem().is(Items.WHEAT)
+                        || item.getItem().is(Items.WHEAT_SEEDS))).stream()
+                .mapToLong(item -> item.getItem().getCount()).sum();
+        require(farmDrops >= 2L, "farm overflow was not dropped as real wheat and seed items");
+            helper.succeed();
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
+    }
+
+    private static void verifyEnchantingProgression(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+        level.setBlock(base.offset(0, 1, 0), Blocks.ENCHANTING_TABLE.defaultBlockState(), 3);
+        for (BlockPos offset : List.of(
+                new BlockPos(-2, 1, 0), new BlockPos(2, 1, 0),
+                new BlockPos(0, 1, -2), new BlockPos(0, 1, 2),
+                new BlockPos(-2, 1, -2), new BlockPos(2, 1, -2),
+                new BlockPos(-2, 1, 2), new BlockPos(2, 1, 2),
+                new BlockPos(-2, 1, -1), new BlockPos(-2, 1, 1),
+                new BlockPos(2, 1, -1), new BlockPos(2, 1, 1),
+                new BlockPos(-1, 1, -2), new BlockPos(1, 1, -2),
+                new BlockPos(-1, 1, 2))) {
+            level.setBlock(base.offset(offset), Blocks.BOOKSHELF.defaultBlockState(), 3);
+        }
+
+        NpcProfile profile = new NpcProfile("enchanting-test", "Enchanter", -1,
+                base.getX(), base.getY(), base.getZ());
+        profile.profession = "builder";
+        profile.structureSites.put("enchanting_hall",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.experiencePoints = dev.shuterok.smartplayers.sim.NpcExperienceProgression.pointsForLevel(30);
+        profile.addItem("minecraft:lapis_lazuli", 3);
+        ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        profile.equippedToolDamage = 0;
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(
+                pickaxe, level.registryAccess());
+
+        require(dev.shuterok.smartplayers.sim.NpcEnchantingProgression.canEnchant(profile),
+                "NPC with XP, lapis, a real hall and an unenchanted tool was not eligible");
+        require(dev.shuterok.smartplayers.sim.NpcEnchantingProgression.enchantAtFacility(level, profile),
+                "NPC did not apply a real vanilla table enchantment; reason=" + profile.lastAction);
+        ItemStack enchanted = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData,
+                profile.equippedToolDamage).toItemStack(level.registryAccess());
+        require(!enchanted.isEmpty()
+                        && net.minecraft.world.item.enchantment.EnchantmentHelper.hasAnyEnchantments(enchanted),
+                "enchantment data was not retained on the equipped ItemStack");
+        require(profile.countItem("minecraft:lapis_lazuli") == 0,
+                "enchanting did not consume the three lapis required for the top table slot");
+        require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) == 27,
+                "enchanting did not consume three XP levels");
+        helper.succeed();
+    }
+
+    private static void verifyEquipmentProgression(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+        level.setBlock(base.offset(1, 1, -1), Blocks.ANVIL.defaultBlockState(), 3);
+        level.setBlock(base.offset(0, 1, -2), Blocks.SMITHING_TABLE.defaultBlockState(), 3);
+
+        NpcProfile profile = new NpcProfile("equipment-test", "Smith", -1,
+                base.getX(), base.getY(), base.getZ());
+        profile.profession = "miner";
+        profile.structureSites.put("smithy",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.experiencePoints = dev.shuterok.smartplayers.sim.NpcExperienceProgression.pointsForLevel(30);
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        ItemStack wornPickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        wornPickaxe.setDamageValue(300);
+        profile.equippedToolDamage = 300;
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(
+                wornPickaxe, level.registryAccess());
+        profile.addItem("minecraft:netherite_upgrade_smithing_template", 1);
+        profile.addItem("minecraft:netherite_ingot", 1);
+
+        require(NpcEquipmentProgression.canProgress(level, profile),
+                "NPC with a real smithy and smithing template was not eligible");
+        require(NpcEquipmentProgression.workAtFacility(level, profile),
+                "real smithing-table upgrade did not run");
+        require("minecraft:netherite_pickaxe".equals(profile.equippedTool),
+                "smithing did not upgrade the diamond pickaxe to netherite");
+        ItemStack netherite = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        double originalWear = (double) wornPickaxe.getDamageValue() / wornPickaxe.getMaxDamage();
+        double upgradedWear = (double) netherite.getDamageValue() / netherite.getMaxDamage();
+        require(!netherite.isEmpty() && netherite.getDamageValue() > 0
+                        && Math.abs(originalWear - upgradedWear) < 0.005D,
+                "smithing did not preserve proportional equipment wear: original="
+                        + originalWear + ", upgraded=" + upgradedWear
+                        + ", damage=" + netherite.getDamageValue() + "/" + netherite.getMaxDamage());
+        require(profile.countItem("minecraft:netherite_upgrade_smithing_template") == 0
+                        && profile.countItem("minecraft:netherite_ingot") == 0,
+                "smithing did not consume the actual template and netherite ingot");
+
+        var efficiency = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+                .getOrThrow(Enchantments.EFFICIENCY);
+        ItemStack book = EnchantmentHelper.createBook(new EnchantmentInstance(efficiency, 2));
+        require(book.is(Items.ENCHANTED_BOOK) && EnchantmentHelper.hasAnyEnchantments(book),
+                "vanilla enchantment-book factory did not create an actual enchanted book");
+        require(profile.addStack(book, level.registryAccess()) == 1,
+                "NPC inventory rejected the actual enchanted book with live registry access");
+        require(NpcEquipmentProgression.canProgress(level, profile),
+                "real anvil did not recognize an applicable enchanted book");
+        require(NpcEquipmentProgression.workAtFacility(level, profile),
+                "real anvil did not apply an enchanted book");
+        ItemStack enchanted = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        require(net.minecraft.world.item.enchantment.EnchantmentHelper.hasAnyEnchantments(enchanted),
+                "anvil book application lost enchantment components");
+        require(profile.richInventory.stream().noneMatch(stack ->
+                        "minecraft:enchanted_book".equals(stack.itemId)),
+                "anvil did not consume the used enchanted book");
+
+        helper.succeed();
+    }
+
+    private static void verifyRealFurnaceSmelting(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos furnacePos = helper.absolutePos(new BlockPos(4, 1, 4));
+        level.setBlock(furnacePos, Blocks.FURNACE.defaultBlockState(), 3);
+        require(level.getBlockEntity(furnacePos) instanceof FurnaceBlockEntity,
+                "a placed vanilla furnace did not create its real block entity");
+
+        NpcProfile profile = new NpcProfile("furnace-test", "Smelter", -1,
+                furnacePos.getX(), furnacePos.getY(), furnacePos.getZ());
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeX = furnacePos.getX() + 1;
+        profile.homeY = furnacePos.getY() - 1;
+        profile.homeZ = furnacePos.getZ() - 1;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.structureSites.put("home_furnace",
+                "built|" + furnacePos.getX() + "|" + furnacePos.getY() + "|" + furnacePos.getZ());
+        profile.addItem("minecraft:raw_iron", 2);
+        profile.addItem("minecraft:coal", 1);
+
+        require(NpcFurnaceProcessing.canProgress(level, profile),
+                "NPC with raw iron, coal and its real home furnace was not eligible");
+        require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                "NPC could not load raw iron into the actual furnace");
+        require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                "NPC could not fuel the actual furnace");
+        FurnaceBlockEntity furnace = (FurnaceBlockEntity) level.getBlockEntity(furnacePos);
+        require(furnace.getItem(0).is(Items.RAW_IRON) && furnace.getItem(0).getCount() == 2,
+                "furnace input does not contain the two consumed raw iron items");
+        require(furnace.getItem(1).is(Items.COAL),
+                "furnace fuel slot does not contain the consumed coal");
+
+        for (int tick = 0; tick < 240 && furnace.getItem(2).isEmpty(); tick++) {
+            AbstractFurnaceBlockEntity.serverTick(level, furnacePos,
+                    level.getBlockState(furnacePos), furnace);
+        }
+        helper.runAfterDelay(1, () -> {
+            require(furnace.getItem(2).is(Items.IRON_INGOT)
+                            && furnace.getItem(2).getCount() == 1,
+                    "vanilla furnace server tick did not smelt raw iron; input="
+                            + furnace.getItem(0) + ", fuel=" + furnace.getItem(1)
+                            + ", output=" + furnace.getItem(2));
+            require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                    "NPC could not collect the furnace's real iron ingot output");
+            require(profile.countItem("minecraft:iron_ingot") == 1,
+                    "smelted iron ingot was not transferred to the NPC inventory");
+            require(profile.countItem("minecraft:raw_iron") == 0,
+                    "raw iron was duplicated while moving through the furnace");
+            require(furnace.getItem(0).getCount() == 1,
+                    "the furnace lost the second queued raw iron item");
+            helper.succeed();
+        });
+    }
+
+    private static void verifyVanillaNetherPortalFrame(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+            border.setCenter(base.getX() + 1.5D, base.getZ() + 0.5D);
+            border.setSize(128.0D);
+
+            // Standard 4 x 5 portal with no corner blocks: exactly ten real obsidian.
+            for (int width = 1; width <= 2; width++) {
+                level.setBlock(base.offset(width, 0, 0), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                level.setBlock(base.offset(width, 4, 0), Blocks.OBSIDIAN.defaultBlockState(), 3);
+            }
+            for (int height = 1; height <= 3; height++) {
+                level.setBlock(base.offset(0, height, 0), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                level.setBlock(base.offset(3, height, 0), Blocks.OBSIDIAN.defaultBlockState(), 3);
+            }
+            for (int width = 1; width <= 2; width++) {
+                for (int height = 1; height <= 3; height++) {
+                    BlockPos interior = base.offset(width, height, 0);
+                    require(level.getBlockState(interior).isAir(),
+                            "portal interior was obstructed before ignition: " + interior);
+                }
+            }
+
+            BlockPos ignition = base.offset(1, 1, 0);
+            level.setBlock(ignition, Blocks.FIRE.defaultBlockState(), 3);
+            helper.runAfterDelay(1, () -> {
+                int portalBlocks = 0;
+                for (int width = 1; width <= 2; width++) {
+                    for (int height = 1; height <= 3; height++) {
+                        if (level.getBlockState(base.offset(width, height, 0)).is(Blocks.NETHER_PORTAL)) {
+                            portalBlocks++;
+                        }
+                    }
+                }
+                require(portalBlocks == 6,
+                        "vanilla fire did not activate all six portal blocks; found " + portalBlocks);
+                helper.succeed();
+            });
+        } finally {
+            // GameTest sites are allocated outside the real 2000 x 2000 play area.
+            // This temporary border exists only while the synchronous test is running.
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
+    }
+
+    private static void verifyRichInventory(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        String id = "npc-rich-inventory-" + UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(id, "Rich Inventory Test", -1, 0, 64, 0);
+        ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        pickaxe.setDamageValue(137);
+        require(profile.addStack(pickaxe) == 1, "rich inventory rejected a diamond pickaxe");
+        require(profile.countItem("minecraft:diamond_pickaxe") == 1,
+                "rich inventory count did not include damageable tools");
+        require(profile.richItemStacks().size() == 1
+                        && profile.richItemStacks().getFirst().getDamageValue() == 137,
+                "rich inventory did not preserve the pickaxe durability");
+        profile.profession = "miner";
+        require(dev.shuterok.smartplayers.sim.NpcToolCrafting.craftBestTool(profile),
+                "NPC did not choose its collected diamond pickaxe");
+        require("minecraft:diamond_pickaxe".equals(profile.equippedTool)
+                        && profile.equippedToolDamage == 137 && !profile.equippedToolData.isBlank(),
+                "equipped tool lost its collected durability or component data");
+
+        ItemStack bow = new ItemStack(Items.BOW);
+        bow.setDamageValue(51);
+        require(profile.addStack(bow) == 1, "rich inventory rejected the second test stack");
+        require(!profile.richInventory.isEmpty(), "unequipped rich item did not remain in inventory");
+
+        ItemStack namedHelmet = new ItemStack(Items.DIAMOND_HELMET);
+        namedHelmet.set(DataComponents.CUSTOM_NAME, Component.literal("Field-tested helmet"));
+        require(profile.addStack(namedHelmet) == 1, "rich inventory rejected a named armor piece");
+        require(dev.shuterok.smartplayers.sim.NpcArmorCrafting.craftBestArmor(profile),
+                "NPC did not equip its collected diamond helmet");
+        require("minecraft:diamond_helmet".equals(profile.helmet)
+                        && !profile.helmetData.isBlank(),
+                "equipped helmet lost its full ItemStack component payload");
+        ItemStack equippedHelmet = dev.shuterok.smartplayers.sim.NpcArmorCrafting.equippedStack(profile, "helmet", level.registryAccess());
+        require(!equippedHelmet.isEmpty()
+                        && equippedHelmet.has(DataComponents.CUSTOM_NAME)
+                        && "Field-tested helmet".equals(equippedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
+                "equipped armor did not retain its custom name component");
+
+        data.profiles.put(profile.uuid, profile);
+        data.markNpcDead(profile.uuid, "combat");
+        require(profile.richInventory.isEmpty(), "death did not detach the old-life rich inventory");
+        require(profile.pendingDeathInventoryStacks.size() == 1,
+                "death did not queue the remaining old-life ItemStack");
+        require(profile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 51,
+                "death queue lost the remaining ItemStack durability");
+        require(!profile.pendingDeathToolData.isBlank()
+                        && new dev.shuterok.smartplayers.data.NpcStoredStack(profile.pendingDeathTool, 1,
+                                profile.pendingDeathToolData).toItemStack(level.registryAccess()).getDamageValue() == 137,
+                "death queue lost the equipped tool durability or components");
+        require("minecraft:diamond_helmet".equals(profile.pendingDeathHelmet)
+                        && !profile.pendingDeathHelmetData.isBlank(),
+                "death queue lost the worn helmet component payload");
+        ItemStack queuedHelmet = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.pendingDeathHelmet, 1, profile.pendingDeathHelmetData,
+                profile.pendingDeathHelmetDamage).toItemStack(level.registryAccess());
+        require(!queuedHelmet.isEmpty() && queuedHelmet.has(DataComponents.CUSTOM_NAME)
+                        && "Field-tested helmet".equals(queuedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
+                "death queue dropped or altered the worn helmet custom name");
+
+        var encoded = SmartPlayersSavedData.CODEC.encodeStart(JsonOps.INSTANCE, data).result()
+                .orElseThrow(() -> new IllegalStateException("rich inventory save encoding failed"));
+        SmartPlayersSavedData restored = SmartPlayersSavedData.CODEC.parse(JsonOps.INSTANCE, encoded).result()
+                .orElseThrow(() -> new IllegalStateException("rich inventory save decoding failed"));
+        NpcProfile restoredProfile = restored.profile(profile.uuid);
+        require(restoredProfile != null && restoredProfile.pendingDeathInventoryStacks.size() == 1,
+                "rich death queue was not persisted");
+        require(restoredProfile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 51,
+                "save/load round trip lost the damageable ItemStack data");
+        require(new dev.shuterok.smartplayers.data.NpcStoredStack(restoredProfile.pendingDeathTool, 1,
+                restoredProfile.pendingDeathToolData).toItemStack(level.registryAccess()).getDamageValue() == 137,
+                "save/load round trip lost equipped tool component data");
+        ItemStack restoredHelmet = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                restoredProfile.pendingDeathHelmet, 1, restoredProfile.pendingDeathHelmetData,
+                restoredProfile.pendingDeathHelmetDamage).toItemStack(level.registryAccess());
+        require(!restoredHelmet.isEmpty() && restoredHelmet.has(DataComponents.CUSTOM_NAME)
+                        && "Field-tested helmet".equals(restoredHelmet.get(DataComponents.CUSTOM_NAME).getString()),
+                "save/load round trip lost the worn helmet component payload");
+
+        data.profiles.remove(profile.uuid);
+        data.changed();
+        helper.succeed();
+    }
+
+    private static void verifyHouseBuilder(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        NpcProfile profile = new NpcProfile(
+                "00000000-0000-0000-0000-000000000777", "House Builder", -1,
+                center.getX(), center.getY() + 1, center.getZ());
+        profile.profession = "builder";
+        profile.addItem("minecraft:oak_log", 14);
+        require(NpcHouseBuilder.nextAffordableTier(profile) == 1,
+                "14 real logs should afford a starter hut");
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        boolean started;
+        try {
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(1000.0D);
+            started = NpcHouseBuilder.buildNextLive(level, center.above(), profile);
+            require(started && NpcHouseBuilder.isConstructing(profile),
+                    "NPC did not start a persistent house construction");
+            BlockPos site = NpcConstructionManager.site(profile);
+            require(level.getBlockState(site).is(Blocks.STONE),
+                    "house foundation replaced natural ground before the NPC began work");
+            int maximumProgress = 0;
+            for (int tick = 0; tick < 320 && NpcHouseBuilder.isConstructing(profile); tick++) {
+                int before = profile.constructionProgress;
+                NpcHouseBuilder.buildNextLive(level, center.above(), profile);
+                maximumProgress = Math.max(maximumProgress, profile.constructionProgress);
+                require(profile.constructionProgress - before <= 1,
+                        "house placed more than three blueprint blocks in one work tick");
+            }
+            require(maximumProgress > 3, "house construction cursor did not advance");
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
+
+        require(!NpcHouseBuilder.isConstructing(profile),
+                "starter hut did not finish within the bounded work loop");
+        require(profile.homeTier == 1 && profile.homeBuilt && !profile.virtualHomePending,
+                "starter-hut progression was not committed to the profile");
+        require(profile.totalLogs() == 0, "starter hut did not consume its material budget");
+        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY,
+                        profile.homeZ)).is(Blocks.OAK_PLANKS),
+                "house interior floor was not placed");
+        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 1,
+                        profile.homeZ + 2)).is(Blocks.OAK_DOOR),
+                "starter hut is missing its entrance door");
+        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 3,
+                        profile.homeZ + 2)).is(Blocks.OAK_STAIRS),
+                "starter hut is missing a pitched stair roof");
+        require(level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
+                        profile.homeZ)).is(Blocks.OAK_LOG)
+                        || level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
+                                profile.homeZ)).is(Blocks.OAK_PLANKS),
+                "starter hut is missing an exterior wall/corner support");
+        helper.succeed();
+    }
+
+    private static void verifyHomeFurnishing(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        // Keep the entire footprint away from chunk edges so the furnishing test measures
+        // placement behavior, not an intentionally unloaded neighboring chunk.
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        require(level.hasChunkAt(base), "furnishing test base chunk is not loaded: " + base);
+
+        // A 5x5 starter-home shell with a clear 3x3 interior and a real floor.
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                if (Math.abs(dx) == 2 || Math.abs(dz) == 2) {
+                    if (!(dx == 0 && dz == 2)) {
+                        level.setBlock(base.offset(dx, 1, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                        level.setBlock(base.offset(dx, 2, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+                    }
+                }
+            }
+        }
+
+        NpcProfile profile = new NpcProfile(
+                "00000000-0000-0000-0000-000000000782", "Furnishing NPC", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        profile.homeBuilt = true;
+        profile.homeTier = 1;
+        profile.homeX = base.getX();
+        profile.homeY = base.getY();
+        profile.homeZ = base.getZ();
+        profile.addItem("minecraft:white_bed", 1);
+        profile.addItem("minecraft:chest", 1);
+        profile.addItem("minecraft:crafting_table", 1);
+        profile.addItem("minecraft:furnace", 1);
+        profile.addItem("minecraft:torch", 1);
+
+        BlockPos bedFoot = base.offset(-1, 1, -1);
+        BlockPos bedHead = base.offset(0, 1, -1);
+        require(profile.homeBuilt && !profile.virtualHomePending
+                        && !NpcConstructionManager.active(profile),
+                "profile cannot be furnished: homeBuilt=" + profile.homeBuilt
+                        + ", virtualPending=" + profile.virtualHomePending
+                        + ", constructionType=" + profile.constructionType);
+        require(profile.countItem("minecraft:white_bed") == 1,
+                "white bed item missing before placement: " + profile.inventory);
+        require(level.hasChunkAt(bedFoot) && level.hasChunkAt(bedHead)
+                        && level.getBlockState(bedFoot).isAir()
+                        && level.getBlockState(bedHead).isAir(),
+                "bed cells unavailable: footLoaded=" + level.hasChunkAt(bedFoot)
+                        + ", headLoaded=" + level.hasChunkAt(bedHead)
+                        + ", footState=" + level.getBlockState(bedFoot)
+                        + ", headState=" + level.getBlockState(bedHead));
+
+        for (int i = 0; i < 5; i++) {
+            require(NpcHomeFurnishing.placeNext(level, profile),
+                    "home furnishing did not place item " + (i + 1)
+                            + "; lastAction=" + profile.lastAction
+                            + "; whiteBed=" + profile.countItem("minecraft:white_bed")
+                            + "; bedBlock=" + BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:white_bed"))
+                            + "; bedCells=" + level.getBlockState(bedFoot) + "/" + level.getBlockState(bedHead)
+                            + "; structureSites=" + profile.structureSites
+                            + "; base=" + base
+                            + "; home=" + profile.homeBuilt + "/" + profile.virtualHomePending
+                            + "; construction=" + profile.constructionType);
+        }
+
+        var whiteBed = BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:white_bed"));
+        require(level.getBlockState(base.offset(-1, 1, -1)).is(whiteBed),
+                "NPC home is missing its bed foot");
+        require(level.getBlockState(base.offset(0, 1, -1)).is(whiteBed),
+                "NPC home is missing its bed head");
+        require(level.getBlockState(base.offset(1, 1, -1)).is(Blocks.CHEST),
+                "NPC home is missing its chest");
+        require(level.getBlockState(base.offset(1, 1, 1)).is(Blocks.CRAFTING_TABLE),
+                "NPC home is missing its crafting table");
+        require(level.getBlockState(base.offset(-1, 1, 1)).is(Blocks.FURNACE),
+                "NPC home is missing its furnace");
+        require(level.getBlockState(base.offset(0, 1, 0)).is(Blocks.TORCH),
+                "NPC home is missing its light source");
+        require(profile.homeFurnished,
+                "homeFurnished was not committed after every furnishing block was placed");
+        require(profile.inventory.isEmpty(), "prepared furniture was not consumed from the NPC inventory");
+        helper.succeed();
+    }
+
+    private static void verifyNpcShearing(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create NPC for sheep shearing test");
+        npc.initializeProfile("Shearing NPC", -1);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D,
+                floor.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        require(level.addFreshEntity(npc), "server rejected sheep-shearing NPC");
+
+        net.minecraft.world.entity.EntityType<?> sheepType = BuiltInRegistries.ENTITY_TYPE.getValue(
+                Identifier.parse("minecraft:sheep"));
+        Sheep sheep = sheepType.create(level, EntitySpawnReason.EVENT) instanceof Sheep created
+                ? created : null;
+        require(sheep != null, "could not create a real sheep for shearing test");
+        sheep.snapTo(floor.getX() + 1.5D, floor.getY() + 1.0D,
+                floor.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(sheep), "server rejected sheep for shearing test");
+
+        NpcProfile profile = new NpcProfile(
+                "00000000-0000-0000-0000-000000000783", "Shearing NPC", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.homeBuilt = true;
+        profile.homeTier = 1;
+        profile.homeX = floor.getX();
+        profile.homeY = floor.getY();
+        profile.homeZ = floor.getZ();
+        profile.addItem("minecraft:iron_ingot", 2);
+
+        require(NpcHomeFurnishing.needsWool(profile),
+                "shearing precondition failed: NPC does not need wool; homeBuilt=" + profile.homeBuilt
+                        + ", homeFurnished=" + profile.homeFurnished
+                        + ", virtualHomePending=" + profile.virtualHomePending
+                        + ", homeStructures=" + profile.structureSites);
+        require(!NpcConstructionManager.active(profile),
+                "shearing precondition failed: unrelated construction job remained active");
+        require(sheep.readyForShearing(), "shearing precondition failed: sheep is not ready");
+        require(profile.countItem("minecraft:shears") > 0
+                        || profile.countItem("minecraft:iron_ingot") >= 2,
+                "shearing precondition failed: NPC cannot craft shears");
+        boolean startedShearing = NpcShearingTask.tick(level, npc, profile);
+        require(startedShearing,
+                "NPC did not start or complete its sheep-shearing task; needsWool="
+                        + NpcHomeFurnishing.needsWool(profile)
+                        + ", constructionActive=" + NpcConstructionManager.active(profile)
+                        + ", shears=" + profile.countItem("minecraft:shears")
+                        + ", iron=" + profile.countItem("minecraft:iron_ingot")
+                        + ", sheepReady=" + sheep.readyForShearing()
+                        + ", distance=" + npc.distanceToSqr(sheep)
+                        + ", action=" + profile.lastAction);
+        require(!sheep.readyForShearing(), "sheep was not marked as sheared");
+        require(profile.countItem("minecraft:shears") == 1,
+                "NPC did not craft and retain shears from two iron ingots");
+        require(profile.shearsDamage == 1, "shears durability was not recorded");
+        require(profile.lastAction.contains("sheared a sheep"),
+                "NPC did not record the shearing action: " + profile.lastAction);
+        var whiteWool = BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:white_wool"));
+        List<ItemEntity> woolDrops = level.getEntitiesOfClass(ItemEntity.class,
+                npc.getBoundingBox().inflate(4.0D),
+                item -> item.isAlive() && item.getItem().is(whiteWool));
+        require(!woolDrops.isEmpty(), "real sheep shearing did not produce a wool ItemEntity");
+
+        npc.discard();
+        sheep.discard();
+        woolDrops.forEach(item -> item.discard());
+        helper.succeed();
+    }
+
+    private static void verifyNpcBargainPurchase(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile buyer = new NpcProfile(
+                "00000000-0000-0000-0000-000000000784", "Bargain Miner", -1, 0, 64, 0);
+        buyer.profession = "miner";
+        buyer.equippedTool = "minecraft:wooden_pickaxe";
+        buyer.alive = true;
+        buyer.coins = 30L;
+        UUID sellerId = UUID.fromString("00000000-0000-0000-0000-000000000785");
+        String encodedDiamond = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE,
+                new ItemStack(Items.DIAMOND)).getOrThrow().toString();
+        long listingId = data.createListing(sellerId.toString(), "Player Seller", encodedDiamond, 1L);
+
+        require("minecraft:cobblestone".equals(NpcMarketplace.nextToolIngredient(buyer)),
+                "test buyer should still need cobblestone for its immediate next tool tier");
+        NpcMarketplace.buyUnderpricedUsefulGoods(buyer, data);
+
+        require(buyer.countItem("minecraft:diamond") == 1,
+                "NPC ignored an underpriced diamond listing");
+        require(buyer.coins == 29L, "NPC wallet was not debited by the exact bargain price");
+        require(data.getBalance(sellerId) == 1L, "NPC purchase did not credit the seller");
+        require(!data.auction.containsKey(listingId),
+                "purchased auction listing was not removed; remaining=" + data.auction.keySet());
+        require(buyer.lastAction.contains("discounted"),
+                "NPC did not record a bargain purchase: " + buyer.lastAction);
+        data.changed();
+        helper.succeed();
+    }
+
+    private static void verifySettlementBuilder(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -16; dx <= 16; dx++) {
+            for (int dz = -16; dz <= 16; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -16; dx <= 16; dx++) {
+            for (int dz = -16; dz <= 16; dz++) {
+                level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        NpcProfile profile = new NpcProfile(
+                "00000000-0000-0000-0000-000000000778", "Workshop Builder", -1,
+                center.getX(), center.getY() + 1, center.getZ());
+        profile.profession = "builder";
+        profile.homeBuilt = true;
+        profile.homeTier = NpcHouseBuilder.MAX_TIER;
+        profile.homeX = center.getX();
+        profile.homeY = center.getY();
+        profile.homeZ = center.getZ();
+        profile.homeStyle = "oak";
+        profile.homeStoneStyle = "cobblestone";
+        profile.addItem("minecraft:oak_log", 20);
+        profile.addItem("minecraft:cobblestone", 32);
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(256.0D);
+            require(NpcSettlementBuilder.buildNextLive(level, center.above(), profile),
+                    "builder did not start a workshop construction");
+            require(NpcSettlementBuilder.isConstructing(profile),
+                    "workshop did not store an active construction cursor");
+            BlockPos startedSite = NpcConstructionManager.site(profile);
+            require(level.getBlockState(startedSite.offset(-1, 1, -1)).isAir(),
+                    "workshop workstation appeared instantly on construction start");
+            int maximumProgress = 0;
+            for (int tick = 0; tick < 512 && NpcSettlementBuilder.isConstructing(profile); tick++) {
+                int before = profile.constructionProgress;
+                NpcSettlementBuilder.buildNextLive(level, center.above(), profile);
+                maximumProgress = Math.max(maximumProgress, profile.constructionProgress);
+                require(profile.constructionProgress - before <= 3,
+                        "workplace placed more than one blueprint block in one work cycle");
+            }
+            require(maximumProgress > 3, "workshop construction cursor did not advance");
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
+
+        require(!NpcSettlementBuilder.isConstructing(profile),
+                "workshop did not finish within the bounded work loop");
+        require(NpcSettlementBuilder.hasBuiltFacility(profile, "workshop"),
+                "workshop build state was not committed");
+        require(profile.totalLogs() == 0 && NpcHouseBuilder.totalStone(profile) == 0,
+                "workshop did not consume its material budget");
+        String[] parts = profile.structureSites.get("workshop").split("\\|");
+        require(parts.length == 4, "workshop site coordinates were not persisted");
+        BlockPos site = new BlockPos(Integer.parseInt(parts[1]),
+                Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+        require(level.getBlockState(site.offset(-1, 1, -1)).is(Blocks.CRAFTING_TABLE),
+                "workshop is missing its crafting table");
+        require(level.getBlockState(site.offset(1, 1, -1)).is(Blocks.STONECUTTER),
+                "workshop is missing its stonecutter");
+        require(level.getBlockState(site.offset(0, 1, 3)).is(Blocks.OAK_DOOR),
+                "workshop is missing its entrance");
+        helper.succeed();
+    }
+
+    private static void verifySiteClearingProtection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -32; dx <= 32; dx++) {
+            for (int dz = -32; dz <= 32; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -32; dx <= 32; dx++) {
+            for (int dz = -32; dz <= 32; dz++) {
+                level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(256.0D);
+            BlockPos site = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 26, "00000000-0000-0000-0000-000000000779");
+            require(site != null, "could not find a clear initial workshop site");
+
+            BlockPos trunk = site.above();
+            BlockPos leaves = site.offset(1, 4, 0);
+            level.setBlock(trunk, Blocks.OAK_LOG.defaultBlockState(), 3);
+            level.setBlock(leaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            require(NpcSettlementBuilder.previewSite(
+                            level, center.getX(), center.getY() + 1, center.getZ(),
+                            "workshop", 8, 26, "00000000-0000-0000-0000-000000000779").equals(site),
+                    "natural tree should be a clearable site obstruction");
+
+            NpcProfile builder = new NpcProfile(
+                    "00000000-0000-0000-0000-000000000779", "Clearing Builder", -1,
+                    center.getX(), center.getY() + 1, center.getZ());
+            builder.profession = "builder";
+            builder.homeBuilt = true;
+            builder.homeTier = NpcHouseBuilder.MAX_TIER;
+            builder.homeX = center.getX();
+            builder.homeY = center.getY();
+            builder.homeZ = center.getZ();
+            builder.homeStyle = "oak";
+            builder.homeStoneStyle = "cobblestone";
+            builder.addItem("minecraft:oak_log", 20);
+            builder.addItem("minecraft:cobblestone", 32);
+            require(NpcSettlementBuilder.buildNextLive(level, center.above(), builder),
+                    "builder refused a site containing only a natural tree");
+            for (int tick = 0; tick < 20 && "clearing".equals(builder.constructionPhase); tick++) {
+                NpcSettlementBuilder.buildNextLive(level, center.above(), builder);
+            }
+            require(level.getBlockState(trunk).isAir() && level.getBlockState(leaves).isAir(),
+                    "builder did not clear natural tree blocks before building; phase="
+                            + builder.constructionPhase + ", lastAction=" + builder.lastAction
+                            + ", trunk=" + level.getBlockState(trunk) + ", leaves="
+                            + level.getBlockState(leaves) + ", site=" + site
+                            + ", constructionSite=" + NpcConstructionManager.site(builder));
+            require("building".equals(builder.constructionPhase),
+                    "builder never transitioned from clearing to block placement");
+
+            // A player-placed chest is protected and forces site selection to move elsewhere.
+            BlockPos secondSite = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 26, "protection-test");
+            require(secondSite != null, "no second site for player-build protection test");
+            BlockPos chestPos = secondSite.offset(0, 2, 0);
+            level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
+            data.trackPlacedRewardBlock(level.dimension().identifier().toString(), chestPos);
+            require(!NpcConstructionManager.canClearNaturalBlock(
+                            level, chestPos, level.getBlockState(chestPos)),
+                    "NPC clearing policy classified a player chest as natural vegetation");
+            BlockPos afterProtection = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 24, "protection-test");
+            require(afterProtection != null && !afterProtection.equals(secondSite),
+                    "site finder chose to overwrite a player-placed chest");
+            require(level.getBlockState(chestPos).is(Blocks.CHEST),
+                    "player chest was removed during site selection");
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
+        helper.succeed();
+    }
+
+    private static void verifyFarmsteadCycle(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos base = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+        NpcProfile farmer = new NpcProfile(
+                "00000000-0000-0000-0000-000000000780", "Farmstead Farmer", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        farmer.profession = "farmer";
+        farmer.homeBuilt = true;
+        farmer.homeTier = NpcHouseBuilder.MAX_TIER;
+        farmer.homeX = base.getX();
+        farmer.homeY = base.getY();
+        farmer.homeZ = base.getZ();
+        farmer.structureSites.put("farmstead",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        farmer.equippedTool = "minecraft:wooden_hoe";
+        farmer.addItem("minecraft:wheat_seeds", 8);
+
+        WorldBorder farmBorder = level.getWorldBorder();
+        double oldFarmCenterX = farmBorder.getCenterX();
+        double oldFarmCenterZ = farmBorder.getCenterZ();
+        double oldFarmSize = farmBorder.getSize();
+        farmBorder.setCenter(base.getX(), base.getZ());
+        farmBorder.setSize(256.0D);
+
+        BlockPos soil = base.offset(1, 1, 0);
+        BlockPos crop = soil.above();
+        level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(crop, Blocks.WHEAT.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.CropBlock.AGE, 7), 3);
+        farmer.lastFarmWorkTick = level.getGameTime() - 100L;
+        require(NpcFarming.workFarm(level, farmer),
+                "farmer did not harvest a mature crop at its farmstead");
+        require(farmer.countItem("minecraft:wheat") > 0,
+                "harvested wheat was not transferred to the NPC inventory");
+        require(level.getBlockState(crop).is(Blocks.WHEAT)
+                        && level.getBlockState(crop).getValue(
+                                net.minecraft.world.level.block.CropBlock.AGE) == 0,
+                "farmer did not replant the harvested farmland");
+
+        // A real source-water block and natural dirt are required to expand another crop tile.
+        BlockPos newSoil = base.offset(6, 1, 0);
+        BlockPos water = base.offset(8, 1, 0);
+        level.setBlock(newSoil, Blocks.DIRT.defaultBlockState(), 3);
+        level.setBlock(water, Blocks.WATER.defaultBlockState(), 3);
+        farmer.lastFarmTick = level.getGameTime() - 200L;
+        boolean createdPlot = NpcFarming.createFarmPlot(level, farmer);
+        require(createdPlot,
+                "farmer failed to prepare a new irrigated farm tile; tool=" + farmer.equippedTool
+                        + ", seeds=" + farmer.countItem("minecraft:wheat_seeds")
+                        + ", soil=" + level.getBlockState(newSoil)
+                        + ", crop=" + level.getBlockState(newSoil.above())
+                        + ", water=" + level.getBlockState(water)
+                        + ", fluidSource=" + level.getFluidState(water).isSource()
+                        + ", waterLoaded=" + level.hasChunkAt(water)
+                        + ", irrigated=" + NpcFarming.hasNearbySourceWater(level, newSoil)
+                        + ", center=" + NpcFarming.farmCenter(farmer)
+                        + ", lastFarmTick=" + farmer.lastFarmTick
+                        + ", now=" + level.getGameTime());
+        require(level.getBlockState(newSoil).is(Blocks.FARMLAND)
+                        && level.getBlockState(newSoil.above()).is(Blocks.WHEAT),
+                "new farm tile was not tilled and seeded from its inventory");
+        farmBorder.setCenter(oldFarmCenterX, oldFarmCenterZ);
+        farmBorder.setSize(oldFarmSize);
+        helper.succeed();
+    }
+
+    private static void verifySlopeExcavation(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -32; dx <= 32; dx++) {
+            for (int dz = -32; dz <= 32; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos center = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -32; dx <= 32; dx++) {
+            for (int dz = -32; dz <= 32; dz++) {
+                level.setBlock(center.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        NpcProfile builder = new NpcProfile(
+                "00000000-0000-0000-0000-000000000781", "Slope Builder", -1,
+                center.getX(), center.getY() + 1, center.getZ());
+        builder.profession = "builder";
+        builder.homeBuilt = true;
+        builder.homeTier = NpcHouseBuilder.MAX_TIER;
+        builder.homeX = center.getX();
+        builder.homeY = center.getY();
+        builder.homeZ = center.getZ();
+        builder.homeStyle = "oak";
+        builder.homeStoneStyle = "cobblestone";
+        builder.addItem("minecraft:oak_log", 20);
+        builder.addItem("minecraft:cobblestone", 32);
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(256.0D);
+            BlockPos flatCandidate = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 26, builder.uuid);
+            require(flatCandidate != null, "could not find the initial flat construction plot");
+
+            // Two natural terrain layers create a two-block rise inside the intended footprint.
+            level.setBlock(flatCandidate.offset(0, 1, 0), Blocks.DIRT.defaultBlockState(), 3);
+            level.setBlock(flatCandidate.offset(0, 2, 0), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+            BlockPos selected = NpcSettlementBuilder.previewSite(
+                    level, center.getX(), center.getY() + 1, center.getZ(),
+                    "workshop", 8, 26, builder.uuid);
+            require(flatCandidate.equals(selected),
+                    "the builder rejected a two-block natural slope instead of planning excavation");
+
+            require(NpcSettlementBuilder.buildNextLive(level, center.above(), builder),
+                    "builder did not start a slope excavation job");
+            require("clearing".equals(builder.constructionPhase),
+                    "slope job skipped its terrain-preparation phase");
+            for (int tick = 0; tick < 20 && "clearing".equals(builder.constructionPhase); tick++) {
+                NpcSettlementBuilder.buildNextLive(level, center.above(), builder);
+            }
+            require("building".equals(builder.constructionPhase),
+                    "builder did not finish excavating the raised natural terrain; action=" + builder.lastAction);
+            require(level.getBlockState(flatCandidate.offset(0, 1, 0)).isAir()
+                            && level.getBlockState(flatCandidate.offset(0, 2, 0)).isAir(),
+                    "builder left natural hill blocks above the levelled foundation");
+            require(NpcConstructionManager.site(builder).getY() == center.getY(),
+                    "foundation was not aligned to the lowest natural ground level");
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
         helper.succeed();
     }
 
@@ -171,10 +1553,27 @@ public final class ModGameTests {
         profile.addItem("minecraft:oak_log", 12);
         profile.equippedTool = "minecraft:wooden_pickaxe";
         profile.equippedToolDamage = 9;
+        profile.homeBuilt = true;
+        profile.homeTier = 3;
+        profile.homeStyle = "spruce";
+        profile.homeStoneStyle = "stone_bricks";
+        profile.homeX = 120;
+        profile.homeY = 64;
+        profile.homeZ = -80;
+        profile.structureSites.put("smithy", "built|130|64|-80");
+        profile.activeTask = "resource_gather";
+        profile.activeTaskSince = 2_500L;
+        profile.activeTaskDeadline = 3_700L;
+        profile.taskCooldowns.put("food", 4_000L);
+        data.resourcePools.put("minecraft:forest|0|0|wood",
+                new dev.shuterok.smartplayers.data.NpcResourcePool(17, 2_000L));
 
         UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000000123");
         data.ensureStartingBalance(playerId, 321L);
         long listingId = data.createListing(playerId.toString(), "GameTestPlayer", "minecraft:diamond", 50L);
+        require(data.addMailboxItem(playerId.toString(),
+                "{\"id\":\"minecraft:diamond\",\"count\":1}"),
+                "mailbox rejected a valid serialized item");
 
         var encoded = SmartPlayersSavedData.CODEC.encodeStart(JsonOps.INSTANCE, data).result()
                 .orElseThrow(() -> new IllegalStateException("SavedData codec failed to encode"));
@@ -187,6 +1586,18 @@ public final class ModGameTests {
         require(restoredProfile != null, "NPC profile was lost during save/load");
         require(restoredProfile.countItem("minecraft:oak_log") == 12, "NPC inventory was not persisted");
         require(restoredProfile.equippedToolDamage == 9, "tool durability was not persisted");
+        require(restoredProfile.homeTier == 3 && restoredProfile.homeStyle.equals("spruce")
+                        && restoredProfile.homeStoneStyle.equals("stone_bricks"),
+                "NPC house progression and material palettes were not persisted");
+        require("built|130|64|-80".equals(restoredProfile.structureSites.get("smithy")),
+                "NPC settlement buildings were not preserved by JSON round-trip");
+        require("resource_gather".equals(restoredProfile.activeTask)
+                        && restoredProfile.activeTaskSince == 2_500L
+                        && restoredProfile.taskCooldowns.get("food") == 4_000L,
+                "NPC task planner state was not preserved by JSON round-trip");
+        require(restored.resourcePools.containsKey("minecraft:forest|0|0|wood")
+                        && restored.resourcePools.get("minecraft:forest|0|0|wood").stock == 17,
+                "shared regional resource pools were not persisted");
         require(restored.getBalance(playerId) == 321L, "player wallet was not persisted");
         require(restored.auction.containsKey(listingId), "auction listing was not persisted");
 
@@ -200,10 +1611,19 @@ public final class ModGameTests {
                 "NPC profiles were lost in the actual NBT codec round-trip");
         require(restoredFromNbt.profile(profile.uuid).countItem("minecraft:oak_log") == 12,
                 "NPC inventory was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.profile(profile.uuid).homeTier == 3
+                        && restoredFromNbt.profile(profile.uuid).homeStyle.equals("spruce")
+                        && restoredFromNbt.profile(profile.uuid).homeStoneStyle.equals("stone_bricks"),
+                "house tier or style was lost in the actual NBT codec round-trip");
+        require("built|130|64|-80".equals(
+                        restoredFromNbt.profile(profile.uuid).structureSites.get("smithy")),
+                "facility build state was lost in the actual NBT codec round-trip");
         require(restoredFromNbt.getBalance(playerId) == 321L,
                 "wallet was lost in the actual NBT codec round-trip");
         require(restoredFromNbt.auction.containsKey(listingId),
                 "auction listing was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.mailboxItems(playerId.toString()).size() == 1,
+                "mailbox item was lost in the actual NBT codec round-trip");
 
         var legacyString = net.minecraft.nbt.StringTag.valueOf(
                 "{\"nextListingId\":7,\"populationCreated\":true}");
@@ -224,6 +1644,252 @@ public final class ModGameTests {
                 require(profile.health >= 0.0F && profile.health <= 20.0F,
                         "NPC health escaped the valid range: " + profile.name);
             }
+            helper.succeed();
+        });
+    }
+
+
+    /**
+     * Full world-backed death recovery: death snapshot -> NBT save/load -> timed respawn ->
+     * old-life drops materialized exactly once -> same UUID materialized with new-life equipment.
+     */
+    private static void verifyDeathRespawnRecovery(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        // Keep this scenario isolated from the server's live 100-NPC population: the
+        // normal tick loop must not independently flush the same death queue while the
+        // test is simulating a save/restore boundary.
+        SmartPlayersSavedData liveData = new SmartPlayersSavedData();
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        // Give the real spawn-position resolver a broad, unobstructed platform. The loot
+        // entities are deliberately left on the same platform to exercise drop/respawn overlap.
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                BlockPos pad = floor.offset(dx, 0, dz);
+                level.setBlock(pad, Blocks.STONE.defaultBlockState(), 3);
+                for (int dy = 1; dy <= 3; dy++) {
+                    level.setBlock(pad.above(dy), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+
+        String npcId = UUID.randomUUID().toString();
+        NpcProfile profile = new NpcProfile(npcId, "Recovery Test NPC", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.addItem("minecraft:diamond", 5);
+
+        ItemStack oldBow = new ItemStack(Items.BOW);
+        oldBow.setDamageValue(23);
+        require(profile.addStack(oldBow) == 1, "old-life bow was not accepted into NPC inventory");
+
+        ItemStack oldPickaxe = new ItemStack(Items.IRON_PICKAXE);
+        oldPickaxe.setDamageValue(37);
+        profile.equippedTool = "minecraft:iron_pickaxe";
+        profile.equippedToolDamage = 37;
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack
+                .encodeSingle(oldPickaxe, level.registryAccess());
+        require(!profile.equippedToolData.isBlank(), "could not encode old-life equipped pickaxe");
+
+        ItemStack oldHelmet = new ItemStack(Items.DIAMOND_HELMET);
+        oldHelmet.setDamageValue(14);
+        oldHelmet.set(DataComponents.CUSTOM_NAME, Component.literal("Old-life recovery helmet"));
+        profile.helmet = "minecraft:diamond_helmet";
+        profile.helmetDamage = 14;
+        profile.helmetData = dev.shuterok.smartplayers.data.NpcStoredStack
+                .encodeSingle(oldHelmet, level.registryAccess());
+        require(!profile.helmetData.isBlank(), "could not encode old-life named helmet");
+
+        liveData.profiles.put(npcId, profile);
+        long deathTick = level.getGameTime();
+        liveData.markNpcDead(npcId, "gametest", deathTick);
+        require(!profile.alive && profile.deaths == 1 && profile.pendingDeathDrops,
+                "death did not transition the NPC into a queued old-life state");
+        require(profile.inventory.isEmpty() && profile.richInventory.isEmpty(),
+                "death did not detach the old-life inventory");
+
+        var encoded = SmartPlayersSavedData.CODEC.encodeStart(NbtOps.INSTANCE, liveData).result()
+                .orElseThrow(() -> new IllegalStateException("death recovery NBT encoding failed"));
+        SmartPlayersSavedData restoredData = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, encoded).result()
+                .orElseThrow(() -> new IllegalStateException("death recovery NBT decoding failed"));
+        NpcProfile restoredProfile = restoredData.profile(npcId);
+        require(restoredProfile != null && !restoredProfile.alive
+                        && restoredProfile.pendingDeathDrops
+                        && restoredProfile.pendingDeathInventory.getOrDefault("minecraft:diamond", 0) == 5,
+                "save/load lost the dead NPC identity or queued inventory");
+        require(restoredProfile.pendingDeathInventoryStacks.size() == 1
+                        && restoredProfile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 23,
+                "save/load lost the old-life bow durability");
+
+        helper.runAfterDelay(1_200, () -> {
+            NpcRespawnManager.tick(restoredData, level.getGameTime());
+            require(restoredProfile.alive && restoredProfile.respawnCount == 1
+                            && restoredProfile.deaths == 1,
+                    "the same NPC identity did not respawn exactly once at its deadline");
+            require(restoredProfile.health == 20 && restoredProfile.hunger == 100
+                            && restoredProfile.pendingDeathDrops,
+                    "respawn did not restore survival needs or retain old-life drops");
+
+            // GameTest sites are allocated millions of blocks from spawn; temporarily place
+            // this integration scenario inside the small survival border while testing real
+            // ItemEntity insertion. The exact original border is restored in finally below.
+            var worldBorder = level.getWorldBorder();
+            double previousBorderX = worldBorder.getCenterX();
+            double previousBorderZ = worldBorder.getCenterZ();
+            double previousBorderSize = worldBorder.getSize();
+            worldBorder.setCenter(floor.getX() + 0.5D, floor.getZ() + 0.5D);
+            worldBorder.setSize(128.0D);
+            try {
+                // New-life possessions must never enter the pending old-life death-drop queue.
+                restoredProfile.addItem("minecraft:emerald", 2);
+                restoredProfile.equippedTool = "minecraft:stone_pickaxe";
+                restoredProfile.equippedToolDamage = 3;
+                restoredProfile.equippedToolData = "";
+
+                BlockPos deathPosition = new BlockPos(restoredProfile.deathX,
+                        restoredProfile.deathY, restoredProfile.deathZ);
+                require(level.hasChunkAt(deathPosition) && worldBorder.isWithinBounds(deathPosition),
+                        "death drop location is not loaded/in border: pos=" + deathPosition
+                                + ", borderCenter=" + worldBorder.getCenterX() + "," + worldBorder.getCenterZ()
+                                + ", borderSize=" + worldBorder.getSize());
+                NpcSimulation.materializePendingDeathLoot(level, restoredData, restoredProfile);
+            require(!restoredProfile.pendingDeathDrops
+                            && restoredProfile.pendingDeathInventory.isEmpty()
+                            && restoredProfile.pendingDeathInventoryStacks.isEmpty(),
+                    "materialized death-drop queue was not cleared");
+            require(restoredProfile.countItem("minecraft:emerald") == 2,
+                    "old-life drop materialization altered the new-life inventory");
+
+            net.minecraft.world.phys.AABB dropArea = new net.minecraft.world.phys.AABB(
+                    floor.getX() - 2, level.getMinY(), floor.getZ() - 2,
+                    floor.getX() + 3, level.getMaxY(), floor.getZ() + 3);
+            java.util.List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dropArea);
+            int diamonds = drops.stream().filter(drop -> drop.getItem().is(Items.DIAMOND))
+                    .mapToInt(drop -> drop.getItem().getCount()).sum();
+            require(diamonds == 5, "old-life diamonds were lost or duplicated: " + diamonds
+                    + ", death=" + deathPosition + ", dropY="
+                    + level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING,
+                            restoredProfile.deathX, restoredProfile.deathZ)
+                    + ", drops=" + level.getEntitiesOfClass(ItemEntity.class, dropArea).stream()
+                            .map(drop -> drop.getItem() + "@" + drop.blockPosition()).toList()
+                    + ", action=" + restoredProfile.lastAction);
+
+            ItemStack droppedBow = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.BOW)).findFirst().orElse(ItemStack.EMPTY);
+            require(!droppedBow.isEmpty() && droppedBow.getDamageValue() == 23,
+                    "old-life bow was not dropped with its original durability");
+
+            ItemStack droppedPickaxe = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.IRON_PICKAXE)).findFirst().orElse(ItemStack.EMPTY);
+            require(!droppedPickaxe.isEmpty() && droppedPickaxe.getDamageValue() == 37,
+                    "old-life equipped pickaxe was not dropped with its original durability");
+
+            ItemStack droppedHelmet = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.DIAMOND_HELMET)).findFirst().orElse(ItemStack.EMPTY);
+            require(!droppedHelmet.isEmpty() && droppedHelmet.getDamageValue() == 14
+                            && droppedHelmet.has(DataComponents.CUSTOM_NAME)
+                            && "Old-life recovery helmet".equals(
+                                    droppedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
+                    "old-life armor lost its durability or custom name during drop materialization");
+
+            // A second materialization attempt must be a no-op, not a second copy of the old loot.
+            NpcSimulation.materializePendingDeathLoot(level, restoredData, restoredProfile);
+            int diamondsAfterRetry = level.getEntitiesOfClass(ItemEntity.class, dropArea).stream()
+                    .filter(drop -> drop.getItem().is(Items.DIAMOND))
+                    .mapToInt(drop -> drop.getItem().getCount()).sum();
+            require(diamondsAfterRetry == 5,
+                    "retrying death-loot materialization duplicated the old-life diamonds");
+
+            SmartPlayerEntity materialized = NpcSimulation.materializeNpcEntity(level, restoredProfile);
+            if (materialized == null) {
+                BlockPos probe = new BlockPos(restoredProfile.x, restoredProfile.y, restoredProfile.z);
+                BlockPos feet = new BlockPos(restoredProfile.x,
+                        level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                restoredProfile.x, restoredProfile.z), restoredProfile.z);
+                throw new IllegalStateException("respawned NPC was not materialized; alive="
+                        + restoredProfile.alive + ", uuid=" + restoredProfile.uuid
+                        + ", existing=" + level.getEntity(UUID.fromString(npcId))
+                        + ", lastAction=" + restoredProfile.lastAction
+                        + ", probeLoaded=" + level.hasChunkAt(probe)
+                        + ", feet=" + feet + ", feetBlock=" + level.getBlockState(feet)
+                        + ", headBlock=" + level.getBlockState(feet.above())
+                        + ", floorBlock=" + level.getBlockState(feet.below()));
+            }
+            require(materialized.getUUID().toString().equals(npcId)
+                            && level.getEntity(materialized.getUUID()) == materialized,
+                    "respawned NPC was materialized with a different UUID or not indexed in the level");
+            require(materialized.getHealth() == 20.0F
+                            && materialized.getMainHandItem().is(Items.STONE_PICKAXE)
+                            && materialized.getMainHandItem().getDamageValue() == 3,
+                    "materialized NPC did not receive its new-life health and equipment");
+            require(NpcSimulation.materializeNpcEntity(level, restoredProfile) == null,
+                    "a second materialization created a duplicate NPC entity");
+            materialized.discard();
+
+                helper.succeed();
+            } finally {
+                worldBorder.setCenter(previousBorderX, previousBorderZ);
+                worldBorder.setSize(previousBorderSize);
+            }
+        });
+    }
+
+    /**
+     * Exercises ten in-game minutes of the real server tick hook, cycling the full
+     * 100-NPC offline cursor repeatedly before checking survival and persistence invariants.
+     */
+    private static void verifySimulationSoak(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        java.util.Map<String, Integer> startingDecisions = new java.util.HashMap<>();
+        data.profiles.forEach((id, profile) -> startingDecisions.put(id, profile.decisions));
+        long startTick = level.getGameTime();
+
+        helper.runAfterDelay(12_000, () -> {
+            SmartPlayersSavedData current = SmartPlayersSavedData.get(level.getServer());
+            require(current.profiles.size() == NpcSimulation.NPC_COUNT,
+                    "long-running simulation changed the 100-NPC population");
+
+            int progressedProfiles = 0;
+            for (NpcProfile profile : current.profiles.values()) {
+                require(profile.hunger >= 0 && profile.hunger <= 100,
+                        "long-running simulation produced invalid hunger for " + profile.name);
+                require(profile.health >= 0 && profile.health <= 20,
+                        "long-running simulation produced invalid health for " + profile.name);
+                require(profile.usedInventorySlots() <= NpcProfile.INVENTORY_SLOTS,
+                        "NPC inventory exceeded 36 slots: " + profile.name);
+                require(profile.totalItems() <= NpcProfile.MAX_INVENTORY_ITEMS,
+                        "NPC inventory exceeded the item capacity: " + profile.name);
+                require(profile.activeTask != null && !profile.activeTask.isBlank(),
+                        "NPC lost its active task state: " + profile.name);
+                if (profile.decisions > startingDecisions.getOrDefault(profile.uuid, 0)
+                        && profile.lastSimTick >= startTick) {
+                    progressedProfiles++;
+                }
+                if (profile.richInventory != null) {
+                    for (var stack : profile.richInventory) {
+                        require(stack != null && stack.isValid(),
+                                "long-running simulation retained an invalid rich stack: " + profile.name);
+                    }
+                }
+            }
+            require(progressedProfiles >= 95,
+                    "fewer than 95 NPC profiles advanced during the 2,400-tick soak: "
+                            + progressedProfiles);
+
+            var encoded = SmartPlayersSavedData.CODEC.encodeStart(NbtOps.INSTANCE, current).result()
+                    .orElseThrow(() -> new IllegalStateException("long-running NPC save encoding failed"));
+            SmartPlayersSavedData restored = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, encoded).result()
+                    .orElseThrow(() -> new IllegalStateException("long-running NPC save decoding failed"));
+            require(restored.profiles.size() == NpcSimulation.NPC_COUNT,
+                    "long-running save/load lost NPC profiles");
+            for (NpcProfile profile : current.profiles.values()) {
+                NpcProfile loaded = restored.profile(profile.uuid);
+                require(loaded != null && loaded.totalItems() == profile.totalItems(),
+                        "long-running save/load changed inventory totals for " + profile.name);
+                require(loaded != null && loaded.usedInventorySlots() <= NpcProfile.INVENTORY_SLOTS,
+                        "long-running save/load produced an invalid inventory for " + profile.name);
+            }
+            require(restored.resourcePools.size() == current.resourcePools.size(),
+                    "long-running save/load lost regional resource pools");
             helper.succeed();
         });
     }

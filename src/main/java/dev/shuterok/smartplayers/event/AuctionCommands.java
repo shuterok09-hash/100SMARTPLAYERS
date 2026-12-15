@@ -16,8 +16,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.SimpleMenuProvider;
 
-import java.util.Comparator;
 import java.util.UUID;
 
 public final class AuctionCommands {
@@ -28,9 +28,15 @@ public final class AuctionCommands {
         dispatcher.register(Commands.literal("money")
                 .executes(context -> showMoney(context.getSource())));
         dispatcher.register(Commands.literal("ah")
-                .executes(context -> list(context.getSource()))
+                .executes(context -> open(context.getSource(), "", false))
                 .then(Commands.literal("list")
-                        .executes(context -> list(context.getSource())))
+                        .executes(context -> open(context.getSource(), "", false)))
+                .then(Commands.literal("search")
+                        .then(Commands.argument("query", StringArgument.greedyString())
+                                .executes(context -> open(context.getSource(),
+                                        StringArgument.getString(context, "query"), false))))
+                .then(Commands.literal("mailbox")
+                        .executes(context -> open(context.getSource(), "", true)))
                 .then(Commands.literal("sell")
                         .then(Commands.argument("price", StringArgument.word())
                                 .executes(context -> sell(context.getSource(), parsePositiveLong(context, "price")))))
@@ -63,20 +69,15 @@ public final class AuctionCommands {
         return 1;
     }
 
-    private static int list(CommandSourceStack source) {
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(source.getServer());
-        source.sendSuccess(() -> Component.literal("=== Аукцион /ah ==="), false);
-        data.auction.values().stream()
-                .sorted(Comparator.comparingLong(listing -> listing.id))
-                .limit(30)
-                .forEach(listing -> {
-                    String itemLabel = describeStack(listing.stackData);
-                    source.sendSuccess(() -> Component.literal(
-                            "#" + listing.id + " | " + itemLabel + " | " + listing.sellerName + " | " + listing.price + " coins"
-                    ), false);
-                });
-        if (data.auction.isEmpty()) source.sendSuccess(() -> Component.literal("Лотов пока нет."), false);
-        return data.auction.size();
+    private static int open(CommandSourceStack source, String search, boolean mailbox)
+            throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        player.openMenu(new SimpleMenuProvider(
+                (containerId, inventory, viewer) -> new AuctionMenu(
+                        containerId, inventory, (ServerPlayer) viewer, search, mailbox),
+                Component.literal(mailbox ? "Почтовый ящик" : "Аукцион / Auction House")
+        ));
+        return 1;
     }
 
     private static String describeStack(String serialized) {
@@ -138,10 +139,15 @@ public final class AuctionCommands {
         }
 
         if (!data.withdraw(buyer.getUUID(), listing.price)) return 0;
-        data.removeListing(id);
+        if (data.removeListing(id) == null) {
+            data.addBalance(buyer.getUUID(), listing.price);
+            source.sendFailure(Component.literal("Лот уже недоступен; деньги возвращены."));
+            return 0;
+        }
         NpcProfile npcSeller = data.profile(listing.sellerUuid);
         if (npcSeller != null) {
-            npcSeller.coins = Math.max(0L, npcSeller.coins + listing.price);
+            npcSeller.coins = SmartPlayersSavedData.saturatingAdd(
+                    npcSeller.coins, listing.price, Long.MAX_VALUE / 2L);
             data.changed();
         } else {
             try {
@@ -151,13 +157,27 @@ public final class AuctionCommands {
             }
         }
 
-        if (!buyer.getInventory().add(stack)) {
-            buyer.level().addFreshEntity(new ItemEntity(
-                    buyer.level(), buyer.getX(), buyer.getY(), buyer.getZ(), stack
-            ));
-        }
+        deliverOrMailbox(data, buyer, stack);
         source.sendSuccess(() -> Component.literal("Ты купил лот #" + id + " за " + listing.price + " coins."), false);
         return 1;
+    }
+
+    private static void deliverOrMailbox(SmartPlayersSavedData data, ServerPlayer player, ItemStack stack) {
+        if (stack.isEmpty()) return;
+        player.getInventory().add(stack);
+        if (stack.isEmpty()) return;
+        String encoded;
+        try {
+            encoded = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, stack.copy()).getOrThrow().toString();
+        } catch (RuntimeException exception) {
+            encoded = null;
+        }
+        if (encoded != null && data.addMailboxItem(player.getUUID().toString(), encoded)) {
+            player.sendSystemMessage(Component.literal("Инвентарь заполнен: остаток отправлен в /ah mailbox."));
+            return;
+        }
+        player.level().addFreshEntity(new ItemEntity(
+                player.level(), player.getX(), player.getY(), player.getZ(), stack));
     }
 
     private static int cancel(CommandSourceStack source, long id) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -180,12 +200,11 @@ public final class AuctionCommands {
             source.sendFailure(Component.literal("Не удалось вернуть предмет: данные лота повреждены."));
             return 0;
         }
-        data.removeListing(id);
-        if (!seller.getInventory().add(stack)) {
-            seller.level().addFreshEntity(new ItemEntity(
-                    seller.level(), seller.getX(), seller.getY(), seller.getZ(), stack
-            ));
+        if (data.removeListing(id) == null) {
+            source.sendFailure(Component.literal("Лот уже недоступен; повторите открытие аукциона."));
+            return 0;
         }
+        deliverOrMailbox(data, seller, stack);
         source.sendSuccess(() -> Component.literal("Лот #" + id + " отменён, предмет возвращён."), false);
         return 1;
     }

@@ -5,6 +5,12 @@ import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.data.AuctionListing;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
+import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
+import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
+import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -36,6 +42,8 @@ public final class NpcMarketplace {
             buyNeededLogs(profile, data);
             buyNeededToolMaterial(profile, data);
             buyNeededArmorMaterial(profile, data);
+            buyNeededEnchantingMaterials(profile, data);
+            buyUnderpricedUsefulGoods(profile, data);
         }
     }
 
@@ -44,14 +52,13 @@ public final class NpcMarketplace {
                 .anyMatch(listing -> listing.sellerUuid.equals(profile.uuid));
         if (alreadyHasListing) return;
 
-        for (Map.Entry<String, Integer> entry : new ArrayList<>(profile.inventory.entrySet())) {
+        List<Map.Entry<String, Integer>> candidates = new ArrayList<>(profile.inventory.entrySet());
+        candidates.sort(Comparator.comparingInt(entry -> -listingPriority(entry.getKey())));
+        for (Map.Entry<String, Integer> entry : candidates) {
             String itemId = entry.getKey();
             int amount = entry.getValue();
-            if (amount < 8) continue;
-
-            int reserve = reserveFor(profile, itemId, amount);
-            int listingCount = Math.min(MAX_LISTING_COUNT, amount - reserve);
-            if (listingCount < 4) continue;
+            int listingCount = listingCountFor(profile, itemId, amount);
+            if (listingCount <= 0) continue;
 
             Item item = findItem(itemId);
             if (item == Items.AIR) continue;
@@ -151,7 +158,7 @@ public final class NpcMarketplace {
         if (missing > 0) buyIngredient(buyer, data, ingredient, missing, "tool upgrade");
     }
 
-    static String nextToolIngredient(NpcProfile buyer) {
+    public static String nextToolIngredient(NpcProfile buyer) {
         if (buyer == null) return "";
         String profession = buyer.profession == null ? "" : buyer.profession;
         if (!List.of("miner", "farmer", "hunter", "lumberjack", "builder", "trader", "wanderer")
@@ -178,6 +185,68 @@ public final class NpcMarketplace {
             if (buyer.countItem(candidate) > 0) return candidate;
         }
         return candidates.length == 0 ? "" : candidates[candidates.length - 1];
+    }
+
+    /**
+     * NPCs behave like bargain-aware server players: they compare offers with a
+     * reference value, consider their own progression needs, and keep a cash reserve.
+     * This is deliberately separate from automatic recipe purchases so a useful
+     * underpriced diamond is not ignored merely because a stone recipe is next.
+     */
+    public static void buyUnderpricedUsefulGoods(NpcProfile buyer, SmartPlayersSavedData data) {
+        if (buyer == null || !buyer.alive) return;
+        long spendable = NpcMarketDemand.spendableBudget(buyer.coins);
+        if (spendable <= 0L) return;
+
+        for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
+            ItemStack stack = parseStack(listing);
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            int wanted = NpcMarketDemand.wantedQuantity(buyer, itemId);
+            if (wanted <= 0) continue;
+            if (!NpcMarketDemand.isBargain(listing.price, stack.getCount(), basePrice(itemId))) continue;
+
+            int count = Math.min(wanted, stack.getCount());
+            // If a whole stack costs less than its item count, partial rounding would leave
+            // a zero-priced remainder. Buy the complete lot or leave it untouched.
+            if (listing.price < stack.getCount() && count < stack.getCount()) count = stack.getCount();
+            long price = AuctionPricing.priceForQuantity(listing.price, stack.getCount(), count);
+            if (price <= 0L || price > spendable) continue;
+            if (!completeNpcPurchase(buyer, listing, stack, itemId, count, price, data)) return;
+
+            buyer.lastAction = "bought discounted " + itemId + " on /ah";
+            return;
+        }
+    }
+
+    private static void buyNeededEnchantingMaterials(NpcProfile buyer, SmartPlayersSavedData data) {
+        if (buyer == null || buyer.coins <= 5L) return;
+
+        if ("enchanting_hall".equals(NpcSettlementBuilder.nextDesiredFacilityId(buyer))) {
+            String[][] supplies = {
+                    {"minecraft:bookshelf", "15"},
+                    {"minecraft:enchanting_table", "1"},
+                    {"minecraft:diamond", "2"},
+                    {"minecraft:obsidian", "4"}
+            };
+            for (String[] supply : supplies) {
+                int missing = Math.max(0, Integer.parseInt(supply[1]) - buyer.countItem(supply[0]));
+                if (missing > 0) {
+                    buyIngredient(buyer, data, supply[0], missing, "enchanting hall");
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (NpcSettlementBuilder.hasBuiltFacility(buyer, "enchanting_hall")
+                && NpcExperienceProgression.level(buyer) >= 30
+                && NpcEnchantingProgression.hasEnchantableEquipment(buyer)) {
+            int missingLapis = Math.max(0, 3 - buyer.countItem("minecraft:lapis_lazuli"));
+            if (missingLapis > 0) {
+                buyIngredient(buyer, data, "minecraft:lapis_lazuli", missingLapis, "enchanting");
+            }
+        }
     }
 
     private static void buyNeededArmorMaterial(NpcProfile buyer, SmartPlayersSavedData data) {
@@ -281,19 +350,111 @@ public final class NpcMarketplace {
     }
 
     private static int totalPlanks(NpcProfile profile) {
-        return profile.inventory.entrySet().stream()
-                .filter(entry -> entry.getKey() != null && entry.getKey().endsWith("_planks"))
-                .mapToInt(Map.Entry::getValue)
-                .sum();
+        return profile.itemIds().stream().filter(id -> id.endsWith("_planks"))
+                .mapToInt(profile::countItem).sum();
+    }
+
+    /**
+     * Returns zero for items that do not belong on the NPC market. Low-demand blocks
+     * need a full meaningful stack; useful supplies and rare materials have lower floors.
+     */
+    static int listingCountFor(NpcProfile profile, String itemId, int amount) {
+        if (amount <= 0) return 0;
+        int minimum = minimumLotSize(itemId);
+        if (minimum <= 0) return 0;
+        int surplus = amount - reserveFor(profile, itemId, amount);
+        if (surplus < minimum) return 0;
+        // Rare progression materials leave the economy in deliberate one-item lots;
+        // repeatedly list the next surplus on later market ticks instead of flooding the AH.
+        if (itemId.contains("diamond") || itemId.contains("emerald")
+                || itemId.contains("netherite") || itemId.contains("ancient_debris")) {
+            return Math.min(1, surplus);
+        }
+        return Math.min(MAX_LISTING_COUNT, surplus);
+    }
+
+    static int minimumLotSize(String itemId) {
+        if (itemId == null || itemId.isBlank()) return 0;
+        if (itemId.contains("diamond") || itemId.contains("emerald")
+                || itemId.contains("netherite") || itemId.contains("ancient_debris")) return 1;
+        if (itemId.endsWith("_pickaxe") || itemId.endsWith("_axe") || itemId.endsWith("_sword")
+                || itemId.endsWith("_shovel") || itemId.endsWith("_hoe")
+                || itemId.endsWith("_helmet") || itemId.endsWith("_chestplate")
+                || itemId.endsWith("_leggings") || itemId.endsWith("_boots")) return 1;
+        if (itemId.endsWith("_wool")) return 3;
+        if (itemId.equals("minecraft:bookshelf") || itemId.equals("minecraft:obsidian")
+                || itemId.equals("minecraft:lapis_lazuli")
+                || itemId.equals("minecraft:enchanting_table")) return 1;
+        if (itemId.endsWith("_log") || itemId.endsWith("_stem") || itemId.endsWith("_hyphae")
+                || itemId.endsWith("_planks")) return 16;
+        if (NpcProfile.isFood(itemId)) return 16;
+        if (itemId.endsWith(":iron_ingot") || itemId.endsWith(":gold_ingot")
+                || itemId.endsWith(":copper_ingot") || itemId.endsWith(":raw_iron")
+                || itemId.endsWith(":raw_gold") || itemId.endsWith(":raw_copper")) return 8;
+        if (itemId.endsWith(":coal") || itemId.endsWith(":charcoal")) return 16;
+        if (itemId.endsWith(":gravel") || itemId.endsWith(":kelp")
+                || itemId.endsWith(":sand") || itemId.endsWith(":clay_ball")) return 32;
+        if (itemId.endsWith(":stone") || itemId.endsWith(":cobblestone")
+                || itemId.endsWith(":deepslate") || itemId.endsWith(":stone_bricks")
+                || itemId.endsWith(":deepslate_bricks")) return 32;
+        return 0;
+    }
+
+    private static int listingPriority(String itemId) {
+        int minimum = minimumLotSize(itemId);
+        if (minimum == 0) return 0;
+        if (itemId.contains("diamond") || itemId.contains("emerald")
+                || itemId.contains("netherite") || itemId.contains("ancient_debris")) return 100;
+        if (itemId.endsWith("_pickaxe") || itemId.endsWith("_axe") || itemId.endsWith("_sword")
+                || itemId.endsWith("_helmet") || itemId.endsWith("_chestplate")
+                || itemId.endsWith("_leggings") || itemId.endsWith("_boots")) return 90;
+        if (NpcProfile.isFood(itemId) || itemId.endsWith(":iron_ingot")
+                || itemId.endsWith(":coal")) return 80;
+        if (itemId.endsWith("_wool")) return 74;
+        if (itemId.endsWith("_log") || itemId.endsWith("_planks")) return 75;
+        if (minimum >= 32) return 20;
+        return 55;
     }
 
     static int reserveFor(NpcProfile profile, String itemId, int amount) {
         if (profile == null || itemId == null) return Math.max(2, amount / 2);
         if (isLog(itemId)) {
-            if (!profile.homeBuilt) return 9;
-            return dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 2 : 1;
+            int houseReserve = NpcHouseBuilder.requiredLogsForNextTier(profile);
+            int facilityReserve = dev.shuterok.smartplayers.sim.NpcSettlementBuilder.requiredLogsForNext(profile);
+            int survivalReserve = !profile.homeBuilt ? 14
+                    : dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 2 : 1;
+            return Math.max(Math.max(houseReserve, facilityReserve), survivalReserve);
+        }
+        if (isHouseStone(itemId)) {
+            int houseRequired = NpcHouseBuilder.requiredStoneForNextTier(profile);
+            int facilityRequired = dev.shuterok.smartplayers.sim.NpcSettlementBuilder.requiredStoneForNext(profile);
+            int required = Math.max(houseRequired, facilityRequired);
+            int alreadyHeldElsewhere = Math.max(0,
+                    NpcHouseBuilder.totalStone(profile) - profile.countItem(itemId));
+            int survivalReserve = "minecraft:cobblestone".equals(itemId)
+                    && "miner".equals(profile.profession)
+                    && dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 1
+                    ? 3 : 2;
+            return Math.max(survivalReserve, required - alreadyHeldElsewhere);
+        }
+        if (itemId.endsWith("_wool")) {
+            return itemId.equals(NpcHomeFurnishing.neededWoolItemId(profile))
+                    ? Math.max(0, 3 - profile.countItem(itemId)) : 0;
         }
         if (NpcProfile.isFood(itemId)) return profile.hunger <= 40 ? 5 : 3;
+        if ("enchanting_hall".equals(dev.shuterok.smartplayers.sim.NpcSettlementBuilder.nextDesiredFacilityId(profile))) {
+            if (itemId.equals("minecraft:bookshelf")) return 15;
+            if (itemId.equals("minecraft:enchanting_table")) return 1;
+            if (itemId.equals("minecraft:diamond")) return 2;
+            if (itemId.equals("minecraft:obsidian")) return 4;
+            if (itemId.equals("minecraft:lapis_lazuli")) return 0;
+        }
+        if ("minecraft:lapis_lazuli".equals(itemId)) {
+            return dev.shuterok.smartplayers.sim.NpcSettlementBuilder.hasBuiltFacility(profile, "enchanting_hall")
+                    && dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) >= 30
+                    && dev.shuterok.smartplayers.sim.NpcEnchantingProgression.hasEnchantableEquipment(profile)
+                    ? Math.max(0, 3 - profile.countItem(itemId)) : 0;
+        }
         if (itemId.equals("minecraft:stick")) return 2;
         if (itemId.endsWith("_planks")) {
             return dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 5 : 2;
@@ -313,6 +474,10 @@ public final class NpcMarketplace {
                                                ItemStack stack, String itemId, int count,
                                                long price, SmartPlayersSavedData data) {
         if (count <= 0 || count > stack.getCount() || price <= 0L || buyer.coins < price) return false;
+        if (!NpcMarketDemand.canStore(buyer.totalItems(), count)) {
+            // Refuse the transaction rather than charging the NPC for an item its profile cannot hold.
+            return false;
+        }
 
         ItemStack remainder = stack.copyWithCount(stack.getCount() - count);
         String remainderData = "";
@@ -352,6 +517,14 @@ public final class NpcMarketplace {
         }
     }
 
+    private static boolean isHouseStone(String itemId) {
+        return "minecraft:stone".equals(itemId)
+                || "minecraft:cobblestone".equals(itemId)
+                || "minecraft:deepslate".equals(itemId)
+                || "minecraft:stone_bricks".equals(itemId)
+                || "minecraft:deepslate_bricks".equals(itemId);
+    }
+
     private static boolean isLog(String itemId) {
         return itemId.endsWith("_log") || itemId.endsWith("_stem") || itemId.endsWith("_hyphae");
     }
@@ -365,6 +538,8 @@ public final class NpcMarketplace {
     }
 
     private static int basePrice(String itemId) {
+        if (itemId.contains("ancient_debris")) return 60;
+        if (itemId.contains("netherite")) return 80;
         if (isLog(itemId)) return 1;
         if (itemId.endsWith("_planks")) return 1;
         if (itemId.contains("diamond")) return 20;
@@ -372,6 +547,10 @@ public final class NpcMarketplace {
         if (itemId.contains("iron")) return 5;
         if (itemId.contains("gold")) return 8;
         if (itemId.contains("coal")) return 2;
+        if (itemId.equals("minecraft:bookshelf")) return 4;
+        if (itemId.equals("minecraft:obsidian")) return 8;
+        if (itemId.equals("minecraft:lapis_lazuli")) return 3;
+        if (itemId.equals("minecraft:enchanting_table")) return 20;
         if (NpcProfile.isFood(itemId)) return 3;
         if (itemId.contains("stone") || itemId.contains("cobblestone")) return 1;
         return 2;
