@@ -3,11 +3,10 @@ package dev.shuterok.smartplayers.ai;
 import dev.shuterok.smartplayers.data.NpcProfile;
 
 /**
- * Selects one autonomous objective at a time, keeping it stable until it is completed,
- * invalidated, or superseded by a materially more urgent need.
+ * Owns the lifecycle of the currently selected task: activation, progress deadlines,
+ * completion and exponential retry backoff. Goal ranking lives in NpcDecisionController.
  */
 public final class NpcTaskPlanner {
-    private static final int SWITCH_MARGIN = 16;
     private static final long DEFAULT_TASK_TIMEOUT = 1_200L;
 
     private NpcTaskPlanner() {
@@ -19,48 +18,12 @@ public final class NpcTaskPlanner {
         }
     }
 
+    /**
+     * Backward-compatible entry point. The policy decision is delegated to the
+     * centralized controller; this method remains for existing callers and tests.
+     */
     public static String select(NpcProfile profile, long now, Candidate... candidates) {
-        if (profile == null) return "idle";
-        if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
-        if (profile.taskFailures == null) profile.taskFailures = new java.util.HashMap<>();
-        profile.taskCooldowns.entrySet().removeIf(entry -> entry.getKey() == null
-                || entry.getKey().isBlank() || entry.getValue() == null || entry.getValue() <= now);
-
-        if (profile.activeTask != null && !"idle".equals(profile.activeTask)
-                && profile.activeTaskDeadline > 0L && now >= profile.activeTaskDeadline) {
-            fail(profile, now);
-        }
-
-        Candidate best = null;
-        Candidate current = null;
-        if (candidates != null) {
-            for (Candidate candidate : candidates) {
-                if (candidate == null || candidate.priority() < 0) continue;
-                long retryAt = profile.taskCooldowns.getOrDefault(candidate.id(), 0L);
-                if (retryAt > now) continue;
-
-                // Evaluate the same candidate against this NPC's current profession,
-                // material reserves and inventory pressure. The existing switch margin
-                // still prevents small score changes from making the NPC oscillate.
-                Candidate evaluated = new Candidate(candidate.id(),
-                        NpcGoalScorer.score(profile, candidate.id(), candidate.priority()));
-                if (evaluated.id().equals(profile.activeTask)) current = evaluated;
-                if (best == null || evaluated.priority() > best.priority()) best = evaluated;
-            }
-        }
-
-        if (current != null && (best == null || current.priority() + SWITCH_MARGIN >= best.priority())) {
-            best = current;
-        }
-        if (best == null) {
-            profile.activeTask = "idle";
-            profile.activeTaskSince = now;
-            profile.activeTaskDeadline = 0L;
-            return profile.activeTask;
-        }
-
-        activate(profile, best.id(), now);
-        return profile.activeTask;
+        return NpcDecisionController.decide(profile, now, candidates).taskId();
     }
 
     public static void activate(NpcProfile profile, String task, long now) {
