@@ -38,6 +38,9 @@ public class SmartPlayerEntity extends PathfinderMob {
     private BlockPos monitoredNavigationTarget;
     private BlockPos lastNavigationPosition;
     private long lastNavigationProgressTick;
+    private BlockPos pathfindingGoal;
+    private BlockPos navigationWorkTarget;
+    private int navigationWorkTicks;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -196,6 +199,33 @@ public class SmartPlayerEntity extends PathfinderMob {
         monitoredNavigationTarget = null;
         lastNavigationPosition = null;
         lastNavigationProgressTick = 0L;
+    }
+
+    public BlockPos getPathfindingGoal() {
+        return pathfindingGoal;
+    }
+
+    public void setPathfindingGoal(BlockPos goal) {
+        BlockPos next = goal == null ? null : goal.immutable();
+        if (pathfindingGoal == null ? next != null : !pathfindingGoal.equals(next)) {
+            pathfindingGoal = next;
+            resetNavigationProgress();
+            resetNavigationWork();
+        }
+    }
+
+    public int incrementNavigationWorkTicks(BlockPos target) {
+        BlockPos next = target == null ? null : target.immutable();
+        if (navigationWorkTarget == null ? next != null : !navigationWorkTarget.equals(next)) {
+            navigationWorkTarget = next;
+            navigationWorkTicks = 0;
+        }
+        return ++navigationWorkTicks;
+    }
+
+    public void resetNavigationWork() {
+        navigationWorkTarget = null;
+        navigationWorkTicks = 0;
     }
 
     public boolean canPickUpLoot() {
