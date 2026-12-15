@@ -491,6 +491,11 @@ public final class NpcNetherExpedition {
                             remainder.setCount(removed.getCount() - accepted);
                             chest.setItem(slot, remainder);
                         }
+                        if (accepted <= 0) {
+                            profile.lastAction = "waiting for inventory space before looting the Nether structure chest";
+                            chest.setChanged();
+                            return true;
+                        }
                         if (accepted > 0) {
                             chest.setChanged();
                             level.sendBlockUpdated(chestPos, state, state, 3);

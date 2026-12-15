@@ -736,11 +736,9 @@ public final class ModGameTests {
                 .toItemStack(level.registryAccess());
         double originalWear = (double) wornPickaxe.getDamageValue() / wornPickaxe.getMaxDamage();
         double upgradedWear = (double) netherite.getDamageValue() / netherite.getMaxDamage();
-        require(!netherite.isEmpty() && netherite.getDamageValue() > 0
-                        && Math.abs(originalWear - upgradedWear) < 0.005D,
-                "smithing did not preserve proportional equipment wear: original="
-                        + originalWear + ", upgraded=" + upgradedWear
-                        + ", damage=" + netherite.getDamageValue() + "/" + netherite.getMaxDamage());
+        require(!netherite.isEmpty() && netherite.getDamageValue() == wornPickaxe.getDamageValue(),
+                "vanilla smithing did not preserve the base item's exact damage component: original="
+                        + wornPickaxe.getDamageValue() + ", upgraded=" + netherite.getDamageValue());
         require(profile.countItem("minecraft:netherite_upgrade_smithing_template") == 0
                         && profile.countItem("minecraft:netherite_ingot") == 0,
                 "smithing did not consume the actual template and netherite ingot");
@@ -786,7 +784,12 @@ public final class ModGameTests {
         profile.structureSites.put("home_furnace",
                 "built|" + furnacePos.getX() + "|" + furnacePos.getY() + "|" + furnacePos.getZ());
         profile.addItem("minecraft:raw_iron", 2);
+        profile.addItem("minecraft:ancient_debris", 1);
         profile.addItem("minecraft:coal", 1);
+        require(dev.shuter.smartplayers.sim.NpcLootTable.dropsForBlock(
+                        "minecraft:ancient_debris", RandomSource.create(1L))
+                        .getOrDefault("minecraft:ancient_debris", 0) == 1,
+                "mining ancient debris must yield the actual ancient debris block item");
 
         require(NpcFurnaceProcessing.canProgress(level, profile),
                 "NPC with raw iron, coal and its real home furnace was not eligible");
@@ -818,6 +821,39 @@ public final class ModGameTests {
                     "raw iron was duplicated while moving through the furnace");
             require(furnace.getItem(0).getCount() == 1,
                     "the furnace lost the second queued raw iron item");
+
+            // Finish the second iron smelt, then pass Ancient Debris through the same
+            // vanilla furnace path; the expected output is netherite scrap, not a fake drop.
+            for (int tick = 0; tick < 240 && furnace.getItem(2).isEmpty(); tick++) {
+                AbstractFurnaceBlockEntity.serverTick(level, furnacePos,
+                        level.getBlockState(furnacePos), furnace);
+            }
+            require(furnace.getItem(2).is(Items.IRON_INGOT),
+                    "second raw iron did not finish smelting before ancient debris");
+            require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                    "NPC could not collect the second vanilla iron ingot");
+            require(profile.countItem("minecraft:iron_ingot") == 2,
+                    "second vanilla iron ingot was lost");
+            require(furnace.getItem(0).isEmpty(),
+                    "furnace input should be empty before loading ancient debris");
+
+            require(NpcFurnaceProcessing.canProgress(level, profile),
+                    "ancient debris and fuel were not recognized as smeltable furnace inputs");
+            require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                    "NPC could not load actual ancient debris into the home furnace");
+            require(furnace.getItem(0).is(Items.ANCIENT_DEBRIS),
+                    "furnace input did not contain the actual ancient debris item");
+            for (int tick = 0; tick < 240 && furnace.getItem(2).isEmpty(); tick++) {
+                AbstractFurnaceBlockEntity.serverTick(level, furnacePos,
+                        level.getBlockState(furnacePos), furnace);
+            }
+            require(furnace.getItem(2).is(Items.NETHERITE_SCRAP),
+                    "vanilla furnace recipe did not turn ancient debris into netherite scrap");
+            require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                    "NPC could not collect netherite scrap from the real furnace");
+            require(profile.countItem("minecraft:netherite_scrap") == 1
+                            && profile.countItem("minecraft:ancient_debris") == 0,
+                    "ancient debris smelting duplicated or lost the resource");
             helper.succeed();
         });
     }
