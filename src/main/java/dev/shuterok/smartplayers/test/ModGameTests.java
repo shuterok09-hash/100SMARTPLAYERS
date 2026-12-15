@@ -434,13 +434,18 @@ public final class ModGameTests {
                         + ", existingTarget=" + hoglin.getTarget());
         boolean hoglinEngaged = NpcCombatEngagement.engageUnclaimedEnemy(hoglinOpponent, hoglin);
         require(hoglinEngaged,
-                "NPC did not engage idle Hoglin Enemy: npcAlive=" + hoglinOpponent.isAlive()
-                        + ", hoglinAlive=" + hoglin.isAlive() + ", isEnemy="
-                        + (hoglin instanceof net.minecraft.world.entity.monster.Enemy)
-                        + ", existingTarget=" + hoglin.getTarget());
-        require(hoglin.getTarget() == hoglinOpponent,
-                "Hoglin did not retaliate against the engaging NPC");
-        helper.succeed();
+                "NPC did not select idle Hoglin Enemy for engagement");
+        hoglinOpponent.setTarget(hoglin);
+        float hoglinHealth = hoglin.getHealth();
+        require(hoglinOpponent.doHurtTarget(level, hoglin),
+                "NPC could not land a real melee hit on the selected Hoglin");
+        helper.runAfterDelay(2, () -> {
+            require(hoglin.getHealth() < hoglinHealth,
+                    "real NPC melee attack did not damage the Hoglin");
+            require(hoglin.getTarget() == hoglinOpponent,
+                    "vanilla Hoglin Brain did not retaliate against the NPC that hit it");
+            helper.succeed();
+        });
     }
 
     private static void verifyRangedCombat(GameTestHelper helper) {
