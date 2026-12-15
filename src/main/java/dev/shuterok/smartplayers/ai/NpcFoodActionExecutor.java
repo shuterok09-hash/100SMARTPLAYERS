@@ -71,27 +71,24 @@ public final class NpcFoodActionExecutor {
         long deadlineAt = profile.activeTaskDeadline > issuedAt
                 ? profile.activeTaskDeadline : now + ACTION_TIMEOUT;
         NpcActionExecutor.ActionContract contract = new NpcActionExecutor.ActionContract(
-                "food", source, issuedAt, deadlineAt, 4.0D, 1.0D);
+                "food", source, issuedAt, deadlineAt, 2.25D, 1.0D);
 
-        double distance = npc.distanceToSqr(
-                source.getX() + 0.5D, source.getY() + 0.5D, source.getZ() + 0.5D);
-        if (distance > contract.arrivalDistanceSquared()) {
-            NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToPosition(
-                    level, npc, profile, source, contract.speed());
-            if (route == NpcPathfindingEngine.NavigationResult.BLOCKED
-                    || npc.isNavigationStuck(source, now)) {
-                npc.rejectTargetLog(source, now + REJECTED_SOURCE_COOLDOWN);
-                npc.setPathfindingGoal(null);
-                npc.getNavigation().stop();
-                npc.resetNavigationProgress();
-                fail(profile, data, now, "changed task after an unreachable food source");
-                return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
-                        contract, "food source is unreachable");
-            }
-
+        NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
+                level, npc, profile, source, contract.speed());
+        if (route == NpcPathfindingEngine.NavigationResult.BLOCKED
+                || npc.isNavigationStuck(source, now)) {
+            npc.rejectTargetLog(source, now + REJECTED_SOURCE_COOLDOWN);
+            npc.setPathfindingGoal(null);
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            fail(profile, data, now, "changed task after an unreachable food source");
+            return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
+                    contract, "food source is unreachable");
+        }
+        if (route != NpcPathfindingEngine.NavigationResult.ARRIVED) {
             NpcTaskPlanner.renew(profile, now, ACTION_TIMEOUT);
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.RUNNING,
-                    contract, "travelling to food source");
+                    contract, "travelling to a real food-source worksite");
         }
 
         npc.resetNavigationProgress();
@@ -152,7 +149,7 @@ public final class NpcFoodActionExecutor {
             checked++;
 
             NpcPathfindingEngine.RoutePreviewResult preview =
-                    NpcPathfindingEngine.previewPositionRouteResult(
+                    NpcPathfindingEngine.previewRouteResult(
                             level, npc, profile, candidate.position());
             if (preview.deferred()) {
                 // A shared pathfinding budget is temporary pressure, not evidence that
