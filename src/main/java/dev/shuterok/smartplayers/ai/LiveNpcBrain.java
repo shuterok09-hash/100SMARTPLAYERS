@@ -7,7 +7,6 @@ import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
 import dev.shuterok.smartplayers.sim.NpcConstructionManager;
-import dev.shuterok.smartplayers.sim.NpcLootTable;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcFarming;
@@ -16,14 +15,11 @@ import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
 import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
 import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
 import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
-import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
-import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
 import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import dev.shuterok.smartplayers.sim.NpcSurvivalNeeds;
-import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
@@ -33,16 +29,13 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.RandomSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -1289,12 +1282,6 @@ public final class LiveNpcBrain {
         return null;
     }
 
-    private static boolean isAdjacentApproach(BlockPos approach, BlockPos target) {
-        return approach != null && target != null && approach.getY() == target.getY()
-                && Math.abs(approach.getX() - target.getX())
-                + Math.abs(approach.getZ() - target.getZ()) == 1;
-    }
-
     private static void moveToPositionIfNeeded(SmartPlayerEntity npc, BlockPos target, double speed) {
         if (npc.level() instanceof ServerLevel level) {
             NpcProfile profile = SmartPlayersSavedData.get(level.getServer()).profile(npc.getUUID().toString());
@@ -1308,41 +1295,6 @@ public final class LiveNpcBrain {
             npc.getNavigation().moveTo(target.getX() + 0.5D, target.getY(),
                     target.getZ() + 0.5D, speed);
         }
-    }
-
-    private static void moveToEntityIfNeeded(SmartPlayerEntity npc, ItemEntity target, double speed) {
-        if (npc.level() instanceof ServerLevel level) {
-            NpcProfile profile = SmartPlayersSavedData.get(level.getServer()).profile(npc.getUUID().toString());
-            if (profile != null) {
-                NpcPathfindingEngine.navigateToEntity(level, npc, profile, target, speed);
-                return;
-            }
-        }
-        Path current = npc.getNavigation().getPath();
-        if (npc.getNavigation().isDone() || current == null
-                || !target.blockPosition().equals(current.getTarget())) {
-            npc.getNavigation().moveTo(target, speed);
-        }
-    }
-
-    private static BlockPos findReachableApproach(ServerLevel level, SmartPlayerEntity npc,
-                                                   BlockPos target, NpcProfile profile) {
-        if (isNetherDescentBlockTarget(level, npc, target, profile)) return npc.blockPosition();
-        BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
-        BlockPos[] approaches = {target.north(), target.south(), target.east(), target.west()};
-        for (BlockPos approach : approaches) {
-            if (!level.hasChunkAt(approach) || !level.getBlockState(approach).isAir()
-                    || !level.getBlockState(approach.above()).isAir()) continue;
-            Path path = npc.getNavigation().createPath(approach, 0);
-            if (path == null || !path.canReach()) continue;
-            double distance = approach.distToCenterSqr(npc.getX(), npc.getY(), npc.getZ());
-            if (distance < bestDistance) {
-                best = approach;
-                bestDistance = distance;
-            }
-        }
-        return best;
     }
 
     private static void wanderNearby(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
