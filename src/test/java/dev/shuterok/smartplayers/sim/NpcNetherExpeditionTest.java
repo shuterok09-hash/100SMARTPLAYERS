@@ -44,6 +44,15 @@ class NpcNetherExpeditionTest {
     }
 
     @Test
+    void NetherRouteRiskRanksDangerousBiomesAndRewardsSaferBiomes() {
+        assertTrue(NpcNetherExpedition.netherBiomeRisk("minecraft:basalt_deltas")
+                > NpcNetherExpedition.netherBiomeRisk("minecraft:nether_wastes"));
+        assertTrue(NpcNetherExpedition.netherBiomeRisk("minecraft:soul_sand_valley")
+                > NpcNetherExpedition.netherBiomeRisk("minecraft:warped_forest"));
+        assertEquals(0, NpcNetherExpedition.netherBiomeRisk("minecraft:unknown"));
+    }
+
+    @Test
     void readyMinerMustRemainPhysicalWhenAnExpeditionIsReadyToStart() {
         NpcProfile profile = new NpcProfile("ready", "Ready", -1, 0, 64, 0);
         profile.profession = "miner";

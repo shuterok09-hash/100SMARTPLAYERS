@@ -1011,27 +1011,63 @@ public final class NpcNetherExpedition {
                 * Math.min(4, Math.abs(targetZ - origin.getZ()));
         nextX = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextX);
         nextZ = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextZ);
-        BlockPos probe = new BlockPos(nextX, origin.getY(), nextZ);
-        if (!level.hasChunkAt(probe)) return null;
 
-        // A Nether heightmap can point at the bedrock ceiling or a lava sea. Choose a
-        // locally loaded, walkable position near the NPC's current Y instead of routing
-        // every expedition waypoint to the top of the dimension.
+        // Score only naturally loaded, safe positions. Prefer routes through less dangerous
+        // Nether biomes and away from nearby hostile mobs rather than blindly following a
+        // heightmap or a straight line through a lava lake.
         int maxY = level.getMaxY() - 2;
         int minY = level.getMinY() + 1;
         int preferredY = Math.max(minY, Math.min(maxY, origin.getY()));
-        for (int delta = 0; delta <= 24; delta++) {
-            int above = preferredY + delta;
-            if (above <= maxY && safeNetherStandingPosition(level, new BlockPos(nextX, above, nextZ))) {
-                return new BlockPos(nextX, above, nextZ);
-            }
-            int below = preferredY - delta;
-            if (delta > 0 && below >= minY
-                    && safeNetherStandingPosition(level, new BlockPos(nextX, below, nextZ))) {
-                return new BlockPos(nextX, below, nextZ);
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                int x = nextX + dx;
+                int z = nextZ + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)) continue;
+                if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+
+                for (int delta = 0; delta <= 24; delta++) {
+                    int[] candidates = delta == 0
+                            ? new int[]{preferredY}
+                            : new int[]{preferredY + delta, preferredY - delta};
+                    for (int candidateY : candidates) {
+                        if (candidateY < minY || candidateY > maxY) continue;
+                        BlockPos feet = new BlockPos(x, candidateY, z);
+                        if (!safeNetherStandingPosition(level, feet)) continue;
+
+                        String biomeId = level.getBiome(feet).unwrapKey()
+                                .map(key -> key.identifier().toString()).orElse("");
+                        int nearbyHostiles = level.getEntitiesOfClass(
+                                net.minecraft.world.entity.Mob.class,
+                                new AABB(feet).inflate(4.0D, 3.0D, 4.0D),
+                                entity -> entity.isAlive()
+                                        && entity instanceof net.minecraft.world.entity.monster.Enemy).size();
+                        double horizontalPenalty = (dx * dx + dz * dz) * 4.0D;
+                        double heightPenalty = Math.abs(candidateY - targetY) * 0.2D;
+                        double biomePenalty = netherBiomeRisk(biomeId);
+                        double hostilePenalty = nearbyHostiles * 16.0D;
+                        double score = horizontalPenalty + heightPenalty + biomePenalty + hostilePenalty;
+                        if (score < bestScore) {
+                            best = feet;
+                            bestScore = score;
+                        }
+                    }
+                }
             }
         }
-        return null;
+        return best;
+    }
+
+    /** Larger values make hazardous Nether biomes less attractive for ordinary travel. */
+    public static int netherBiomeRisk(String biomeId) {
+        String id = biomeId == null ? "" : biomeId.toLowerCase(java.util.Locale.ROOT);
+        if (id.endsWith("basalt_deltas")) return 42;
+        if (id.endsWith("soul_sand_valley")) return 34;
+        if (id.endsWith("crimson_forest")) return 24;
+        if (id.endsWith("nether_wastes")) return 10;
+        if (id.endsWith("warped_forest")) return 4;
+        return 0;
     }
 
     private static boolean safeNetherStandingPosition(ServerLevel level, BlockPos feet) {
