@@ -65,18 +65,6 @@ public final class NpcArmorCrafting {
             return true;
         }
 
-        if (currentTier == 3 && current.contains(":diamond_")
-                && data(profile, slot).isBlank()
-                && profile.takeItem("minecraft:netherite_ingot", 1)) {
-            String upgraded = current.replace(":diamond_", ":netherite_");
-            int oldMax = maxDurability(current, slot);
-            int newMax = maxDurability(upgraded, slot);
-            double wear = oldMax <= 0 ? 0.0D : (double) damage(profile, slot) / oldMax;
-            setItem(profile, slot, upgraded);
-            setDamage(profile, slot, Math.min(newMax - 1, (int) Math.floor(wear * newMax)));
-            profile.lastAction = "upgraded to " + upgraded;
-            return true;
-        }
         return false;
     }
 

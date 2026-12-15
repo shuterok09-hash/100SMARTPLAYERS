@@ -573,7 +573,7 @@ public final class NpcSimulation {
                 && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile));
         BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
         boolean needsEnchanting = atHomeDimension && chunkLoaded
-                && NpcEnchantingProgression.canEnchant(profile)
+                && NpcEnchantingProgression.canEnchant(profile, level.registryAccess())
                 && enchantingWork != null && level.hasChunkAt(enchantingWork);
         BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
         boolean needsEquipmentWork = atHomeDimension && chunkLoaded && equipmentWork != null

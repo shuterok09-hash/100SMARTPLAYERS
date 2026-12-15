@@ -148,7 +148,7 @@ public final class LiveNpcBrain {
         boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
                 && !profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
         BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
-        boolean needsEnchanting = atHomeDimension && NpcEnchantingProgression.canEnchant(profile)
+        boolean needsEnchanting = atHomeDimension && NpcEnchantingProgression.canEnchant(profile, level.registryAccess())
                 && enchantingWork != null && level.hasChunkAt(enchantingWork);
         BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
         boolean needsEquipmentWork = atHomeDimension && equipmentWork != null
