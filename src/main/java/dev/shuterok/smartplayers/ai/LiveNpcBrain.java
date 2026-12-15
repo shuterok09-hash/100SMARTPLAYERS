@@ -72,9 +72,13 @@ public final class LiveNpcBrain {
         NpcArmorCrafting.craftBestArmor(profile);
         equipArmor(npc, profile);
         npc.setSmartPlayersEquipmentInitialized(true);
-        NpcFarming.plantNearby(level, npc.blockPosition(), profile);
-        NpcFarming.createFarmPlot(level, profile);
-        if ("farmer".equals(profile.profession)) {
+        boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
+                level.dimension().identifier().toString());
+        if (atHomeDimension) {
+            NpcFarming.plantNearby(level, npc.blockPosition(), profile);
+            NpcFarming.createFarmPlot(level, profile);
+        }
+        if (atHomeDimension && "farmer".equals(profile.profession)) {
             BlockPos farmCenter = NpcFarming.farmCenter(profile);
             if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
             NpcFarming.workFarm(level, profile);
@@ -125,21 +129,20 @@ public final class LiveNpcBrain {
         int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
         int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
         boolean needsFood = profile.hunger < foodThreshold && profile.totalFood() < foodReserve;
-        boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
-                level.dimension().identifier().toString());
         boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
         boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
                 && !profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
         BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
-        boolean needsEnchanting = NpcEnchantingProgression.canEnchant(profile)
+        boolean needsEnchanting = atHomeDimension && NpcEnchantingProgression.canEnchant(profile)
                 && enchantingWork != null && level.hasChunkAt(enchantingWork);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
                 new NpcTaskPlanner.Candidate("construction",
-                        NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile) ? 100 : -1),
+                        atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
+                                || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),

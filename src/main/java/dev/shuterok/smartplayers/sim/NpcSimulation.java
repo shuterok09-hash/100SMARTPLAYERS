@@ -572,7 +572,8 @@ public final class NpcSimulation {
         boolean constructionInProgress = atHomeDimension
                 && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile));
         BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
-        boolean needsEnchanting = chunkLoaded && NpcEnchantingProgression.canEnchant(profile)
+        boolean needsEnchanting = atHomeDimension && chunkLoaded
+                && NpcEnchantingProgression.canEnchant(profile)
                 && enchantingWork != null && level.hasChunkAt(enchantingWork);
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? 125 : -1),
@@ -627,7 +628,7 @@ public final class NpcSimulation {
                     || profile.lastAction.startsWith("started block-by-block"));
         }
 
-        if (chunkLoaded) {
+        if (chunkLoaded && atHomeDimension) {
             NpcFarming.plantNearby(level, current, profile);
             NpcFarming.createFarmPlot(level, profile);
         }
@@ -1007,7 +1008,8 @@ public final class NpcSimulation {
             for (int dz = -8; dz <= 8; dz++) {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
-                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 for (int dy = -2; dy <= 4; dy++) {
                     BlockPos candidate = new BlockPos(x, profile.y + dy, z);
                     BlockState state = level.getBlockState(candidate);
