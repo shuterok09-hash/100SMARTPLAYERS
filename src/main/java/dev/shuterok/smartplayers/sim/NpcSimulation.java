@@ -10,6 +10,7 @@ import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcDecisionController;
 import dev.shuterok.smartplayers.ai.NpcDecisionTrace;
 import dev.shuterok.smartplayers.ai.NpcSurvivalGoalPolicy;
+import dev.shuterok.smartplayers.ai.NpcVirtualGoalAvailability;
 import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.ai.NpcExplorationPlanner;
@@ -598,50 +599,25 @@ public final class NpcSimulation {
         NpcArmorCrafting.craftBestArmor(profile);
         NpcStrategicPlanner.refresh(profile, now);
 
-        boolean needsFood = NpcSurvivalGoalPolicy.needsFood(profile);
-        boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
-                level.dimension().identifier().toString());
-        boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
-                && now >= profile.nextHomeBuildAttempt
-                && NpcHouseBuilder.nextAffordableTier(profile) == 1;
-        boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
-        boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
-                && NpcHouseBuilder.nextAffordableTier(profile) > 0;
-        boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
-                && !profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
-        boolean constructionInProgress = atHomeDimension
-                && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile));
-        BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
-        boolean needsEnchanting = atHomeDimension && chunkLoaded
-                && NpcEnchantingProgression.canEnchant(profile, level.registryAccess())
-                && enchantingWork != null && level.hasChunkAt(enchantingWork);
-        BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
-        boolean needsEquipmentWork = atHomeDimension && chunkLoaded && equipmentWork != null
-                && level.hasChunkAt(equipmentWork) && NpcEquipmentProgression.canProgress(level, profile);
-        BlockPos furnaceWork = NpcHomeFurnishing.furnaceWorkPosition(profile);
-        boolean needsSmelting = atHomeDimension && profile.homeFurnished && chunkLoaded
-                && furnaceWork != null && level.hasChunkAt(furnaceWork)
-                && NpcFurnaceProcessing.canProgress(level, profile);
-        BlockPos craftingWork = NpcRecipeCrafting.workPosition(profile);
-        boolean needsCrafting = atHomeDimension && profile.homeFurnished && chunkLoaded
-                && craftingWork != null && level.hasChunkAt(craftingWork)
-                && NpcRecipeCrafting.canProgress(level, profile);
-        NpcDecisionController.Decision goalDecision = NpcDecisionController.decide(profile, now,
-                new NpcDecisionController.Candidate("food", needsFood ? 125 : -1),
-                new NpcDecisionController.Candidate("construction", constructionInProgress ? 105 : -1),
-                new NpcDecisionController.Candidate("starter_home", needsStarterHome ? 94 : -1),
-                new NpcDecisionController.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
-                new NpcDecisionController.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
-                new NpcDecisionController.Candidate("smelting", needsSmelting ? 72 : -1),
-                new NpcDecisionController.Candidate("strategic_progression",
-                        chunkLoaded ? NpcStrategicPlanner.liveTaskPriority(level, profile)
-                                : NpcStrategicPlanner.virtualTaskPriority(profile)),
-                new NpcDecisionController.Candidate("crafting", needsCrafting ? 70 : -1),
-                new NpcDecisionController.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
-                new NpcDecisionController.Candidate("enchanting", needsEnchanting ? 52 : -1),
-                new NpcDecisionController.Candidate("facility_build", needsFacility ? 48 : -1),
-                new NpcDecisionController.Candidate("resource_gather", profile.hasInventorySpace() ? 34 : -1),
-                new NpcDecisionController.Candidate("explore", 1));
+        NpcVirtualGoalAvailability goals = NpcVirtualGoalAvailability.capture(
+                level, profile, now, chunkLoaded);
+        boolean needsFood = goals.needsFood();
+        boolean atHomeDimension = goals.atHomeDimension();
+        boolean needsStarterHome = goals.needsStarterHome();
+        boolean needsFurnishing = goals.needsFurnishing();
+        boolean needsHouseUpgrade = goals.needsHouseUpgrade();
+        boolean needsFacility = goals.needsFacility();
+        boolean constructionInProgress = goals.constructionInProgress();
+        BlockPos enchantingWork = goals.enchantingWork();
+        boolean needsEnchanting = goals.needsEnchanting();
+        BlockPos equipmentWork = goals.equipmentWork();
+        boolean needsEquipmentWork = goals.needsEquipmentWork();
+        BlockPos furnaceWork = goals.furnaceWork();
+        boolean needsSmelting = goals.needsSmelting();
+        BlockPos craftingWork = goals.craftingWork();
+        boolean needsCrafting = goals.needsCrafting();
+        NpcDecisionController.Decision goalDecision = NpcDecisionController.decide(
+                profile, now, goals.candidates().toArray(new NpcDecisionController.Candidate[0]));
         NpcDecisionTrace.record(profile, goalDecision, now);
         String selectedTask = goalDecision.taskId();
 
