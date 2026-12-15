@@ -74,12 +74,7 @@ public final class NpcCombatEvaluator {
 
         // Do not leave a useful job to chase a mob swimming in a river. Water combat is
         // considered only when the mob is already attacking or is immediately adjacent.
-        if (enemyInWater && !npcInWater && !directThreat
-                && distanceSquared > RIVER_ENGAGEMENT_DISTANCE_SQR) {
-            return Decision.IGNORE;
-        }
-        if (npcInWater && !enemyInWater && !directThreat
-                && distanceSquared > RIVER_ENGAGEMENT_DISTANCE_SQR) {
+        if ((enemyInWater != npcInWater) && !directThreat) {
             return Decision.IGNORE;
         }
 
