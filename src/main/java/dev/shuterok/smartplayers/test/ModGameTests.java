@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.test;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
@@ -121,6 +122,9 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
             TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STRATEGIC_RETARGET =
+            TEST_FUNCTIONS.register("npc_strategic_resource_retarget", () -> ModGameTests::verifyStrategicResourceRetarget);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_OBSTACLE =
             TEST_FUNCTIONS.register("npc_navigation_clears_natural_obstacle",
@@ -710,6 +714,106 @@ public final class ModGameTests {
         helper.succeed();
     }
 
+
+
+    /**
+     * Exercises the real live brain at the exact transition that used to strand an NPC:
+     * it has walked toward a log, then crafts the wooden pickaxe and must immediately
+     * replace that obsolete log target with stone for its committed iron-armor plan.
+     */
+    private static void verifyStrategicResourceRetarget(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos templateOrigin = helper.absolutePos(BlockPos.ZERO);
+        int floorY = Math.min(level.getMaxY() - 16,
+                Math.max(level.getMinY() + 80, templateOrigin.getY() + 64));
+        BlockPos origin = new BlockPos(templateOrigin.getX() + 2, floorY, templateOrigin.getZ() + 2);
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        UUID uuid = UUID.randomUUID();
+
+        for (int dx = -2; dx <= 10; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.DIRT.defaultBlockState(), 3);
+            }
+        }
+        BlockPos oldTreeTarget = origin.offset(2, 1, 0);
+        BlockPos stoneTarget = origin.offset(6, 1, 0);
+        level.setBlock(oldTreeTarget, Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(stoneTarget, Blocks.STONE.defaultBlockState(), 3);
+
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Strategic Retarget Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "miner";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeTier = 1;
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.hunger = 100;
+        profile.addItem("minecraft:oak_log", 2);
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create strategic-retarget NPC");
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setTargetLog(oldTreeTarget);
+        // Model the stale scan cooldown that was left behind while the NPC approached the tree.
+        npc.setNextResourceSearch(level.getGameTime() + 100L);
+
+        try {
+            border.setCenter(origin.getX(), origin.getZ());
+            border.setSize(64.0D);
+            require(level.addFreshEntity(npc), "server rejected strategic-retarget NPC");
+
+            LiveNpcBrain.tick(npc);
+
+            require(NpcStrategicPlanner.hasIronArmorGoal(profile),
+                    "test NPC did not activate its persistent iron-armor goal");
+            require("minecraft:wooden_pickaxe".equals(profile.equippedTool),
+                    "strategic crafting refused to spend the two logs reserved for a future house upgrade; tool="
+                            + profile.equippedTool + ", action=" + profile.lastAction);
+            require(stoneTarget.equals(npc.getTargetLog()),
+                    "NPC discarded the obsolete tree target but did not immediately select stone; target="
+                            + npc.getTargetLog() + ", searchAt=" + npc.getNextResourceSearch()
+                            + ", now=" + level.getGameTime() + ", action=" + profile.lastAction);
+            require(npc.getNavigation().getPath() != null && !npc.getNavigation().isDone(),
+                    "NPC selected stone but did not start a real navigation path");
+            require(level.getBlockState(oldTreeTarget).is(Blocks.OAK_LOG),
+                    "NPC mined the now-unneeded tree instead of following the next dependency");
+
+            // Put the NPC on a valid adjacent work cell and exercise the real six-tick
+            // mining action. The produced item must match normal stone drops: cobblestone.
+            npc.snapTo(stoneTarget.getX() - 0.5D, floorY + 1.0D,
+                    stoneTarget.getZ() + 0.5D, 0.0F, 0.0F);
+            for (int tick = 0; tick < 6; tick++) {
+                LiveNpcBrain.tick(npc);
+            }
+            require(level.getBlockState(stoneTarget).isAir(),
+                    "NPC reached the stone target but did not finish its mining action; action="
+                            + profile.lastAction + ", chopTicks=" + npc.getChoppingTicks());
+            require(profile.countItem("minecraft:cobblestone") == 1,
+                    "mined stone did not produce the cobblestone needed by the next pickaxe; inventory="
+                            + profile.inventory + ", items=" + profile.itemIds());
+            require(npc.getTargetLog() == null
+                            && npc.getNextResourceSearch() <= level.getGameTime() + 1L,
+                    "completed mining left the NPC on the old long resource-search cooldown");
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
+        data.changed();
+        helper.succeed();
+    }
 
     private static void verifyNavigationClearsNaturalObstacle(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
