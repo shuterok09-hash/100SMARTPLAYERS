@@ -80,7 +80,7 @@ public final class NpcVirtualActionExecutor {
         if ("starter_home".equals(selectedTask) && needsStarterHome) {
             starterHomeAction = chunkLoaded
                     ? NpcHouseBuilder.buildNextLive(level, current, profile)
-                    : NpcSimulation.planSmallShelter(profile);
+                    : NpcHouseBuilder.planNextVirtual(profile);
             starterHomeFailed = !starterHomeAction;
         }
 
@@ -215,7 +215,7 @@ public final class NpcVirtualActionExecutor {
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
             shelterAction = chunkLoaded
                     ? NpcHouseBuilder.buildNextLive(level, current, profile)
-                    : NpcSimulation.planSmallShelter(profile);
+                    : NpcHouseBuilder.planNextVirtual(profile);
         }
         boolean facilityAction = false;
         if ("facility_build".equals(selectedTask) && !shelterAction
