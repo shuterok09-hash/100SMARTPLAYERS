@@ -163,11 +163,31 @@ public final class NpcFurnaceProcessing {
      */
     public static boolean needsCoalForStoredIron(ServerLevel level, NpcProfile profile) {
         AbstractFurnaceBlockEntity furnace = furnace(level, profile);
-        if (furnace == null || profile == null) return false;
-        boolean rawIronPending = profile.countItem("minecraft:raw_iron") > 0
-                || furnace.getItem(INPUT_SLOT).is(Items.RAW_IRON);
-        if (!rawIronPending || profile.countItem("minecraft:iron_ingot") >= 3) return false;
-        return furnace.getItem(FUEL_SLOT).isEmpty() && !hasFuel(profile);
+        if (profile == null) return false;
+        boolean rawIronPending = pendingRawIronCount(level, profile) > 0;
+        if (!rawIronPending) return false;
+
+        // Preserve the earlier three-ingot pickaxe chain and also fuel the longer
+        // strategic iron-armor chain. The goal only asks for fuel while iron remains
+        // to be converted; an already fuelled real furnace is left alone.
+        boolean needsArmorIron = dev.shuterok.smartplayers.ai.NpcStrategicPlanner.hasIronArmorGoal(profile)
+                && profile.countItem("minecraft:iron_ingot")
+                    < dev.shuterok.smartplayers.sim.NpcArmorCrafting.missingIronIngots(profile);
+        boolean needsMiningIron = dev.shuterok.smartplayers.sim.NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
+                && profile.countItem("minecraft:iron_ingot") < 3;
+        if (!needsArmorIron && !needsMiningIron) return false;
+        return furnace == null || furnace.getItem(FUEL_SLOT).isEmpty() && !hasFuel(profile);
+    }
+
+    /** Raw iron in the personal inventory plus any stack already loaded into the real furnace. */
+    public static int pendingRawIronCount(ServerLevel level, NpcProfile profile) {
+        if (profile == null) return 0;
+        int count = profile.countItem("minecraft:raw_iron");
+        AbstractFurnaceBlockEntity furnace = level == null ? null : furnace(level, profile);
+        if (furnace != null && furnace.getItem(INPUT_SLOT).is(Items.RAW_IRON)) {
+            count += furnace.getItem(INPUT_SLOT).getCount();
+        }
+        return count;
     }
 
     private static boolean hasFuel(NpcProfile profile) {
