@@ -24,17 +24,16 @@ public final class NpcLiveMaintenanceService {
     }
 
     /**
-     * Run all pre-decision maintenance and return whether the NPC is currently in
-     * the dimension where its home and facilities are stored.
+     * Run all pre-decision maintenance in the NPC's live world.
      */
-    public static boolean prepare(
+    public static void prepare(
             ServerLevel level,
             SmartPlayerEntity npc,
             NpcProfile profile,
             SmartPlayersSavedData data,
             long now
     ) {
-        if (level == null || npc == null || profile == null || data == null) return false;
+        if (level == null || npc == null || profile == null || data == null) return;
 
         NpcLootCollection.materializePendingDrops(level, npc.blockPosition(), profile, data);
         if (!npc.isSmartPlayersEquipmentInitialized()) {
@@ -65,7 +64,6 @@ public final class NpcLiveMaintenanceService {
         maintainHunger(level, npc, profile, now);
         NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
         NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
-        return atHomeDimension;
     }
 
     private static void craftFood(NpcProfile profile) {
