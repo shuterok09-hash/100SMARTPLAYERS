@@ -55,8 +55,11 @@ public final class NpcExplorationPlanner {
         if (ironPlan) {
             if (NpcStrategicPlanner.needsCobblestone(profile)) score += survey.stone() * 12;
             if (NpcStrategicPlanner.needsIronOre(null, profile)) score += survey.ironOre() * 15;
+            // Coal is a useful future dependency throughout the iron plan, including
+            // when raw iron is currently sitting in the furnace rather than the inventory.
+            score += survey.coalOre() * 7;
             if (profile.countItem("minecraft:raw_iron") > 0
-                    || profile.countItem("minecraft:iron_ingot") > 0) score += survey.coalOre() * 10;
+                    || profile.countItem("minecraft:iron_ingot") > 0) score += survey.coalOre() * 4;
             if (NpcStrategicPlanner.needsWoodForPickaxe(profile)
                     || NpcStrategicPlanner.requiredPickaxeTier(profile) == 1) score += survey.logs() * 8;
         } else {
@@ -197,13 +200,12 @@ public final class NpcExplorationPlanner {
         int logs = 0, iron = 0, coal = 0, stone = 0, food = 0, cane = 0, hazards = 0;
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
+                // Surface layer: wood, food and safe standing resources.
                 for (int dy = -12; dy <= 3; dy += 3) {
                     BlockPos pos = center.offset(dx, dy, dz);
                     if (!level.hasChunkAt(pos)) continue;
                     var state = level.getBlockState(pos);
                     if (state.is(BlockTags.LOGS)) logs++;
-                    if (state.is(Blocks.IRON_ORE) || state.is(Blocks.DEEPSLATE_IRON_ORE)) iron++;
-                    if (state.is(Blocks.COAL_ORE) || state.is(Blocks.DEEPSLATE_COAL_ORE)) coal++;
                     if (state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE)
                             || state.is(Blocks.COBBLESTONE)) stone++;
                     if (state.is(Blocks.SUGAR_CANE)) cane++;
@@ -214,6 +216,17 @@ public final class NpcExplorationPlanner {
                     if (state.is(Blocks.LAVA) || state.is(Blocks.MAGMA_BLOCK)
                             || state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)
                             || state.is(Blocks.CACTUS) || state.is(Blocks.POWDER_SNOW)) hazards++;
+                }
+                // Shallow underground scan samples already-loaded cave/ore layers.
+                // Do not request chunks; only score ore that is actually in loaded terrain.
+                for (int dy = -48; dy < -12; dy += 4) {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(pos)) continue;
+                    var state = level.getBlockState(pos);
+                    if (state.is(Blocks.IRON_ORE) || state.is(Blocks.DEEPSLATE_IRON_ORE)) iron++;
+                    if (state.is(Blocks.COAL_ORE) || state.is(Blocks.DEEPSLATE_COAL_ORE)) coal++;
+                    if (state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE)) stone++;
+                    if (state.is(Blocks.LAVA) || state.is(Blocks.MAGMA_BLOCK)) hazards++;
                 }
             }
         }
