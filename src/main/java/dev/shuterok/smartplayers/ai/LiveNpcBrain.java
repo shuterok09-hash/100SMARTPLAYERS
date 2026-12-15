@@ -94,83 +94,10 @@ public final class LiveNpcBrain {
         maintainHunger(level, npc, profile);
         NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
         NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
-        LivingEntity currentTarget = npc.getTarget();
-        if (NpcNetherExpedition.protectsPiglins(profile) && currentTarget instanceof Piglin) {
-            npc.setTarget(null);
-            npc.getNavigation().stop();
-            currentTarget = null;
-        }
-        if (currentTarget != null && NpcCombatTaskWatchdog.isRejected(
-                profile, currentTarget.getUUID().toString(), now)) {
-            npc.setTarget(null);
-            npc.getNavigation().stop();
-            currentTarget = null;
-        }
-        if (currentTarget == null) acquireHostileTarget(level, npc, profile, data);
-        currentTarget = npc.getTarget();
-        if (currentTarget instanceof Mob hostile && currentTarget instanceof Enemy
-                && !NpcCombatEngagement.engageUnclaimedEnemy(npc, hostile)) {
-            npc.setTarget(null);
-            npc.getNavigation().stop();
-            NpcCombatTaskWatchdog.reset(profile);
-            profile.lastAction = "left a hostile mob already engaged by another entity";
-            data.changed();
-            currentTarget = null;
-        }
-        if (currentTarget instanceof Mob hostileTarget && currentTarget instanceof Enemy) {
-            NpcCombatEvaluator.Decision combatDecision =
-                    NpcCombatEvaluator.evaluate(level, npc, hostileTarget);
-            if (combatDecision == NpcCombatEvaluator.Decision.IGNORE) {
-                npc.setTarget(null);
-                npc.getNavigation().stop();
-                NpcCombatTaskWatchdog.reset(profile);
-                profile.lastAction = "ignored a non-urgent hostile and continued the current survival plan";
-                currentTarget = null;
-            } else if (combatDecision == NpcCombatEvaluator.Decision.RETREAT) {
-                BlockPos escape = NpcCombatEvaluator.findRetreatPosition(level, npc, hostileTarget);
-                NpcCombatTaskWatchdog.reject(profile, hostileTarget.getUUID().toString(), now + 1_200L);
-                npc.setTarget(null);
-                npc.setTargetLog(null);
-                npc.getNavigation().stop();
-                if (escape != null) {
-                    moveToPositionIfNeeded(npc, escape, 1.2D);
-                } else {
-                    double dx = npc.getX() - hostileTarget.getX();
-                    double dz = npc.getZ() - hostileTarget.getZ();
-                    double length = Math.max(0.001D, Math.sqrt(dx * dx + dz * dz));
-                    npc.getNavigation().moveTo(npc.getX() + dx / length * 6.0D,
-                            npc.getY(), npc.getZ() + dz / length * 6.0D, 1.2D);
-                }
-                NpcTaskPlanner.activate(profile, "retreat", now);
-                NpcTaskPlanner.renew(profile, now, 100L);
-                profile.lastAction = "retreated from a stronger hostile toward safer ground";
-                data.changed();
-                return;
-            }
-        }
-        if (currentTarget != null) {
-            NpcTaskPlanner.activate(profile, "combat", now);
-            boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
-                    currentTarget.getUUID().toString(), currentTarget.getHealth(),
-                    npc.distanceToSqr(currentTarget), now);
-            if (NpcCombatTaskWatchdog.timedOut(profile, now, 1_200L)) {
-                NpcCombatTaskWatchdog.reject(profile, currentTarget.getUUID().toString(), now + 1_200L);
-                npc.setTarget(null);
-                npc.getNavigation().stop();
-                NpcTaskPlanner.fail(profile, now);
-                profile.lastAction = "abandoned unreachable combat target " + currentTarget.getName().getString();
-                data.changed();
-            } else if (combatProgress) {
-                NpcTaskPlanner.renew(profile, now, 1_200L);
-            }
-            if (npc.getTarget() == currentTarget
-                    && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now)) {
-                npc.getNavigation().stop();
-                data.changed();
-            }
-            return;
-        }
-        NpcCombatTaskWatchdog.reset(profile);
+        NpcActionExecutor.Result combatAction = NpcCombatActionExecutor.execute(
+                level, npc, profile, data, now);
+        if (combatAction.handled()) return;
+
         NpcActionExecutor.Result commandAction = NpcCommandActionExecutor.execute(
                 level, npc, profile, now);
         if (commandAction.handled()) return;
@@ -470,7 +397,7 @@ public final class LiveNpcBrain {
         if (resourceAction.handled()) return;
     }
 
-    private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
+    static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
         if (NpcWatchtowerDefense.acquireThreat(level, npc, profile)) return true;
         if (acquireNearbyHostile(level, npc, profile)) return true;
