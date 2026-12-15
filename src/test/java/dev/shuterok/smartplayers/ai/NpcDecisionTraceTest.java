@@ -51,6 +51,30 @@ class NpcDecisionTraceTest {
     }
 
     @Test
+    void diagnosticSummaryIncludesGoalScoreReasonAndAlternatives() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        NpcDecisionController.Decision decision = NpcDecisionController.decide(profile, 42,
+                new NpcDecisionController.Candidate("resource_gather", 34),
+                new NpcDecisionController.Candidate("explore", 1));
+        NpcDecisionTrace.record(profile, decision, 42);
+
+        String summary = NpcDecisionTrace.describe(profile);
+        assertTrue(summary.contains("last decision: resource_gather"));
+        assertTrue(summary.contains("score " + decision.score()));
+        assertTrue(summary.contains(decision.reason()));
+        assertTrue(summary.contains("resource_gather="));
+        assertTrue(summary.contains("explore="));
+    }
+
+    @Test
+    void unrecordedProfileHasHelpfulDiagnosticSummary() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+
+        assertEquals("last decision: not recorded", NpcDecisionTrace.describe(profile));
+        assertEquals("last decision: unavailable", NpcDecisionTrace.describe(null));
+    }
+
+    @Test
     void missingDecisionContextDoesNotMutateProfile() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
 
