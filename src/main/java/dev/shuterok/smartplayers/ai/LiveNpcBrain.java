@@ -1406,17 +1406,20 @@ public final class LiveNpcBrain {
     private static BlockPos findNearestObsidian(ServerLevel level, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+        int minY = Math.max(level.getMinY() + 1, origin.getY() - 128);
+        int maxY = Math.min(level.getMaxY() - 1, origin.getY() + 4);
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
                 if (!NpcDimensionPolicy.withinTravelBounds(
                         level.dimension().identifier().toString(), x, z)
                         || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
-                for (int dy = -12; dy <= 6; dy++) {
-                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos candidate = new BlockPos(x, y, z);
                     if (!level.hasChunkAt(candidate)
-                            || !level.getBlockState(candidate).is(Blocks.OBSIDIAN)) continue;
+                            || !level.getBlockState(candidate).is(Blocks.OBSIDIAN)
+                            || !hasHorizontalMiningFace(level, candidate)) continue;
                     double distance = candidate.distToCenterSqr(
                             origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
