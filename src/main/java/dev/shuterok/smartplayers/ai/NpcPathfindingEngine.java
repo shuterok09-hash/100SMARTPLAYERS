@@ -53,6 +53,23 @@ public final class NpcPathfindingEngine {
         }
     }
 
+    /**
+     * Result of a budgeted route preview. A null preview with deferred=false means no
+     * route was found; deferred=true means the shared per-tick A* budget was exhausted
+     * and callers must retry without rejecting the target.
+     */
+    public record RoutePreviewResult(RoutePreview preview, boolean deferred) {
+        public RoutePreviewResult {
+            if (deferred && preview != null) {
+                throw new IllegalArgumentException("A deferred preview cannot contain a route");
+            }
+        }
+
+        public boolean reachable() {
+            return preview != null;
+        }
+    }
+
     /** A* summary for target ranking; includes the cheapest real worksite and route cost. */
     public record RoutePreview(RouteStep firstStep, BlockPos worksite,
                                double totalCost, int expandedNodes) {
@@ -573,11 +590,26 @@ public final class NpcPathfindingEngine {
      * Return the cheapest reachable worksite and its path cost for target ranking.
      * The preview only inspects loaded world state; it never moves the NPC or mutates blocks.
      */
+    public static RoutePreviewResult previewRouteResult(ServerLevel level, SmartPlayerEntity npc,
+                                                           NpcProfile profile, BlockPos target) {
+        if (level == null || npc == null || profile == null || target == null
+                || !level.hasChunkAt(target)) {
+            return new RoutePreviewResult(null, false);
+        }
+        if (!takeSearchBudget(level.getGameTime())) {
+            return new RoutePreviewResult(null, true);
+        }
+        return new RoutePreviewResult(
+                findRoute(level, npc, profile, target, null, GoalMode.BLOCK), false);
+    }
+
+    /**
+     * Compatibility convenience for callers that only need a route or null. This still
+     * consumes the shared A* budget; use previewRouteResult when deferral matters.
+     */
     public static RoutePreview previewRoute(ServerLevel level, SmartPlayerEntity npc,
                                              NpcProfile profile, BlockPos target) {
-        if (level == null || npc == null || profile == null || target == null
-                || !level.hasChunkAt(target)) return null;
-        return findRoute(level, npc, profile, target, null, GoalMode.BLOCK);
+        return previewRouteResult(level, npc, profile, target).preview();
     }
 
     /** Test-facing wrapper for the same safe placement operation used by route execution. */
