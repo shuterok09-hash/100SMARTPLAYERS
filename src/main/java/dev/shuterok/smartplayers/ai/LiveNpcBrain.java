@@ -477,63 +477,9 @@ public final class LiveNpcBrain {
             return;
         }
 
-        NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
-                level, npc, profile, target, 1.0D);
-        if (route == NpcPathfindingEngine.NavigationResult.BLOCKED) {
-            npc.rejectTargetLog(target, now + 200L);
-            npc.getNavigation().stop();
-            npc.resetNavigationProgress();
-            npc.setTargetLog(null);
-            // Reject only this resource, not the entire gathering objective. The next
-            // brain tick immediately searches another tree/ore node instead of idling
-            // through the task planner's exponential failure cooldown.
-            npc.setNextResourceSearch(now + 1L);
-            profile.lastAction = "resource is unreachable; skipping it and searching for another";
-            NpcTaskPlanner.renew(profile, now, 1_200L);
-            data.changed();
-            return;
-        }
-        if (route != NpcPathfindingEngine.NavigationResult.ARRIVED) {
-            NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
-            return;
-        }
-
-        npc.resetNavigationProgress();
-        npc.getNavigation().stop();
-        npc.getLookControl().setLookAt(target.getX() + 0.5D,
-                target.getY() + 0.5D, target.getZ() + 0.5D);
-        // Make resource work visible rather than standing motionless through the work timer.
-        npc.swingForAttack(InteractionHand.MAIN_HAND);
-        if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
-
-        boolean descentBlock = isNetherDescentBlockTarget(level, npc, target, profile);
-        BlockState state = level.getBlockState(target);
-        String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        if (level.destroyBlock(target, false)) {
-            NpcResourceLedger.recordPhysicalBlockHarvest(data, profile, blockId, level.getGameTime());
-            RandomSource dropRandom = RandomSource.create(
-                    level.getSeed() ^ level.getGameTime() ^ target.asLong());
-            NpcLootCollection.collectOrDrop(level, target, profile,
-                    NpcLootTable.dropsForBlock(blockId, dropRandom));
-            NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
-            NpcTaskPlanner.complete(profile);
-            data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
-            profile.lastAction = descentBlock
-                    ? "cleared a real Nether block for the safe ancient-debris staircase"
-                    : "gathered " + blockId;
-            if ("minecraft:ancient_debris".equals(blockId)) clearCachedAncientDebrisTarget(profile);
-            damageTool(npc, profile);
-            craftTools(profile);
-            equipTool(npc, profile);
-            if (descentBlock) npc.setNextResourceSearch(level.getGameTime() + 1L);
-            data.changed();
-        } else {
-            npc.rejectTargetLog(target, level.getGameTime() + 200L);
-            profile.lastAction = "could not harvest " + blockId + "; searching for another resource";
-        }
-        npc.setTargetLog(null);
-        // Mining is a completed subtask, not a reason to idle for the old search intervaw(profile, level.getGameTime(), 1_200L);
-        data.changed();
+        NpcActionExecutor.Result resourceAction = NpcResourceActionExecutor.execute(
+                level, npc, profile, data, now, selectedTask, target);
+        if (resourceAction.handled()) return;
     }
 
     private static boolean obeyPlayerCommand(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
@@ -708,11 +654,11 @@ public final class LiveNpcBrain {
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
     }
 
-    private static void craftTools(NpcProfile profile) {
+    static void craftTools(NpcProfile profile) {
         NpcToolCrafting.craftBestTool(profile);
     }
 
-    private static void equipTool(SmartPlayerEntity npc, NpcProfile profile) {
+    static void equipTool(SmartPlayerEntity npc, NpcProfile profile) {
         npc.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
         ItemStack current = npc.getMainHandItem();
         if (profile.equippedTool == null || profile.equippedTool.isBlank()) {
@@ -1162,7 +1108,7 @@ public final class LiveNpcBrain {
         return step == null || step.blockToMine() != null ? null : step.feetPosition();
     }
 
-    private static boolean isNetherDescentBlockTarget(ServerLevel level, SmartPlayerEntity npc,
+    static boolean isNetherDescentBlockTarget(ServerLevel level, SmartPlayerEntity npc,
                                                       BlockPos position, NpcProfile profile) {
         BlockPos debrisTarget = readCachedAncientDebrisTarget(
                 level, profile, npc.blockPosition());
