@@ -92,8 +92,8 @@ public final class NpcEnchantingProgression {
     }
 
     /**
-     * Uses the vanilla enchantment selection algorithm and real table/shelf blocks.
-     * Three lapis and three XP levels are consumed; equipment components and wear persist.
+     * Uses vanilla enchantment selection and the strongest affordable table row.
+     * The selected row consumes its corresponding lapis and one, two or three XP levels.
      */
     public static boolean enchantAtFacility(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null) return false;
@@ -181,7 +181,7 @@ public final class NpcEnchantingProgression {
         }
         if (!NpcExperienceProgression.spendLevels(profile, levelCost)) {
             profile.addItem(LAPIS, lapisCost);
-            profile.lastAction = "enchanting failed: could not consume the three XP levels";
+            profile.lastAction = "enchanting failed: could not consume the selected XP-level cost";
             return false;
         }
 

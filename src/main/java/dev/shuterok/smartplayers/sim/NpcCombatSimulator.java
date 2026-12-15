@@ -5,6 +5,12 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
+import dev.shuterok.smartplayers.data.NpcStoredStack;
 import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
@@ -38,9 +44,12 @@ public final class NpcCombatSimulator {
 
                 NpcProfile attacker = random.nextBoolean() ? first : second;
                 NpcProfile victim = attacker == first ? second : first;
-                int rawDamage = 2 + random.nextInt(4);
+                int rawDamage = 2 + random.nextInt(4)
+                        + weaponEnchantmentBonus(attacker, level);
                 double effectiveArmor = NpcArmorCrafting.effectiveArmorPoints(victim, rawDamage);
                 int damage = Math.max(1, (int) Math.ceil(rawDamage * (1.0D - effectiveArmor / 25.0D)));
+                int protection = NpcArmorCrafting.protectionEnchantmentPoints(victim, level, "generic");
+                damage = Math.max(1, (int) Math.ceil(damage * (1.0D - protection * 0.04D)));
                 victim.health = Math.max(0, victim.health - damage);
                 NpcArmorCrafting.damageAllPieces(victim, level);
                 if (attacker.equippedTool != null && attacker.equippedTool.endsWith("_sword")) {
@@ -67,6 +76,23 @@ public final class NpcCombatSimulator {
                 data.changed();
                 break;
             }
+        }
+    }
+
+    private static int weaponEnchantmentBonus(NpcProfile profile, ServerLevel level) {
+        if (profile == null || level == null || profile.equippedTool == null
+                || profile.equippedTool.isBlank()) return 0;
+        try {
+            var stack = new NpcStoredStack(profile.equippedTool, 1,
+                    profile.equippedToolData, profile.equippedToolDamage)
+                    .toItemStack(level.registryAccess());
+            if (stack.isEmpty()) return 0;
+            var registry = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+            var enchantments = EnchantmentHelper.getEnchantmentsForCrafting(stack);
+            Holder<Enchantment> sharpness = registry.getOrThrow(Enchantments.SHARPNESS);
+            return enchantments.getLevel(sharpness);
+        } catch (RuntimeException ignored) {
+            return 0;
         }
     }
 

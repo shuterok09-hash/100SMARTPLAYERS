@@ -200,8 +200,9 @@ public final class NpcMobCombatSimulator {
         damage = Math.max(1, (int) Math.ceil(damage * (1.0D - armor / 25.0D)));
         if (level != null) {
             String damageKind = switch (attacker) {
-                case "blaze" -> "fire";
+                case "blaze", "magma_cube" -> "fire";
                 case "ghast" -> "blast";
+                case "skeleton", "wither_skeleton", "ghast" -> "projectile";
                 default -> "generic";
             };
             int enchantProtection = NpcArmorCrafting.protectionEnchantmentPoints(
