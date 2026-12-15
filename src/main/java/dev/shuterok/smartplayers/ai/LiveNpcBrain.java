@@ -27,6 +27,7 @@ import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
+import dev.shuterok.smartplayers.sim.NpcNetherChestExploration;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -36,7 +37,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
@@ -93,6 +94,7 @@ public final class LiveNpcBrain {
         long now = level.getGameTime();
         NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
         NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
+        if (NpcNetherChestExploration.tick(level, npc, profile, data, now)) return;
         LivingEntity currentTarget = npc.getTarget();
         if (NpcNetherExpedition.protectsPiglins(profile) && currentTarget instanceof Piglin) {
             npc.setTarget(null);
@@ -108,8 +110,8 @@ public final class LiveNpcBrain {
         if (currentTarget == null) acquireHostileTarget(level, npc, profile, data);
         currentTarget = npc.getTarget();
         if (currentTarget != null) {
-            if (currentTarget instanceof Monster monster) {
-                NpcCombatEngagement.engageUnclaimedMonster(npc, monster);
+            if (currentTarget instanceof Enemy) {
+                NpcCombatEngagement.engageUnclaimedEnemy(npc, currentTarget);
             }
             NpcTaskPlanner.activate(profile, "combat", now);
             boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
@@ -620,7 +622,7 @@ public final class LiveNpcBrain {
 
     private static boolean isHuntable(Animal animal) {
         String id = BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).getPath();
-        return !animal.isBaby() && ("cow".equals(id) || "mooshroom".equals(id)
+        return !(animal instanceof Enemy) && !animal.isBaby() && ("cow".equals(id) || "mooshroom".equals(id)
                 || "pig".equals(id) || "sheep".equals(id)
                 || "chicken".equals(id) || "rabbit".equals(id));
     }

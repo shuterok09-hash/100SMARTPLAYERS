@@ -19,7 +19,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
@@ -172,7 +172,7 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onNpcAnimalDrops(LivingDropsEvent event) {
-        if (!(event.getEntity() instanceof Animal)) return;
+        if (!(event.getEntity() instanceof Animal animal) || animal instanceof Enemy) return;
         if (!(event.getSource().getEntity() instanceof SmartPlayerEntity npc)) return;
 
         SmartPlayersSavedData data = SmartPlayersSavedData.get(npc.level().getServer());
@@ -202,7 +202,7 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onNpcMonsterDrops(LivingDropsEvent event) {
-        if (!(event.getEntity() instanceof Monster)) return;
+        if (!(event.getEntity() instanceof Enemy)) return;
         if (!(event.getSource().getEntity() instanceof SmartPlayerEntity npc)) return;
         if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
 
