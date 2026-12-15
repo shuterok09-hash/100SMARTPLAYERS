@@ -42,6 +42,7 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -601,6 +602,8 @@ public final class LiveNpcBrain {
         npc.getNavigation().stop();
         npc.getLookControl().setLookAt(target.getX() + 0.5D,
                 target.getY() + 0.5D, target.getZ() + 0.5D);
+        // Make resource work visible rather than standing motionless through the work timer.
+        npc.swing(InteractionHand.MAIN_HAND);
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
         boolean descentBlock = isNetherDescentBlockTarget(level, npc, target, profile);
