@@ -82,7 +82,11 @@ public final class NpcStrategicPlanner {
     /** Priority is high enough to finish the committed material chain, but below survival. */
     public static int liveTaskPriority(ServerLevel level, NpcProfile profile) {
         if (!hasIronArmorGoal(profile)) return -1;
-        if (requiredPickaxeTier(profile) > 0 || needsCobblestone(profile)
+        boolean needsAnyMiningTool = !NpcToolCrafting.hasPickaxeAtTier(profile, 1)
+                || needsIronOre(level, profile)
+                || (needsCobblestone(profile)
+                    && !NpcToolCrafting.hasPickaxeAtTier(profile, 1));
+        if (needsAnyMiningTool || needsCobblestone(profile)
                 || needsIronOre(level, profile)
                 || NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)) {
             return IRON_ARMOR_PRIORITY;
