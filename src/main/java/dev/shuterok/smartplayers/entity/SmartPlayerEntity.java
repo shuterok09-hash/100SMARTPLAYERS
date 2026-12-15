@@ -119,11 +119,14 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public void setTargetLog(BlockPos targetLog) {
-        if (this.targetLog == null ? targetLog != null : !this.targetLog.equals(targetLog)) {
+        BlockPos next = targetLog == null ? null : targetLog.immutable();
+        boolean changed = this.targetLog == null ? next != null
+                : next == null || !this.targetLog.equals(next);
+        if (changed) {
             resetNavigationProgress();
+            this.choppingTicks = 0;
         }
-        this.targetLog = targetLog == null ? null : targetLog.immutable();
-        this.choppingTicks = 0;
+        this.targetLog = next;
     }
 
     public int getChoppingTicks() {
