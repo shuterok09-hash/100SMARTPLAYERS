@@ -444,6 +444,10 @@ public final class ModGameTests {
                 ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(hoglinOpponent != null, "second NPC could not be created for Hoglin combat test");
         hoglinOpponent.initializeProfile("HoglinCombatTest", -1);
+        // Keep this target stable while the vanilla Hoglin Brain performs its own sensor pass.
+        // The engagement controller is tested separately; ordinary nearest-target selection
+        // must not replace the Hoglin under test with another Monster in the arena.
+        hoglinOpponent.setNoAi(true);
         hoglinOpponent.snapTo(origin.getX() + 20.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         require(level.addFreshEntity(hoglinOpponent), "server rejected Hoglin combat NPC");
 
@@ -1206,6 +1210,7 @@ public final class ModGameTests {
         // Overworld GameTest marker. Load the one test chunk explicitly so vanilla
         // EntityManager keeps the Piglin and NPC registered during subsequent ticks.
         // Production expedition code never requests this chunk load.
+        nether.setChunkForced(0, 0, true);
         nether.getChunkAt(floor);
         for (int dx = -4; dx <= 6; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
@@ -1305,6 +1310,7 @@ public final class ModGameTests {
                                         + ", originalGoldAlive=" + offeredGold.getFirst().isAlive());
                         npc.discard();
                         piglin.discard();
+                        nether.setChunkForced(0, 0, false);
                         helper.succeed();
                     });
                 });

@@ -10,13 +10,13 @@ import net.minecraft.world.entity.monster.hoglin.Hoglin;
 import net.minecraft.server.level.ServerLevel;
 
 import java.util.Map;
-import java.util.UUID;
+import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
 /** Makes a hostile mob retaliate when an NPC deliberately engages it. */
 public final class NpcCombatEngagement {
     // Weak entity keys survive Brain target clearing but are released as Hoglins unload/die.
-    private static final Map<Hoglin, UUID> HOG_LIN_TARGETS = new WeakHashMap<>();
+    private static final Map<Hoglin, WeakReference<SmartPlayerEntity>> HOG_LIN_TARGETS = new WeakHashMap<>();
 
     private NpcCombatEngagement() {
     }
@@ -43,14 +43,15 @@ public final class NpcCombatEngagement {
         if (hoglin == null || !hoglin.isAlive()
                 || !(hoglin.level() instanceof ServerLevel level)) return;
 
-        UUID targetId = HOG_LIN_TARGETS.get(hoglin);
-        if (targetId == null && hoglin.getTarget() instanceof SmartPlayerEntity currentNpc) {
-            targetId = currentNpc.getUUID();
-            HOG_LIN_TARGETS.put(hoglin, targetId);
+        WeakReference<SmartPlayerEntity> targetReference = HOG_LIN_TARGETS.get(hoglin);
+        SmartPlayerEntity npc = targetReference == null ? null : targetReference.get();
+        if (npc == null && hoglin.getTarget() instanceof SmartPlayerEntity currentNpc) {
+            npc = currentNpc;
+            HOG_LIN_TARGETS.put(hoglin, new WeakReference<>(currentNpc));
         }
-        if (targetId == null) return;
-
-        if (!(level.getEntity(targetId) instanceof SmartPlayerEntity npc) || !npc.isAlive()) {
+        // The entity reference is more reliable than an immediate UUID lookup while a
+        // GameTest, portal transfer or chunk-section move is updating the entity manager.
+        if (npc == null || !npc.isAlive() || npc.level() != level) {
             HOG_LIN_TARGETS.remove(hoglin);
             return;
         }
@@ -92,7 +93,10 @@ public final class NpcCombatEngagement {
             boolean engaged = hoglin.getTarget() == npc
                     && hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
                         .filter(target -> target == npc).isPresent();
-            if (engaged) HOG_LIN_TARGETS.put(hoglin, npc.getUUID());
+            if (engaged) {
+                npc.setTarget(hoglin);
+                HOG_LIN_TARGETS.put(hoglin, new WeakReference<>(npc));
+            }
             return engaged;
         }
 
