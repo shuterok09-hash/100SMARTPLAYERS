@@ -8,6 +8,8 @@ import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
 import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
+import dev.shuterok.smartplayers.sim.NpcNetherMobDrops;
+import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
@@ -18,6 +20,12 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.util.RandomSource;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Enemy;
@@ -27,7 +35,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
@@ -203,24 +210,6 @@ public final class CommonEvents {
     }
 
     @SubscribeEvent
-    public void onNpcExperienceDrop(LivingExperienceDropEvent event) {
-        if (!(event.getEntity().getLastHurtByMob() instanceof SmartPlayerEntity npc)) return;
-        if (!(event.getEntity() instanceof net.minecraft.world.entity.monster.Enemy)
-                && !(event.getEntity() instanceof Animal)) return;
-        if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
-
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        NpcProfile profile = data.profile(npc.getUUID().toString());
-        int experience = Math.max(0, event.getDroppedExperience());
-        if (profile == null || !profile.alive || experience <= 0) return;
-
-        NpcExperienceProgression.grant(profile, experience);
-        event.setDroppedExperience(0);
-        profile.lastAction = "absorbed " + experience + " real vanilla experience from a kill";
-        data.changed();
-    }
-
-    @SubscribeEvent
     public void onNpcMonsterDrops(LivingDropsEvent event) {
         if (!(event.getEntity() instanceof Enemy)) return;
         if (!(event.getSource().getEntity() instanceof SmartPlayerEntity npc)) return;
@@ -239,20 +228,42 @@ public final class CommonEvents {
             collected += stack.getCount();
         }
         event.getDrops().clear();
+        String mobId = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath();
+        if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())) {
+            int looting = 0;
+            try {
+                Holder<Enchantment> lootingEnchantment = level.registryAccess()
+                        .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.LOOTING);
+                looting = EnchantmentHelper.getEnchantmentsForCrafting(npc.getMainHandItem())
+                        .getLevel(lootingEnchantment);
+            } catch (RuntimeException ignored) {
+                // Missing custom registry entries must not interrupt normal death loot transfer.
+            }
+            RandomSource random = RandomSource.create(level.getSeed()
+                    ^ event.getEntity().getUUID().getMostSignificantBits()
+                    ^ event.getEntity().getUUID().getLeastSignificantBits()
+                    ^ level.getGameTime());
+            Map<String, Integer> playerOnlyDrops =
+                    NpcNetherMobDrops.rollPlayerOnlyDrops(mobId, looting, random);
+            for (var entry : playerOnlyDrops.entrySet()) {
+                NpcLootCollection.collectOrDrop(level, npc.blockPosition(), hunter,
+                        entry.getKey(), entry.getValue());
+                collected += entry.getValue();
+            }
+        }
         if (collected > 0) {
-            String mobId = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath();
-            hunter.lastAction = "collected real loot from " + mobId;
+            hunter.lastAction = "collected vanilla loot from " + mobId;
             data.changed();
         }
     }
 
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
-        if (!(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel)) return;
+        if (!(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel level)) return;
         Entity attacker = event.getSource().getEntity();
         Entity victim = event.getEntity();
 
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(event.getEntity().level().getServer());
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         if (attacker instanceof ServerPlayer player) {
             long reward = killReward(victim);
             if (reward > 0L) {
@@ -273,6 +284,14 @@ public final class CommonEvents {
         } else if (attacker instanceof SmartPlayerEntity npc) {
             NpcProfile profile = data.profile(npc.getUUID().toString());
             if (profile != null) {
+                if ((victim instanceof Enemy || victim instanceof Animal)
+                        && victim instanceof net.minecraft.world.entity.LivingEntity livingVictim) {
+                    int experience = Math.max(0, livingVictim.getExperienceReward(level, npc));
+                    if (experience > 0) {
+                        NpcExperienceProgression.grant(profile, experience);
+                        profile.lastAction = "earned " + experience + " vanilla experience from combat";
+                    }
+                }
                 data.addNpcCoins(profile.uuid, killReward(victim));
                 profile.kills++;
                 if (!(victim instanceof Animal)) profile.lastAction = "won a fight";
