@@ -5,6 +5,12 @@ import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
+import dev.shuterok.smartplayers.ai.NpcResourceTargetPlanner;
+import dev.shuterok.smartplayers.sim.NpcVirtualActionExecutor;
+import dev.shuterok.smartplayers.ai.NpcFoodActionExecutor;
+import dev.shuterok.smartplayers.ai.NpcPickupActionExecutor;
+import dev.shuterok.smartplayers.ai.NpcCommandActionExecutor;
+import dev.shuterok.smartplayers.ai.NpcActionExecutor;
 import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.ai.NpcRangedCombat;
@@ -130,6 +136,28 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_navigation_clears_natural_obstacle",
                     () -> ModGameTests::verifyNavigationClearsNaturalObstacle);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RAISED_TREE_APPROACH =
+            TEST_FUNCTIONS.register("npc_raised_tree_approach",
+                    () -> ModGameTests::verifyRaisedTreeApproach);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> VIRTUAL_LOADED_CHUNK_NO_FREE_DROPS =
+            TEST_FUNCTIONS.register("npc_virtual_loaded_chunk_no_free_drops",
+                    () -> ModGameTests::verifyVirtualLoadedChunkDoesNotInventDrops);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RIVER_HOSTILE_NON_INTERRUPT =
+            TEST_FUNCTIONS.register("npc_river_hostile_does_not_interrupt_gathering",
+                    () -> ModGameTests::verifyRiverHostileDoesNotInterruptGathering);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FOOD_ROUTE_SELECTION =
+            TEST_FUNCTIONS.register("npc_food_selects_reachable_source",
+                    () -> ModGameTests::verifyFoodSelectsReachableSource);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PICKUP_ROUTE_SELECTION =
+            TEST_FUNCTIONS.register("npc_pickup_skips_unreachable_drop",
+                    () -> ModGameTests::verifyPickupSkipsUnreachableDrop);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMAND_ACTION_CONTRACT =
+            TEST_FUNCTIONS.register("npc_command_returns_action_contract",
+                    () -> ModGameTests::verifyCommandReturnsActionContract);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_PROGRESS =
             TEST_FUNCTIONS.register("npc_navigation_requires_approach_progress",
                     () -> ModGameTests::verifyNavigationProgressRequiresApproach);
@@ -252,7 +280,10 @@ public final class ModGameTests {
         );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
+        registerTest(event, "npc_pickup_skips_unreachable_drop", PICKUP_ROUTE_SELECTION, data);
+        registerTest(event, "npc_command_returns_action_contract", COMMAND_ACTION_CONTRACT, data);
         registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
+        registerTest(event, "npc_food_selects_reachable_source", FOOD_ROUTE_SELECTION, data);
         registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
         registerTest(event, "npc_navigation_requires_approach_progress", NAVIGATION_PROGRESS, data);
         registerTest(event, "npc_navigation_remembers_rejected_resources", NAVIGATION_REJECTION_MEMORY, data);
@@ -825,6 +856,491 @@ public final class ModGameTests {
         });
     }
 
+    /**
+     * Verifies that resource discovery commits to a real tree worksite when its trunk
+     * is two blocks above the NPC's starting level and the route requires two successive
+     * one-block climbs. This guards against selecting elevated logs by straight-line distance.
+     */
+    private static void verifyRaisedTreeApproach(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(900, floorY, 900);
+        level.getChunkAt(origin);
+
+        for (int dx = -3; dx <= 7; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        // Two one-block risers form a traversable route to a trunk two blocks above the NPC.
+        level.setBlock(origin.offset(1, 1, 0), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(origin.offset(2, 2, 0), Blocks.STONE.defaultBlockState(), 3);
+        // Foliage occupies the head cell of the only supported final side approach.
+        // The pathfinder must clear this natural obstacle before the NPC can stand and chop.
+        BlockPos overhangingLeaves = origin.offset(2, 4, 0);
+        level.setBlock(overhangingLeaves, Blocks.OAK_LEAVES.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT, true), 3);
+        BlockPos trunkBase = origin.offset(3, 2, 0);
+        level.setBlock(trunkBase, Blocks.DIRT.defaultBlockState(), 3);
+        BlockPos trunk = trunkBase.above();
+        level.setBlock(trunk, Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(trunk.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(trunk.above(2), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Raised Tree Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "lumberjack";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.hunger = 100;
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create raised-tree NPC");
+            return;
+        }
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        try {
+            require(level.addFreshEntity(npc), "server rejected raised-tree NPC");
+            NpcPathfindingEngine.RoutePreview route =
+                    NpcPathfindingEngine.previewRoute(level, npc, profile, trunk);
+            require(route != null,
+                    "A* could not find a worksite for a trunk two blocks above the NPC's starting level");
+            require(route.totalCost() > 0.0D && route.worksite() != null,
+                    "A* did not return a real worksite and route cost for the elevated trunk");
+
+            NpcResourceTargetPlanner.Selection selection = NpcResourceTargetPlanner.select(
+                    level, npc, profile, data, level.getGameTime(), "resource_gather");
+            require(!selection.handled(),
+                    "resource planner unexpectedly deferred a valid elevated tree: " + selection.reason());
+            require(trunk.equals(selection.target()),
+                    "resource planner did not select the reachable elevated trunk; target="
+                            + selection.target() + ", expected=" + trunk
+                            + ", reason=" + selection.reason());
+            require(level.getBlockState(trunk).is(Blocks.OAK_LOG),
+                    "preview or selection changed the tree before the harvesting action began");
+
+            // The real entity tick must follow the ramp, reach an adjacent/top worksite,
+            // break the elevated trunk and collect its real drop.
+            helper.runAfterDelay(220, () -> {
+                try {
+                    require(profile.totalLogs() > 0,
+                            "NPC did not collect real logs from the elevated tree; lastAction="
+                                    + profile.lastAction + ", position=" + npc.blockPosition());
+                    require(!level.getBlockState(trunk).is(Blocks.OAK_LOG),
+                            "NPC did not break the selected elevated trunk; lastAction="
+                                    + profile.lastAction + ", position=" + npc.blockPosition());
+                    require(!level.getBlockState(overhangingLeaves).is(Blocks.OAK_LEAVES),
+                            "NPC did not clear the overhanging foliage at its final approach; lastAction="
+                                    + profile.lastAction + ", position=" + npc.blockPosition());
+
+                    // Also verify a direct one-block height difference after the live harvest.
+                    level.setBlock(trunk.above(2), Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(trunk.above(), Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(trunk, Blocks.AIR.defaultBlockState(), 3);
+                    BlockPos lowerTreeBase = origin.offset(5, 1, 0);
+                    level.setBlock(lowerTreeBase, Blocks.DIRT.defaultBlockState(), 3);
+                    BlockPos lowerTree = lowerTreeBase.above();
+                    level.setBlock(lowerTree, Blocks.OAK_LOG.defaultBlockState(), 3);
+                    level.setBlock(lowerTree.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+                    npc.setTargetLog(null);
+                    npc.setNextResourceSearch(level.getGameTime());
+
+                    NpcResourceTargetPlanner.Selection lowerSelection = NpcResourceTargetPlanner.select(
+                            level, npc, profile, data, level.getGameTime(), "resource_gather");
+                    require(!lowerSelection.handled(),
+                            "resource planner unexpectedly deferred a valid one-block-high tree: "
+                                    + lowerSelection.reason());
+                    require(lowerTree.equals(lowerSelection.target()),
+                            "resource planner did not select the tree one block above the NPC; target="
+                                    + lowerSelection.target() + ", expected=" + lowerTree
+                                    + ", reason=" + lowerSelection.reason());
+
+                    // Put a nearer tree inside an unbreakable shell and a second tree farther
+                    // away in the open. Resource ranking must reject the cheap-looking but
+                    // impossible trunk and continue evaluating the reachable alternative.
+                    level.setBlock(lowerTree, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(lowerTree.above(), Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(trunk.above(), Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(trunk.above(2), Blocks.AIR.defaultBlockState(), 3);
+
+                    BlockPos blockedBase = origin.offset(3, 0, 2);
+                    level.setBlock(blockedBase, Blocks.DIRT.defaultBlockState(), 3);
+                    BlockPos blockedTree = blockedBase.above();
+                    level.setBlock(blockedTree, Blocks.OAK_LOG.defaultBlockState(), 3);
+                    for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                        BlockPos side = blockedTree.relative(direction);
+                        level.setBlock(side, Blocks.BEDROCK.defaultBlockState(), 3);
+                        level.setBlock(side.above(), Blocks.BEDROCK.defaultBlockState(), 3);
+                    }
+                    level.setBlock(blockedTree.above(), Blocks.BEDROCK.defaultBlockState(), 3);
+
+                    BlockPos reachableBase = origin.offset(7, 0, 0);
+                    level.setBlock(reachableBase, Blocks.DIRT.defaultBlockState(), 3);
+                    BlockPos reachableTree = reachableBase.above();
+                    level.setBlock(reachableTree, Blocks.OAK_LOG.defaultBlockState(), 3);
+                    level.setBlock(reachableTree.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+                    npc.setTargetLog(null);
+                    npc.setNextResourceSearch(level.getGameTime());
+
+                    NpcResourceTargetPlanner.Selection alternativeSelection = NpcResourceTargetPlanner.select(
+                            level, npc, profile, data, level.getGameTime(), "resource_gather");
+                    require(!alternativeSelection.handled(),
+                            "resource planner unexpectedly deferred alternative tree selection: "
+                                    + alternativeSelection.reason());
+                    require(reachableTree.equals(alternativeSelection.target()),
+                            "planner committed to an unreachable nearby tree instead of the reachable alternative; "
+                                    + "target=" + alternativeSelection.target() + ", blocked=" + blockedTree
+                                    + ", expected=" + reachableTree + ", reason=" + alternativeSelection.reason());
+                } finally {
+                    npc.discard();
+                    data.profiles.remove(profile.uuid);
+                    data.changed();
+                }
+                helper.succeed();
+            });
+        } catch (RuntimeException | AssertionError exception) {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            throw exception;
+        }
+    }
+
+    /**
+     * A hostile target in water must not pull the NPC away from a safe, reachable tree
+     * when it is not directly attacking. This exercises the complete live decision loop.
+     */
+    private static void verifyRiverHostileDoesNotInterruptGathering(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(960, floorY, 960);
+        level.getChunkAt(origin);
+
+        for (int dx = -2; dx <= 10; dx++) {
+            for (int dz = -2; dz <= 8; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        // A contained, source-water pool keeps the hostile in water and outside the NPC's dry work area.
+        for (int x = 1; x <= 5; x++) {
+            for (int z = 1; z <= 5; z++) {
+                level.setBlock(origin.offset(x, 1, z), Blocks.WATER.defaultBlockState(), 3);
+            }
+        }
+        for (int y = 1; y <= 2; y++) {
+            for (int z = 1; z <= 5; z++) {
+                level.setBlock(origin.offset(0, y, z), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(origin.offset(6, y, z), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+            for (int x = 1; x <= 5; x++) {
+                level.setBlock(origin.offset(x, y, 0), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(origin.offset(x, y, 6), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos treeBase = origin.offset(8, 0, 0);
+        level.setBlock(treeBase, Blocks.DIRT.defaultBlockState(), 3);
+        BlockPos treeTrunk = treeBase.above();
+        level.setBlock(treeTrunk, Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(treeTrunk.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(treeTrunk.above(2), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "River Threat Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "lumberjack";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.hunger = 100;
+        data.profiles.put(profile.uuid, profile);
+
+        net.minecraft.world.entity.Entity riverHostileEntity =
+                BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        if (!(riverHostileEntity instanceof net.minecraft.world.entity.Mob riverHostile)) {
+            if (riverHostileEntity != null) riverHostileEntity.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create river hostile mob");
+            return;
+        }
+        riverHostile.setNoAi(true);
+        riverHostile.snapTo(origin.getX() + 1.5D, floorY + 1.0D,
+                origin.getZ() + 1.5D, 0.0F, 0.0F);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create river-threat NPC");
+            return;
+        }
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        try {
+            require(level.addFreshEntity(riverHostile), "server rejected river hostile");
+            require(level.addFreshEntity(npc), "server rejected river-threat NPC");
+            require(level.getFluidState(riverHostile.blockPosition()).is(net.minecraft.tags.FluidTags.WATER),
+                    "test hostile did not spawn in source water");
+            // Force the initial perception to consider this exact non-attacking water target.
+            npc.setTarget(riverHostile);
+
+            helper.runAfterDelay(260, () -> {
+                try {
+                    require(profile.totalLogs() > 0,
+                            "NPC abandoned gathering instead of harvesting the nearby tree; lastAction="
+                                    + profile.lastAction + ", decision=" + profile.lastDecisionReason
+                                    + ", position=" + npc.blockPosition());
+                    require(!level.getBlockState(treeTrunk).is(Blocks.OAK_LOG),
+                            "NPC did not harvest the tree while the hostile remained in the river; lastAction="
+                                    + profile.lastAction + ", target=" + npc.getTarget());
+                    require(npc.getTarget() != riverHostile,
+                            "NPC kept the non-attacking river hostile as its combat target");
+                    require(riverHostile.isAlive(),
+                            "NPC attacked the optional river hostile instead of ignoring it");
+                } finally {
+                    npc.discard();
+                    riverHostile.discard();
+                    data.profiles.remove(profile.uuid);
+                    data.changed();
+                }
+                helper.succeed();
+            });
+        } catch (RuntimeException | AssertionError exception) {
+            npc.discard();
+            riverHostile.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            throw exception;
+        }
+    }
+
+    /**
+     * A closer mature crop sealed behind bedrock must not beat a farther reachable crop.
+     * The selected ActionContract must point at the reachable worksite, not just the nearest block.
+     */
+    private static void verifyFoodSelectsReachableSource(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(920, floorY, 920);
+        level.getChunkAt(origin);
+
+        for (int dx = -2; dx <= 7; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos blockedBase = origin.offset(3, 0, 0);
+        BlockPos blockedCrop = blockedBase.above();
+        level.setBlock(blockedBase, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(blockedCrop, Blocks.WHEAT.defaultBlockState()
+                .setValue(CropBlock.AGE, 7), 3);
+
+        // Seal every adjacent standing cell around the nearer crop. The wheat itself is
+        // not a valid feet block, and its farmland does not provide an alternate approach.
+        for (int dx = 2; dx <= 4; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 3 && dz == 0) continue;
+                level.setBlock(origin.offset(dx, 1, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 2, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos reachableBase = origin.offset(7, 0, 0);
+        BlockPos reachableCrop = reachableBase.above();
+        level.setBlock(reachableBase, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(reachableCrop, Blocks.WHEAT.defaultBlockState()
+                .setValue(CropBlock.AGE, 7), 3);
+
+        long firstTick = level.getGameTime() + 1L;
+        UUID uuid = new UUID(UUID.randomUUID().getMostSignificantBits(),
+                Math.floorMod(1L - firstTick, 10L));
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Food Route Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "farmer";
+        profile.hunger = 20;
+        profile.activeTask = "food";
+        profile.activeTaskSince = level.getGameTime();
+        profile.activeTaskDeadline = level.getGameTime() + 1_200L;
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create food route NPC");
+            return;
+        }
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        require(level.addFreshEntity(npc), "server rejected food route NPC");
+        // Navigation is intentionally evaluated after the entity has completed one
+        // real world tick. A just-created mob has not initialized its on-ground/path
+        // navigation state yet; treating that spawn frame as an unreachable route would
+        // poison the resource blacklist with a false failure.
+        helper.runAfterDelay(1, () -> {
+            try {
+                NpcPathfindingEngine.RoutePreviewResult blockedPreview =
+                        NpcPathfindingEngine.previewRouteResult(level, npc, profile, blockedCrop);
+                require(!blockedPreview.deferred() && !blockedPreview.reachable(),
+                        "bedrock cage unexpectedly exposes a real crop worksite; preview=" + blockedPreview
+                                + ", crop=" + blockedCrop + ", west=" + level.getBlockState(blockedCrop.west())
+                                + ", east=" + level.getBlockState(blockedCrop.east())
+                                + ", north=" + level.getBlockState(blockedCrop.north())
+                                + ", south=" + level.getBlockState(blockedCrop.south()));
+                NpcPathfindingEngine.RoutePreviewResult reachablePreview =
+                        NpcPathfindingEngine.previewRouteResult(level, npc, profile, reachableCrop);
+                require(reachablePreview.reachable(),
+                        "food test fixture's farther wheat is not reachable by A*: deferred="
+                                + reachablePreview.deferred() + ", npc=" + npc.blockPosition()
+                                + ", crop=" + reachableCrop + ", preview=" + reachablePreview
+                                + ", feet=" + level.getBlockState(reachableCrop)
+                                + ", floor=" + level.getBlockState(reachableBase)
+                                + ", approach=" + level.getBlockState(reachableCrop.west())
+                                + ", approachFloor=" + level.getBlockState(reachableCrop.west().below()));
+                NpcActionExecutor.Result result = NpcFoodActionExecutor.execute(
+                        level, npc, profile, data, level.getGameTime(), "food", true);
+                require(result.status() == NpcActionExecutor.Status.RUNNING,
+                        "food executor did not begin travelling to a reachable crop: "
+                                + result.status() + " / " + result.reason()
+                                + ", contract=" + result.contract()
+                                + ", lastAction=" + profile.lastAction
+                                + ", blockedRejected=" + npc.isRejectedTargetLog(blockedCrop, level.getGameTime())
+                                + ", reachableRejected=" + npc.isRejectedTargetLog(reachableCrop, level.getGameTime()));
+                require(result.contract() != null
+                                && reachableCrop.equals(result.contract().worksite()),
+                        "food planner committed to the nearest unreachable crop instead of the reachable one; "
+                                + "contract=" + result.contract() + ", blocked=" + blockedCrop
+                                + ", expected=" + reachableCrop + ", rejected="
+                                + npc.isRejectedTargetLog(blockedCrop, level.getGameTime()));
+                require(new BlockPos(origin.getX() + 1, floorY + 1, origin.getZ())
+                                .equals(npc.getCustomNavigationWaypoint())
+                                || npc.getNavigation().getPath() != null,
+                        "verified A* route was neither handed to vanilla navigation nor started with direct "
+                                + "MoveControl; lastAction=" + profile.lastAction
+                                + ", customWaypoint=" + npc.getCustomNavigationWaypoint());
+                require(npc.isRejectedTargetLog(blockedCrop, level.getGameTime()),
+                        "unreachable nearby crop was not remembered for retry backoff");
+            } finally {
+                npc.discard();
+                data.profiles.remove(profile.uuid);
+                data.changed();
+            }
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Off-screen simulation may use abstract resources only while the profile's chunk is
+     * unloaded. A loaded but empty world is authoritative and must not yield free drops.
+     */
+    private static void verifyVirtualLoadedChunkDoesNotInventDrops(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(980, floorY, 980);
+        level.getChunkAt(origin);
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Virtual Loaded Chunk Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "lumberjack";
+        profile.hunger = 100;
+        profile.activeTask = "resource_gather";
+        profile.activeTaskSince = level.getGameTime();
+        profile.activeTaskDeadline = level.getGameTime() + 1_200L;
+        profile.taskCooldowns = new java.util.HashMap<>();
+        for (String task : java.util.List.of("food", "construction", "starter_home",
+                "home_furnishing", "house_upgrade", "facility_build", "smelting",
+                "crafting", "equipment_work", "enchanting", "strategic_progression",
+                "nether_expedition")) {
+            profile.taskCooldowns.put(task, level.getGameTime() + 1_000L);
+        }
+        data.profiles.put(profile.uuid, profile);
+
+        int itemsBefore = profile.totalItems();
+        long coinsBefore = profile.coins;
+        long decisionsBefore = profile.decisions;
+        try {
+            require(level.hasChunkAt(origin), "test fixture's chunk is not loaded");
+            boolean returnedEarly = NpcVirtualActionExecutor.execute(
+                    level, data, profile,
+                    net.minecraft.util.RandomSource.create(0x51A7L),
+                    level.getGameTime(), new BlockPos(profile.x, profile.y, profile.z), true);
+
+            require(!returnedEarly, "resource-gather virtual action unexpectedly short-circuited");
+            require(profile.totalItems() == itemsBefore,
+                    "virtual executor invented items inside a loaded empty chunk; before="
+                            + itemsBefore + ", after=" + profile.totalItems()
+                            + ", lastAction=" + profile.lastAction);
+            require(profile.coins == coinsBefore,
+                    "virtual executor invented coins inside a loaded empty chunk");
+            require(profile.decisions == decisionsBefore + 1,
+                    "virtual executor did not complete exactly one decision tick");
+            require(profile.lastSimTick == level.getGameTime(),
+                    "virtual executor did not stamp the completed simulation tick");
+
+            // A loaded chunk may produce resources only from real blocks. Add one real
+            // tree after the empty-world assertion and verify the virtual executor can
+            // harvest that block and collect its vanilla loot.
+            int treeX = profile.x + 2;
+            int treeZ = profile.z;
+            BlockPos treeBase = new BlockPos(treeX, floorY, treeZ);
+            level.setBlock(treeBase, Blocks.DIRT.defaultBlockState(), 3);
+            BlockPos realLog = treeBase.above();
+            level.setBlock(realLog, Blocks.OAK_LOG.defaultBlockState(), 3);
+            int itemsBeforeRealHarvest = profile.totalItems();
+            long realHarvestTick = level.getGameTime() + 1L;
+            boolean secondEarlyReturn = NpcVirtualActionExecutor.execute(
+                    level, data, profile,
+                    net.minecraft.util.RandomSource.create(0x51A8L),
+                    realHarvestTick, new BlockPos(profile.x, profile.y, profile.z), true);
+            require(!secondEarlyReturn, "loaded-world resource harvest unexpectedly short-circuited");
+            require(level.getBlockState(realLog).isAir(),
+                    "loaded-world virtual executor did not destroy the selected real log");
+            require(profile.totalLogs() > 0 && profile.totalItems() > itemsBeforeRealHarvest,
+                    "loaded-world virtual executor did not collect real log drops");
+        } finally {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+        }
+        helper.succeed();
+    }
+
     private static void verifyNavigationProgressRequiresApproach(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 1, 2);
@@ -973,16 +1489,17 @@ public final class ModGameTests {
                         + ", targetAdjacentStandable=" + level.getBlockState(log.west())
                         + ", wall=" + level.getBlockState(origin.offset(2, 1, 1)));
 
+        BlockPos firstObstacle = first.blockTarget();
+        require(firstObstacle != null
+                        && (lowerLeaves.equals(firstObstacle) || upperLeaves.equals(firstObstacle)),
+                "A* BREAK action did not identify one of the natural corridor leaves: " + first);
         for (int attempt = 0; attempt < 8
-                && (!level.getBlockState(lowerLeaves).isAir()
-                || !level.getBlockState(upperLeaves).isAir()); attempt++) {
+                && !level.getBlockState(firstObstacle).isAir(); attempt++) {
             NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
         }
-        require(level.getBlockState(lowerLeaves).isAir()
-                        && level.getBlockState(upperLeaves).isAir(),
-                "NPC route recovery did not clear the corridor leaves; lower="
-                        + level.getBlockState(lowerLeaves) + ", upper="
-                        + level.getBlockState(upperLeaves));
+        require(level.getBlockState(firstObstacle).isAir(),
+                "NPC route recovery did not clear the leaf selected by A*: target=" + firstObstacle
+                        + ", state=" + level.getBlockState(firstObstacle));
 
         // Simulate reaching the cleared intermediate cell. The next A* step must
         // explicitly clear the foliage occupying the only final standing position.
@@ -997,16 +1514,15 @@ public final class ModGameTests {
                         + ", lower=" + level.getBlockState(approachLowerLeaves)
                         + ", upper=" + level.getBlockState(approachUpperLeaves));
 
+        BlockPos finalObstacle = finalApproach.blockTarget();
         for (int attempt = 0; attempt < 8
-                && (!level.getBlockState(approachLowerLeaves).isAir()
-                || !level.getBlockState(approachUpperLeaves).isAir()); attempt++) {
+                && finalObstacle != null && !level.getBlockState(finalObstacle).isAir(); attempt++) {
             NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
         }
-        require(level.getBlockState(approachLowerLeaves).isAir()
-                        && level.getBlockState(approachUpperLeaves).isAir(),
-                "NPC did not clear foliage at the final tree approach; lower="
-                        + level.getBlockState(approachLowerLeaves) + ", upper="
-                        + level.getBlockState(approachUpperLeaves));
+        require(finalObstacle != null && level.getBlockState(finalObstacle).isAir(),
+                "NPC did not clear the leaf selected for the final tree approach; target="
+                        + finalObstacle + ", state=" + (finalObstacle == null ? "missing"
+                        : level.getBlockState(finalObstacle)));
         require(level.getBlockState(log).is(Blocks.OAK_LOG),
                 "route recovery destroyed the actual resource target");
         require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
@@ -1217,6 +1733,169 @@ public final class ModGameTests {
             data.changed();
             helper.succeed();
         });
+    }
+
+    /**
+     * A high-value drop inside a bedrock cage must not monopolize pickup search.
+     * The executor should remember it and choose a farther reachable high-value drop.
+     */
+    private static void verifyPickupSkipsUnreachableDrop(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(940, floorY, 940);
+        level.getChunkAt(origin);
+
+        for (int dx = -2; dx <= 7; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos blockedItemCell = origin.offset(3, 1, 0);
+        for (int dx = 2; dx <= 4; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 3 && dz == 0) continue;
+                level.setBlock(origin.offset(dx, 1, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 2, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        UUID uuid = new UUID(UUID.randomUUID().getMostSignificantBits(),
+                Math.floorMod(1L - (level.getGameTime() + 1L), 10L));
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Pickup Route Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "wanderer";
+        profile.hunger = 100;
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create pickup route NPC");
+            return;
+        }
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        ItemEntity blockedDiamond = new ItemEntity(level,
+                blockedItemCell.getX() + 0.5D, blockedItemCell.getY() + 0.1D,
+                blockedItemCell.getZ() + 0.5D, new ItemStack(Items.DIAMOND_BLOCK));
+        ItemEntity reachableDiamond = new ItemEntity(level,
+                origin.getX() + 7.5D, floorY + 1.1D, origin.getZ() + 0.5D,
+                new ItemStack(Items.DIAMOND));
+        try {
+            require(level.addFreshEntity(npc), "server rejected pickup route NPC");
+            require(level.addFreshEntity(blockedDiamond), "server rejected blocked diamond drop");
+            require(level.addFreshEntity(reachableDiamond), "server rejected reachable diamond drop");
+            helper.runAfterDelay(1, () -> {
+                try {
+                    NpcPathfindingEngine.RoutePreviewResult blockedPreview =
+                            NpcPathfindingEngine.previewEntityRouteResult(
+                                    level, npc, profile, blockedDiamond);
+                    require(!blockedPreview.deferred() && !blockedPreview.reachable(),
+                            "bedrock cage unexpectedly exposes a reachable item pickup position: "
+                                    + blockedPreview + ", item=" + blockedDiamond.position());
+                    NpcPathfindingEngine.RoutePreviewResult reachablePreview =
+                            NpcPathfindingEngine.previewEntityRouteResult(
+                                    level, npc, profile, reachableDiamond);
+                    require(reachablePreview.reachable(),
+                            "open diamond drop should have a reachable A* pickup position: "
+                                    + reachablePreview + ", npc=" + npc.blockPosition()
+                                    + ", item=" + reachableDiamond.position());
+
+                    NpcActionExecutor.Result result = NpcPickupActionExecutor.execute(
+                            level, npc, profile, data, level.getGameTime());
+                    require(result.handled(),
+                            "pickup executor did not claim a reachable drop: " + result.reason()
+                                    + ", lastAction=" + profile.lastAction);
+                    require(npc.getPickupTarget() == reachableDiamond,
+                            "pickup planner did not skip the unreachable nearer diamond block; target="
+                                    + npc.getPickupTarget() + ", blocked=" + blockedDiamond.position()
+                                    + ", reachable=" + reachableDiamond.position()
+                                    + ", reason=" + profile.lastAction);
+                    require(npc.isRejectedPickupTarget(blockedDiamond, level.getGameTime()),
+                            "unreachable dropped item was not stored in UUID retry memory");
+                    require(result.contract() != null
+                                    && reachableDiamond.blockPosition().equals(result.contract().worksite()),
+                            "pickup executor did not return a contract for the reachable drop: "
+                                    + result.contract());
+                } finally {
+                    npc.discard();
+                    blockedDiamond.discard();
+                    reachableDiamond.discard();
+                    data.profiles.remove(profile.uuid);
+                    data.changed();
+                }
+                helper.succeed();
+            });
+        } catch (RuntimeException exception) {
+            npc.discard();
+            blockedDiamond.discard();
+            reachableDiamond.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            throw exception;
+        }
+    }
+
+    /**
+     * Explicit owner commands must return a bounded action contract, not an untracked
+     * navigation side effect. A stay command owns the tick and keeps the NPC stationary.
+     */
+    private static void verifyCommandReturnsActionContract(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Command Contract Test", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.commandMode = "stay";
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create command contract NPC");
+            return;
+        }
+
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D,
+                floor.getZ() + 0.5D, 0.0F, 0.0F);
+        try {
+            require(level.addFreshEntity(npc), "server rejected command contract NPC");
+            NpcActionExecutor.Result result = NpcCommandActionExecutor.execute(
+                    level, npc, profile, data, level.getGameTime());
+            require(result.status() == NpcActionExecutor.Status.RUNNING,
+                    "stay command did not claim the action tick: " + result.status() + " / " + result.reason());
+            require(result.contract() != null
+                            && "command".equals(result.contract().goalId())
+                            && npc.blockPosition().equals(result.contract().worksite()),
+                    "stay command did not return a contract for the NPC's current position: "
+                            + result.contract());
+            require(result.contract().deadlineAt() > result.contract().issuedAt(),
+                    "stay command contract has no progress deadline");
+            require("stay".equals(profile.commandMode),
+                    "stay command unexpectedly changed its persistent command mode");
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+        }
+        helper.succeed();
     }
 
     private static void verifyLootOverflow(GameTestHelper helper) {

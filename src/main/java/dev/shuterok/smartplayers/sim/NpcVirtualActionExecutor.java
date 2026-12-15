@@ -1,0 +1,157 @@
+package dev.shuterok.smartplayers.sim;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.ai.NpcDecisionController;
+import dev.shuterok.smartplayers.ai.NpcDecisionTrace;
+import dev.shuterok.smartplayers.ai.NpcVirtualGoalAvailability;
+import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
+import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
+import dev.shuterok.smartplayers.ai.NpcExplorationPlanner;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+ 
+/**
+ * Executes the selected goal for an off-screen NPC.
+ *
+ * Goal availability and utility ranking are shared with the live decision controller.
+ * This class owns only virtual-mode effects: abstract work is permitted while the
+ * NPC's chunk is unloaded; when the chunk is loaded, resources must exist in the world
+ * and the executor never fabricates physical drops.
+ */
+public final class NpcVirtualActionExecutor {
+    private NpcVirtualActionExecutor() {
+    }
+
+    /**
+     * @return true when this virtual action completed the simulation tick early.
+     */
+    public static boolean execute(
+            ServerLevel level,
+            SmartPlayersSavedData data,
+            NpcProfile profile,
+            RandomSource random,
+            long now,
+            BlockPos current,
+            boolean chunkLoaded
+    ) {
+        NpcVirtualGoalAvailability goals = NpcVirtualGoalAvailability.capture(
+                level, profile, now, chunkLoaded);
+        boolean needsFood = goals.needsFood();
+        boolean atHomeDimension = goals.atHomeDimension();
+
+        NpcDecisionController.Decision goalDecision = NpcDecisionController.decide(
+                profile, now, goals.candidates().toArray(new NpcDecisionController.Candidate[0]));
+        NpcDecisionTrace.record(profile, goalDecision, now);
+        String selectedTask = goalDecision.taskId();
+
+        boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
+                && NpcVirtualResourceService.simulateVirtualFoodWork(profile, random, now, data, true);
+
+        if ("strategic_progression".equals(selectedTask) && !chunkLoaded) {
+            boolean progressed = NpcStrategicPlanner.progressVirtual(data, profile, random, now);
+            if (!progressed) NpcExplorationPlanner.advanceVirtual(level, data, profile, now);
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            profile.decisions++;
+            profile.lastSimTick = now;
+            return true;
+        }
+        NpcVirtualStationActionExecutor.Result stationAction =
+                NpcVirtualStationActionExecutor.execute(level, profile, goals, selectedTask);
+        boolean enchantingAction = "enchanting".equals(selectedTask) && stationAction.action();
+        boolean enchantingTravel = "enchanting".equals(selectedTask) && stationAction.travel();
+        boolean enchantingFailed = "enchanting".equals(selectedTask) && stationAction.failed();
+        boolean equipmentAction = "equipment_work".equals(selectedTask) && stationAction.action();
+        boolean equipmentTravel = "equipment_work".equals(selectedTask) && stationAction.travel();
+        boolean equipmentFailed = "equipment_work".equals(selectedTask) && stationAction.failed();
+        boolean smeltingAction = "smelting".equals(selectedTask) && stationAction.action();
+        boolean smeltingTravel = "smelting".equals(selectedTask) && stationAction.travel();
+        boolean smeltingFailed = "smelting".equals(selectedTask) && stationAction.failed();
+        boolean craftingAction = "crafting".equals(selectedTask) && stationAction.action();
+        boolean craftingTravel = "crafting".equals(selectedTask) && stationAction.travel();
+        boolean craftingFailed = "crafting".equals(selectedTask) && stationAction.failed();
+
+        NpcVirtualConstructionActionExecutor.Result constructionActions =
+                NpcVirtualConstructionActionExecutor.execute(
+                        level, profile, goals, selectedTask, current, chunkLoaded);
+        boolean starterHomeAction = constructionActions.starterHomeAction();
+        boolean starterHomeFailed = constructionActions.starterHomeFailed();
+        boolean constructionAction = constructionActions.constructionAction();
+        boolean furnishingAction = constructionActions.furnishingAction();
+        boolean shelterAction = constructionActions.shelterAction();
+        boolean facilityAction = constructionActions.facilityAction();
+
+        if (chunkLoaded && atHomeDimension) {
+            NpcFarming.plantNearby(level, current, profile);
+            NpcFarming.createFarmPlot(level, profile);
+        }
+
+        if (starterHomeAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (starterHomeFailed) {
+            NpcTaskPlanner.fail(profile, now);
+            data.changed();
+        } else if (foodAction) {
+            NpcTaskPlanner.complete(profile);
+            data.changed();
+        } else if (enchantingAction) {
+            NpcTaskPlanner.complete(profile);
+            data.changed();
+        } else if (enchantingTravel || equipmentTravel || smeltingTravel || craftingTravel) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (craftingAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (smeltingAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (equipmentAction) {
+            NpcTaskPlanner.complete(profile);
+            data.changed();
+        } else if (constructionAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (furnishingAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (shelterAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            profile.lastAction = profile.virtualHomePending
+                    ? "planned " + profile.homeStyle + " house tier " + profile.homeTier
+                    : "built " + profile.homeStyle + " house tier " + profile.homeTier;
+        } else if (facilityAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (NpcVirtualGatheringActionExecutor.execute(
+                level, data, profile, random, now, current, selectedTask, chunkLoaded)) {
+            // Resource executor owns physical/abstract harvest and retry feedback.
+        } else if ("explore".equals(selectedTask)) {
+            NpcExplorationPlanner.advanceVirtual(level, data, profile, now);
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+        }
+
+        if ("food".equals(selectedTask) && needsFood && !foodAction) {
+            NpcTaskPlanner.fail(profile, now);
+        }
+        if ("enchanting".equals(selectedTask) && enchantingFailed) {
+            NpcTaskPlanner.fail(profile, now);
+        }
+        if ("equipment_work".equals(selectedTask) && equipmentFailed) {
+            NpcTaskPlanner.fail(profile, now);
+        }
+        if ("smelting".equals(selectedTask) && smeltingFailed) {
+            NpcTaskPlanner.fail(profile, now);
+        }
+        if ("crafting".equals(selectedTask) && craftingFailed) {
+            NpcTaskPlanner.fail(profile, now);
+        }
+
+        profile.decisions++;
+        profile.lastSimTick = now;
+        return false;
+    }
+
+}

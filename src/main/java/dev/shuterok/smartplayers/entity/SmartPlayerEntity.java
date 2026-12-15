@@ -24,6 +24,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -39,11 +40,14 @@ public class SmartPlayerEntity extends PathfinderMob {
     // two unreachable trees alternate forever as each rejection overwrites the last.
     private final Map<BlockPos, Long> rejectedTargetLogs = new LinkedHashMap<>();
     private ItemEntity pickupTarget;
+    private final Map<UUID, Long> rejectedPickupTargets = new LinkedHashMap<>();
     private long nextItemPickupSearch;
     private BlockPos monitoredNavigationTarget;
     private double bestNavigationTargetDistance = Double.POSITIVE_INFINITY;
     private long lastNavigationProgressTick;
     private BlockPos pathfindingGoal;
+    /** One verified A* edge currently being executed directly by MoveControl. */
+    private BlockPos customNavigationWaypoint;
     private BlockPos navigationWorkTarget;
     private int navigationWorkTicks;
 
@@ -79,7 +83,9 @@ public class SmartPlayerEntity extends PathfinderMob {
         this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
 
         this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
-        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Monster.class, true));
+        // Hostile acquisition is owned by LiveNpcBrain so threat evaluation, cooldowns
+        // and the current survival task cannot be bypassed by vanilla nearest-target AI.
+
     }
 
     @Override
@@ -193,6 +199,23 @@ public class SmartPlayerEntity extends PathfinderMob {
         this.pickupTarget = pickupTarget;
     }
 
+    public boolean isRejectedPickupTarget(ItemEntity target, long gameTime) {
+        if (target == null || rejectedPickupTargets.isEmpty()) return false;
+        rejectedPickupTargets.entrySet().removeIf(entry -> entry.getValue() <= gameTime);
+        return rejectedPickupTargets.containsKey(target.getUUID());
+    }
+
+    public void rejectPickupTarget(ItemEntity target, long retryAt) {
+        if (target == null) return;
+        rejectedPickupTargets.put(target.getUUID(), Math.max(0L, retryAt));
+        while (rejectedPickupTargets.size() > 32) {
+            Iterator<UUID> oldest = rejectedPickupTargets.keySet().iterator();
+            if (!oldest.hasNext()) break;
+            oldest.next();
+            oldest.remove();
+        }
+    }
+
     public long getNextItemPickupSearch() {
         return nextItemPickupSearch;
     }
@@ -242,8 +265,22 @@ public class SmartPlayerEntity extends PathfinderMob {
         BlockPos next = goal == null ? null : goal.immutable();
         if (pathfindingGoal == null ? next != null : !pathfindingGoal.equals(next)) {
             pathfindingGoal = next;
+            customNavigationWaypoint = null;
             resetNavigationProgress();
             resetNavigationWork();
+        }
+    }
+
+    public BlockPos getCustomNavigationWaypoint() {
+        return customNavigationWaypoint;
+    }
+
+    public void setCustomNavigationWaypoint(BlockPos waypoint) {
+        BlockPos next = waypoint == null ? null : waypoint.immutable();
+        if (customNavigationWaypoint == null ? next != null
+                : next == null || !customNavigationWaypoint.equals(next)) {
+            customNavigationWaypoint = next;
+            resetNavigationProgress();
         }
     }
 

@@ -1,0 +1,145 @@
+package dev.shuterok.smartplayers.ai;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
+import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
+import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
+import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
+import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
+import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
+import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
+import dev.shuterok.smartplayers.ai.NpcStableManager;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+
+import java.util.List;
+
+/**
+ * Immutable snapshot of which live-world goals are feasible right now.
+ *
+ * The collector contains world/profile availability checks, while the decision controller
+ * remains responsible for ranking the resulting candidates.
+ */
+public record NpcLiveGoalAvailability(
+        boolean atHomeDimension,
+        boolean needsFood,
+        boolean needsStarterHome,
+        boolean needsFurnishing,
+        boolean needsHouseUpgrade,
+        boolean needsFacility,
+        boolean needsEnchanting,
+        boolean needsEquipmentWork,
+        boolean needsSmelting,
+        boolean needsCrafting,
+        boolean needsStable,
+        boolean inventoryHasRoom,
+        BlockPos enchantingWork,
+        BlockPos equipmentWork,
+        BlockPos furnaceWork,
+        BlockPos craftingWork,
+        BlockPos stableWork,
+        List<NpcDecisionController.Candidate> candidates
+) {
+    public NpcLiveGoalAvailability {
+        enchantingWork = immutable(enchantingWork);
+        equipmentWork = immutable(equipmentWork);
+        furnaceWork = immutable(furnaceWork);
+        craftingWork = immutable(craftingWork);
+        stableWork = immutable(stableWork);
+        candidates = candidates == null ? List.of() : List.copyOf(candidates);
+    }
+
+    public static NpcLiveGoalAvailability capture(ServerLevel level, NpcProfile profile, long now) {
+        if (level == null || profile == null) {
+            return new NpcLiveGoalAvailability(false, false, false, false, false, false,
+                    false, false, false, false, false, false,
+                    null, null, null, null, null, List.of());
+        }
+
+        boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
+                level.dimension().identifier().toString());
+        boolean needsFood = NpcSurvivalGoalPolicy.needsFood(profile);
+        boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
+                && now >= profile.nextHomeBuildAttempt
+                && NpcHouseBuilder.nextAffordableTier(profile) == 1;
+        boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
+        boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
+                && NpcHouseBuilder.nextAffordableTier(profile) > 0;
+        boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
+                && !profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
+
+        BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
+        boolean needsEnchanting = atHomeDimension
+                && NpcEnchantingProgression.canEnchant(profile, level.registryAccess())
+                && enchantingWork != null && level.hasChunkAt(enchantingWork);
+        BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
+        boolean needsEquipmentWork = atHomeDimension && equipmentWork != null
+                && level.hasChunkAt(equipmentWork) && NpcEquipmentProgression.canProgress(level, profile);
+        BlockPos furnaceWork = NpcFurnaceProcessing.workPosition(level, profile);
+        boolean needsSmelting = atHomeDimension && profile.homeFurnished
+                && furnaceWork != null && level.hasChunkAt(furnaceWork)
+                && NpcFurnaceProcessing.canProgress(level, profile);
+        BlockPos craftingWork = NpcRecipeCrafting.workPosition(profile);
+        boolean needsCrafting = atHomeDimension && craftingWork != null
+                && level.hasChunkAt(craftingWork) && NpcRecipeCrafting.canProgress(level, profile);
+        BlockPos stableWork = NpcStableManager.workPosition(profile);
+        boolean needsStable = atHomeDimension && stableWork != null
+                && level.hasChunkAt(stableWork) && NpcStableManager.canWork(level, profile);
+        boolean inventoryHasRoom = profile.hasInventorySpace();
+
+        List<NpcDecisionController.Candidate> candidates = List.of(
+                NpcGoalPriorityPolicy.candidate("food", needsFood, profile),
+                new NpcDecisionController.Candidate("nether_expedition",
+                        NpcNetherExpedition.needsExecution(level, profile) ? 138 : -1),
+                NpcGoalPriorityPolicy.candidate("construction",
+                        atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
+                                || NpcSettlementBuilder.isConstructing(profile)), profile),
+                NpcGoalPriorityPolicy.candidate("starter_home", needsStarterHome, profile),
+                NpcGoalPriorityPolicy.candidate("home_furnishing", needsFurnishing, profile),
+                NpcGoalPriorityPolicy.candidate("house_upgrade", needsHouseUpgrade, profile),
+                NpcGoalPriorityPolicy.candidate("smelting", needsSmelting, profile),
+                new NpcDecisionController.Candidate("strategic_progression",
+                        NpcStrategicPlanner.liveTaskPriority(level, profile)),
+                NpcGoalPriorityPolicy.candidate("crafting", needsCrafting, profile),
+                NpcGoalPriorityPolicy.candidate("equipment_work", needsEquipmentWork, profile),
+                NpcGoalPriorityPolicy.candidate("enchanting", needsEnchanting, profile),
+                NpcGoalPriorityPolicy.candidate("facility_build", needsFacility, profile),
+                new NpcDecisionController.Candidate("stable", needsStable ? 38 : -1),
+                NpcGoalPriorityPolicy.candidate("resource_gather", inventoryHasRoom, profile),
+                NpcGoalPriorityPolicy.candidate("explore", true, profile)
+        );
+
+        return new NpcLiveGoalAvailability(atHomeDimension, needsFood, needsStarterHome,
+                needsFurnishing, needsHouseUpgrade, needsFacility, needsEnchanting,
+                needsEquipmentWork, needsSmelting, needsCrafting, needsStable, inventoryHasRoom,
+                enchantingWork, equipmentWork, furnaceWork, craftingWork, stableWork, candidates);
+    }
+
+    public BlockPos stationWorksite(String taskId) {
+        return switch (taskId) {
+            case "stable" -> stableWork;
+            case "crafting" -> craftingWork;
+            case "smelting" -> furnaceWork;
+            case "equipment_work" -> equipmentWork;
+            case "enchanting" -> enchantingWork;
+            default -> null;
+        };
+    }
+
+    public boolean stationEligible(String taskId) {
+        return switch (taskId) {
+            case "stable" -> needsStable;
+            case "crafting" -> needsCrafting;
+            case "smelting" -> needsSmelting;
+            case "equipment_work" -> needsEquipmentWork;
+            case "enchanting" -> needsEnchanting;
+            default -> false;
+        };
+    }
+
+    private static BlockPos immutable(BlockPos position) {
+        return position == null ? null : position.immutable();
+    }
+}

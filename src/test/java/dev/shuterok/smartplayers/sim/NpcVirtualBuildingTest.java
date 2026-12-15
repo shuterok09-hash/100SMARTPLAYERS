@@ -11,7 +11,7 @@ class NpcVirtualBuildingTest {
         NpcProfile profile = new NpcProfile("npc-builder", "Builder", -1, 123, 72, -45);
         profile.addItem("minecraft:oak_log", 14);
 
-        assertTrue(NpcSimulation.planSmallShelter(profile));
+        assertTrue(NpcHouseBuilder.planNextVirtual(profile));
         assertTrue(profile.homeBuilt);
         assertTrue(profile.virtualHomePending);
         assertEquals(0, profile.totalLogs());
@@ -25,7 +25,7 @@ class NpcVirtualBuildingTest {
         NpcProfile profile = new NpcProfile("npc-builder", "Builder", -1, 10, 64, 10);
         profile.addItem("minecraft:crimson_hyphae", 14);
 
-        assertTrue(NpcSimulation.planSmallShelter(profile));
+        assertTrue(NpcHouseBuilder.planNextVirtual(profile));
         assertEquals(0, profile.totalLogs());
     }
 
@@ -34,7 +34,7 @@ class NpcVirtualBuildingTest {
         NpcProfile profile = new NpcProfile("npc-builder", "Builder", -1, 10, 64, 10);
         profile.addItem("minecraft:oak_log", 13);
 
-        assertFalse(NpcSimulation.planSmallShelter(profile));
+        assertFalse(NpcHouseBuilder.planNextVirtual(profile));
         assertFalse(profile.homeBuilt);
         assertFalse(profile.virtualHomePending);
         assertEquals(13, profile.totalLogs());
