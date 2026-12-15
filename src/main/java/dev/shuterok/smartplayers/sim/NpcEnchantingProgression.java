@@ -7,6 +7,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.block.Blocks;
 
@@ -120,7 +121,7 @@ public final class NpcEnchantingProgression {
 
         Target target = findTarget(profile, level.registryAccess());
         if (target == null) {
-            profile.lastAction = "enchanting failed: no unenchanted eligible tool or armor";
+            profile.lastAction = "enchanting failed: no enchantable equipment or book";
             return false;
         }
         RandomSource random = RandomSource.create(level.getSeed()
@@ -151,6 +152,11 @@ public final class NpcEnchantingProgression {
             profile.lastAction = "enchanting failed: could not serialize the enchanted ItemStack";
             return false;
         }
+        if ("book".equals(target.slot()) && !profile.canAddStack(enchanted)) {
+            profile.lastAction = "enchanting deferred: no inventory space for the enchanted book";
+            return false;
+        }
+        long experienceBefore = profile.experiencePoints;
         if (!profile.takeItem(LAPIS, LAPIS_COST)) {
             profile.lastAction = "enchanting failed: could not consume required lapis";
             return false;
@@ -162,6 +168,17 @@ public final class NpcEnchantingProgression {
         }
 
         switch (target.slot()) {
+            case "book" -> {
+                if (!profile.takeItem("minecraft:book", 1)
+                        || profile.addStack(enchanted) != 1) {
+                    // The save record is authoritative; rollback the exact XP amount if a
+                    // same-tick inventory mutation invalidated the preflight capacity check.
+                    profile.addItem(LAPIS, LAPIS_COST);
+                    profile.experiencePoints = experienceBefore;
+                    profile.lastAction = "enchanting rolled back: book inventory changed";
+                    return false;
+                }
+            }
             case "tool" -> {
                 profile.equippedToolData = payload;
                 profile.equippedToolDamage = enchanted.getDamageValue();
@@ -183,26 +200,71 @@ public final class NpcEnchantingProgression {
         return findTarget(profile, null);
     }
 
+    /** Choose the most useful gear for the profession; vanilla still chooses actual enchantments. */
     private static Target findTarget(NpcProfile profile, HolderLookup.Provider registries) {
         if (profile == null) return null;
+        Target best = null;
+        int bestScore = Integer.MIN_VALUE;
+
         if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
             ItemStack tool = new NpcStoredStack(profile.equippedTool, 1,
                     profile.equippedToolData, profile.equippedToolDamage).toItemStack(registries);
-            if (eligible(tool)) return new Target("tool", profile.equippedTool, tool);
+            int score = targetScore(profile, "tool", profile.equippedTool, tool);
+            if (score > bestScore) {
+                best = score < 0 ? best : new Target("tool", profile.equippedTool, tool);
+                bestScore = score;
+            }
         }
         for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
             String id = NpcArmorCrafting.item(profile, slot);
             if (id.isBlank()) continue;
             ItemStack armor = NpcArmorCrafting.equippedStack(profile, slot, registries);
-            if (eligible(armor)) return new Target(slot, id, armor);
+            int score = targetScore(profile, slot, id, armor);
+            if (score > bestScore) {
+                best = score < 0 ? best : new Target(slot, id, armor);
+                bestScore = score;
+            }
         }
-        return null;
+
+        // If no equipped item can benefit from another table roll, enchant a real book.
+        // Vanilla's item extension transforms it into minecraft:enchanted_book.
+        if (best == null && profile.countItem("minecraft:book") > 0) {
+            ItemStack book = new ItemStack(Items.BOOK);
+            if (EnchantmentHelper.canStoreEnchantments(book)) {
+                return new Target("book", "minecraft:book", book);
+            }
+        }
+        return best;
     }
 
-    private static boolean eligible(ItemStack stack) {
-        return stack != null && !stack.isEmpty()
-                && EnchantmentHelper.canStoreEnchantments(stack)
-                && !EnchantmentHelper.hasAnyEnchantments(stack);
+    private static int targetScore(NpcProfile profile, String slot, String itemId, ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !EnchantmentHelper.canStoreEnchantments(stack)) return -1;
+        String id = itemId.toLowerCase(java.util.Locale.ROOT);
+        int score;
+        if ("tool".equals(slot)) {
+            score = 55;
+            if ("miner".equals(profile.profession) && id.endsWith("_pickaxe")) score += 70;
+            else if ("lumberjack".equals(profile.profession) && id.endsWith("_axe")) score += 70;
+            else if ("farmer".equals(profile.profession) && id.endsWith("_hoe")) score += 70;
+            else if ("hunter".equals(profile.profession)
+                    && (id.endsWith("_sword") || id.endsWith(":bow") || id.endsWith(":crossbow"))) score += 70;
+            else if (id.endsWith("_pickaxe") || id.endsWith("_sword") || id.endsWith("_axe")) score += 12;
+        } else {
+            score = switch (slot) {
+                case "chestplate" -> 52;
+                case "boots" -> 48;
+                case "helmet" -> 44;
+                case "leggings" -> 40;
+                default -> 0;
+            };
+            if ("hunter".equals(profile.profession)) score += 5;
+        }
+        score -= EnchantmentHelper.getEnchantmentsForCrafting(stack).size() * 8;
+        if (stack.getMaxDamage() > 0) {
+            int wear = stack.getDamageValue() * 100 / stack.getMaxDamage();
+            score -= wear / 10;
+        }
+        return score;
     }
 
     private record Target(String slot, String itemId, ItemStack stack) {
