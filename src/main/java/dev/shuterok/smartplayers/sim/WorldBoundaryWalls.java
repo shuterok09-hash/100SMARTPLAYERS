@@ -20,6 +20,8 @@ import java.util.Set;
  */
 public final class WorldBoundaryWalls {
     public static final int WORLD_SIZE = 2000;
+    public static final int NETHER_WORLD_SIZE = NpcDimensionPolicy.NETHER_RETURN_RADIUS * 2;
+    private static final double VANILLA_END_BORDER_SIZE = 59_999_968.0D;
     public static final int MIN_WALL_BLOCK = -1000;
     public static final int MAX_WALL_BLOCK = 999;
     public static final int MIN_TRAVEL_BLOCK = -999;
@@ -61,18 +63,34 @@ public final class WorldBoundaryWalls {
 
     private WorldBoundaryWalls() {}
 
-    /** Apply the same centered 2000 x 2000 hard border in every server dimension. */
+    /** Keep the bounded survival dimensions inside the coordinate envelope used by NPC travel. */
     public static void configureWorldBorders(Iterable<ServerLevel> dimensions) {
         for (ServerLevel level : dimensions) {
-            level.getWorldBorder().setCenter(0.0D, 0.0D);
-            level.getWorldBorder().setSize(WORLD_SIZE);
+            String dimension = level.dimension().identifier().toString();
+            if (NpcDimensionPolicy.OVERWORLD.equals(dimension)) {
+                level.getWorldBorder().setCenter(0.0D, 0.0D);
+                level.getWorldBorder().setSize(WORLD_SIZE);
+            } else if (NpcDimensionPolicy.NETHER.equals(dimension)) {
+                level.getWorldBorder().setCenter(0.0D, 0.0D);
+                level.getWorldBorder().setSize(NETHER_WORLD_SIZE);
+            } else if ("minecraft:the_end".equals(dimension)) {
+                // Older versions applied the survival border to every dimension.
+                // Restore the ordinary vanilla End border; no End chunks or terrain are edited.
+                level.getWorldBorder().setSize(VANILLA_END_BORDER_SIZE);
+            }
         }
     }
 
-    /** Called by ChunkEvent.Load; only the four perimeter chunk strips enqueue work. */
+    /** Nether uses its world border only; physical bedrock walls belong to the Overworld. */
     public static void onChunkLoad(ServerLevel level, ChunkPos chunkPos) {
+        if (!isOverworld(level)) return;
         clearLegacyInnerWalls(level, chunkPos);
         scheduleBoundaryChunk(level, chunkPos);
+    }
+
+    private static boolean isOverworld(ServerLevel level) {
+        return level != null && NpcDimensionPolicy.OVERWORLD.equals(
+                level.dimension().identifier().toString());
     }
 
     /**
@@ -81,7 +99,7 @@ public final class WorldBoundaryWalls {
      * terrain on either side rather than leaving a vertical void through hills.
      */
     public static void clearLegacyInnerWalls(ServerLevel level, ChunkPos chunkPos) {
-        if (level == null || chunkPos == null) return;
+        if (!isOverworld(level) || chunkPos == null) return;
         boolean oldXEdge = chunkPos.x() == LEGACY_MIN_WALL_CHUNK
                 || chunkPos.x() == LEGACY_MAX_WALL_CHUNK;
         boolean oldZEdge = chunkPos.z() == LEGACY_MIN_WALL_CHUNK
@@ -152,7 +170,7 @@ public final class WorldBoundaryWalls {
 
     /** Public to let GameTests exercise the exact production wall queue. */
     public static void scheduleBoundaryChunk(ServerLevel level, ChunkPos chunkPos) {
-        if (level == null || chunkPos == null) return;
+        if (!isOverworld(level) || chunkPos == null) return;
         boolean xEdge = chunkPos.x() == MIN_WALL_CHUNK || chunkPos.x() == MAX_WALL_CHUNK;
         boolean zEdge = chunkPos.z() == MIN_WALL_CHUNK || chunkPos.z() == MAX_WALL_CHUNK;
         if (!xEdge && !zEdge) return;
@@ -192,7 +210,7 @@ public final class WorldBoundaryWalls {
      * but completes one already-loaded perimeter chunk synchronously.
      */
     public static void buildBoundaryChunkNowForTesting(ServerLevel level, ChunkPos chunkPos) {
-        if (level == null || chunkPos == null) return;
+        if (!isOverworld(level) || chunkPos == null) return;
         boolean xEdge = chunkPos.x() == MIN_WALL_CHUNK || chunkPos.x() == MAX_WALL_CHUNK;
         boolean zEdge = chunkPos.z() == MIN_WALL_CHUNK || chunkPos.z() == MAX_WALL_CHUNK;
         if (!xEdge && !zEdge) return;

@@ -17,6 +17,14 @@ class NpcDimensionPolicyTest {
     }
 
     @Test
+    void onlyOverworldAndNetherReceiveNpcTravelBoundaries() {
+        assertTrue(NpcDimensionPolicy.isTravelBoundaryDimension(NpcDimensionPolicy.OVERWORLD));
+        assertTrue(NpcDimensionPolicy.isTravelBoundaryDimension(NpcDimensionPolicy.NETHER));
+        assertFalse(NpcDimensionPolicy.isTravelBoundaryDimension("minecraft:the_end"));
+        assertFalse(NpcDimensionPolicy.isTravelBoundaryDimension("example:custom_dimension"));
+    }
+
+    @Test
     void netherMovementCannotLoseTheVanillaScaledReturnRoute() {
         assertEquals(-120, NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, -10_000));
         assertEquals(120, NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, 10_000));

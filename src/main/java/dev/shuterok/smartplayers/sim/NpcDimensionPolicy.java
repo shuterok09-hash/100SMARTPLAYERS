@@ -27,6 +27,11 @@ public final class NpcDimensionPolicy {
         return OVERWORLD.equals(dimensionId) || NETHER.equals(dimensionId);
     }
 
+    /** The End and custom dimensions are deliberately outside the NPC travel boundary system. */
+    public static boolean isTravelBoundaryDimension(String dimensionId) {
+        return OVERWORLD.equals(dimensionId) || NETHER.equals(dimensionId);
+    }
+
     /** Unknown and legacy dimension values migrate to the Overworld, never to the End. */
     public static String normalizeDimensionId(String dimensionId) {
         if (OVERWORLD.equals(dimensionId) || NETHER.equals(dimensionId)) return dimensionId;

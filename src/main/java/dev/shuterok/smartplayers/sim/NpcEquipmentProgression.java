@@ -300,7 +300,7 @@ public final class NpcEquipmentProgression {
         for (Gear gear : equippedGear(level, profile)) {
             if (gear.stack().getMaxDamage() <= 0
                     || gear.stack().getDamageValue() < Math.max(1, gear.stack().getMaxDamage() / 4)) continue;
-            String material = repairMaterial(gear.itemId());
+            String material = repairMaterial(gear.itemId(), profile);
             if (!material.isBlank() && profile.countItem(material) > 0) return true;
         }
         return false;
@@ -312,7 +312,7 @@ public final class NpcEquipmentProgression {
             ItemStack damaged = gear.stack();
             int maximum = damaged.getMaxDamage();
             if (maximum <= 0 || damaged.getDamageValue() < Math.max(1, maximum / 4)) continue;
-            String material = repairMaterial(gear.itemId());
+            String material = repairMaterial(gear.itemId(), profile);
             if (material.isBlank() || profile.countItem(material) <= 0) continue;
 
             ItemStack repaired = damaged.copy();
@@ -330,13 +330,19 @@ public final class NpcEquipmentProgression {
         return false;
     }
 
-    private static String repairMaterial(String itemId) {
-        if (itemId == null) return "";
+    private static String repairMaterial(String itemId, NpcProfile profile) {
+        if (itemId == null || profile == null) return "";
         if (itemId.contains("netherite_")) return "minecraft:netherite_ingot";
         if (itemId.contains("diamond_")) return "minecraft:diamond";
         if (itemId.contains("iron_") || itemId.contains("chainmail_")) return "minecraft:iron_ingot";
         if (itemId.contains("golden_")) return "minecraft:gold_ingot";
         if (itemId.contains("leather_")) return "minecraft:leather";
+        if (itemId.contains("stone_")) return "minecraft:cobblestone";
+        if (itemId.contains("wooden_")) {
+            return profile.itemIds().stream()
+                    .filter(id -> id != null && id.endsWith("_planks") && profile.countItem(id) > 0)
+                    .findFirst().orElse("");
+        }
         return "";
     }
 
