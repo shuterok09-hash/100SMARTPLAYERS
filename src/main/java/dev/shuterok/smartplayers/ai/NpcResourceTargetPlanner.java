@@ -643,16 +643,26 @@ public final class NpcResourceTargetPlanner {
                 new java.util.ArrayList<>(candidates.entrySet());
         ranked.sort(java.util.Map.Entry.comparingByValue());
 
-        // Limit expensive reachability previews. A* handles small height changes,
-        // side approaches and safe foliage clearing before the tree is committed.
+        // Evaluate a bounded shortlist by actual A* route cost, not straight-line distance.
+        // Each preview considers all safe side/top worksites around that trunk, including
+        // small climbs, foliage clearing and the real cost of placing support blocks.
+        BlockPos bestTarget = null;
+        double bestScore = Double.MAX_VALUE;
         int checked = 0;
         for (java.util.Map.Entry<BlockPos, Double> candidate : ranked) {
             if (checked++ >= 5) break;
-            if (NpcPathfindingEngine.previewNextStep(level, npc, profile, candidate.getKey()) != null) {
-                return candidate.getKey();
+            NpcPathfindingEngine.RoutePreview route = NpcPathfindingEngine.previewRoute(
+                    level, npc, profile, candidate.getKey());
+            if (route == null) continue;
+
+            // Prefer a cheap route, using straight-line distance only as a gentle tie-breaker.
+            double score = route.totalCost() + candidate.getValue() * 0.02D;
+            if (score < bestScore) {
+                bestScore = score;
+                bestTarget = candidate.getKey();
             }
         }
-        return null;
+        return bestTarget;
     }
 
 }
