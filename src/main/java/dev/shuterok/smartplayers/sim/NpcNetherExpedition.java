@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -38,6 +39,9 @@ public final class NpcNetherExpedition {
     private static final String STRUCTURE_TARGET = "nether_structure_target";
     private static final String STRUCTURE_TARGET_TYPE = "nether_structure_target_type";
     private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
+    private static final String STRUCTURE_CHEST_NEXT_SCAN = "nether_structure_chest_next_scan";
+    private static final int STRUCTURE_CHEST_SEARCH_RADIUS = 12;
+    private static final int STRUCTURE_CHEST_VERTICAL_RADIUS = 16;
     private static final int STRUCTURE_SEARCH_CHUNKS = 8;
     private static final long STRUCTURE_RESCAN_TICKS = 6_000L;
     private static final int FRAME_BLOCKS = 10;
@@ -439,6 +443,67 @@ public final class NpcNetherExpedition {
         return found.immutable();
     }
 
+    /**
+     * Loot only vanilla chests that the structure manager identifies as pieces of the
+     * currently targeted fortress/bastion. Unopened vanilla loot tables are rolled by the
+     * chest itself; all resulting ItemStacks are transferred intact into the NPC inventory.
+     */
+    private static boolean lootNearbyStructureChest(ServerLevel level, SmartPlayerEntity npc,
+                                                    NpcProfile profile, String structureId, long now) {
+        if (now < readLong(profile, STRUCTURE_CHEST_NEXT_SCAN, 0L)) return false;
+        writeLong(profile, STRUCTURE_CHEST_NEXT_SCAN, now + 40L);
+
+        ResourceKey<Structure> key = ResourceKey.create(Registries.STRUCTURE,
+                Identifier.withDefaultNamespace(structureId));
+        Structure structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
+                .getOrThrow(key).value();
+        BlockPos origin = npc.blockPosition();
+        int minY = Math.max(level.getMinY() + 1, origin.getY() - STRUCTURE_CHEST_VERTICAL_RADIUS);
+        int maxY = Math.min(level.getMaxY() - 2, origin.getY() + STRUCTURE_CHEST_VERTICAL_RADIUS);
+
+        for (int dx = -STRUCTURE_CHEST_SEARCH_RADIUS; dx <= STRUCTURE_CHEST_SEARCH_RADIUS; dx++) {
+            for (int dz = -STRUCTURE_CHEST_SEARCH_RADIUS; dz <= STRUCTURE_CHEST_SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos chestPos = new BlockPos(x, y, z);
+                    if (!level.hasChunkAt(chestPos)) continue;
+                    var state = level.getBlockState(chestPos);
+                    if (!state.is(Blocks.CHEST) && !state.is(Blocks.TRAPPED_CHEST)) continue;
+                    if (level.structureManager().getStructureWithPieceAt(chestPos, structure) == null) continue;
+                    if (!(level.getBlockEntity(chestPos) instanceof ChestBlockEntity chest)) continue;
+
+                    // This is the same lazy vanilla loot-table roll used when a player opens
+                    // the chest. Passing null means no fake player luck or advancement trigger.
+                    chest.unpackLootTable(null);
+                    for (int slot = 0; slot < chest.getContainerSize(); slot++) {
+                        ItemStack current = chest.getItem(slot);
+                        if (current.isEmpty()) continue;
+                        ItemStack removed = chest.removeItem(slot, current.getCount());
+                        if (removed.isEmpty()) continue;
+
+                        int accepted = profile.addStack(removed, level.registryAccess());
+                        if (accepted < removed.getCount()) {
+                            ItemStack remainder = removed.copy();
+                            remainder.setCount(removed.getCount() - accepted);
+                            chest.setItem(slot, remainder);
+                        }
+                        if (accepted > 0) {
+                            chest.setChanged();
+                            level.sendBlockUpdated(chestPos, state, state, 3);
+                            profile.lastAction = "looted a real " + ("fortress".equals(structureId)
+                                    ? "Nether fortress" : "bastion") + " chest";
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private static boolean tickNetherStructureObjective(ServerLevel level, SmartPlayerEntity npc,
                                                          NpcProfile profile, long now) {
         BlockPos target = readPosition(profile, STRUCTURE_TARGET);
@@ -480,12 +545,13 @@ public final class NpcNetherExpedition {
         double distance = npc.distanceToSqr(target.getX() + 0.5D,
                 target.getY(), target.getZ() + 0.5D);
         if (distance <= 25.0D) {
+            if (lootNearbyStructureChest(level, npc, profile, targetType, now)) return true;
             sites(profile).put("nether_" + targetType + "_visited", "true");
             sites(profile).remove(STRUCTURE_TARGET);
             sites(profile).remove(STRUCTURE_TARGET_TYPE);
             writeLong(profile, STRUCTURE_NEXT_SCAN, now + 1_200L);
-            profile.lastAction = "reached a real Nether " + ("fortress".equals(targetType)
-                    ? "fortress" : "bastion remnant") + " within the world boundary";
+            profile.lastAction = "searched the loaded portion of a real Nether "
+                    + ("fortress".equals(targetType) ? "fortress" : "bastion remnant");
             return true;
         }
 
