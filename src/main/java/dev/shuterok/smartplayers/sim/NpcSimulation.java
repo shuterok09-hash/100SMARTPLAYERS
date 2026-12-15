@@ -574,7 +574,7 @@ public final class NpcSimulation {
         if (!profile.alive) return;
         NpcMobCombatSimulator.tick(level, data, profile, now);
         if (!profile.alive) return;
-        if (simulateCommandedMovement(level, profile)) {
+        if (NpcVirtualCommandService.advance(level, profile)) {
             profile.decisions++;
             profile.lastSimTick = now;
             return;
@@ -604,60 +604,6 @@ public final class NpcSimulation {
 
     private static void craftBasicTools(NpcProfile profile) {
         NpcToolCrafting.craftBestTool(profile);
-    }
-
-    private static boolean simulateCommandedMovement(ServerLevel level, NpcProfile profile) {
-        String mode = profile.commandMode == null ? "autonomous" : profile.commandMode;
-        if ("autonomous".equals(mode) || "stay".equals(mode)) return "stay".equals(mode);
-
-        if ("follow".equals(mode)) {
-            try {
-                if (profile.commandPlayerId == null || profile.commandPlayerId.isBlank()) {
-                    profile.commandMode = "autonomous";
-                    return false;
-                }
-                UUID playerId = UUID.fromString(profile.commandPlayerId);
-                var player = level.getServer().getPlayerList().getPlayer(playerId);
-                if (player != null && player.level() == level) {
-                    profile.commandX = player.blockPosition().getX();
-                    profile.commandY = player.blockPosition().getY();
-                    profile.commandZ = player.blockPosition().getZ();
-                } else if (player != null) {
-                    profile.lastAction = "waiting for followed player in another dimension";
-                    return true;
-                }
-            } catch (IllegalArgumentException | NullPointerException exception) {
-                profile.commandMode = "autonomous";
-                return false;
-            }
-        }
-
-        if ("follow".equals(mode) || "guard".equals(mode)) {
-            int dx = profile.commandX - profile.x;
-            int dz = profile.commandZ - profile.z;
-            long distanceSquared = (long) dx * dx + (long) dz * dz;
-            int radius = "guard".equals(mode) ? profile.commandRadius : 4;
-            if (distanceSquared > (long) radius * radius) {
-                profile.x = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
-                        moveTowards(profile.x, profile.commandX, 2));
-                profile.z = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
-                        moveTowards(profile.z, profile.commandZ, 2));
-                if (level.hasChunkAt(new BlockPos(profile.x, profile.y, profile.z))) {
-                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, profile.x, profile.z);
-                }
-            }
-            profile.lastAction = "follow".equals(mode) ? "following player" : "guarding location";
-            return true;
-        }
-
-        profile.commandMode = "autonomous";
-        return false;
-    }
-
-    private static int moveTowards(int current, int target, int step) {
-        int delta = target - current;
-        if (Math.abs(delta) <= step) return target;
-        return current + Integer.signum(delta) * step;
     }
 
     static boolean planSmallShelter(NpcProfile profile) {
