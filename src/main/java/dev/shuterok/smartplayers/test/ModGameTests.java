@@ -1048,7 +1048,7 @@ public final class ModGameTests {
         profile.hunger = 100;
         data.profiles.put(profile.uuid, profile);
 
-        net.minecraft.world.entity.Mob riverHostile =
+        net.minecraft.world.entity.Mob riverHostile = (net.minecraft.world.entity.Mob)
                 BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("minecraft:zombie"))
                         .create(level, EntitySpawnReason.EVENT);
         if (riverHostile == null) {
