@@ -64,8 +64,10 @@ public final class NpcShearingTask {
         npc.resetNavigationProgress();
         ItemStack shears = new ItemStack(Items.SHEARS);
         // Keep the actual tool durability in the persistent profile inventory. The vanilla
-        // sheep shear routine handles wool color, number of drops, sound and entity events.
+        // The real sheep shear routine handles wool color, drops, sound and entity events.
         target.shear(level, SoundSource.PLAYERS, shears);
+        NpcResourceLedger.recordPhysicalHarvest(
+                SmartPlayersSavedData.get(level.getServer()), profile, "wool", 1, level.getGameTime());
         profile.shearsDamage++;
         if (profile.shearsDamage >= SHEARS_MAX_DAMAGE) {
             profile.takeItem("minecraft:shears", 1);
