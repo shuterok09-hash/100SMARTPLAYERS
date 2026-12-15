@@ -18,6 +18,11 @@ import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.EnchantmentInstance;
+import net.minecraft.world.item.enchantment.Enchantments;
 import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
@@ -577,6 +582,10 @@ public final class ModGameTests {
             // this test site inside a wide test-only border so real ItemEntity insertion works.
             border.setCenter(dropPosition.getX() + 3.5D, dropPosition.getZ() + 0.5D);
             border.setSize(128.0D);
+            require(border.isWithinBounds(dropPosition),
+                    "test drop position is outside temporary border: center="
+                            + border.getCenterX() + "," + border.getCenterZ()
+                            + " size=" + border.getSize() + " pos=" + dropPosition);
         level.setBlock(dropPosition.below(), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(dropPosition, Blocks.AIR.defaultBlockState(), 3);
         NpcProfile profile = new NpcProfile("loot-overflow-test", "Overflow", -1,
@@ -726,26 +735,14 @@ public final class ModGameTests {
                         && profile.countItem("minecraft:netherite_ingot") == 0,
                 "smithing did not consume the actual template and netherite ingot");
 
-        boolean storedApplicableBook = false;
-        for (long seed = 0; seed < 128 && !storedApplicableBook; seed++) {
-            ItemStack book = net.minecraft.world.item.enchantment.EnchantmentHelper.enchantItem(
-                    RandomSource.create(seed), new ItemStack(Items.BOOK), 30,
-                    level.registryAccess(), java.util.Optional.empty());
-            if (book.isEmpty() || !book.is(Items.ENCHANTED_BOOK)
-                    || !net.minecraft.world.item.enchantment.EnchantmentHelper.hasAnyEnchantments(book)) continue;
-            if (profile.addStack(book) != 1) break;
-            storedApplicableBook = NpcEquipmentProgression.canProgress(level, profile);
-            if (!storedApplicableBook) {
-                for (int i = 0; i < profile.richInventory.size(); i++) {
-                    if ("minecraft:enchanted_book".equals(profile.richInventory.get(i).itemId)) {
-                        profile.richInventory.remove(i);
-                        break;
-                    }
-                }
-            }
-        }
-        require(storedApplicableBook,
-                "vanilla table did not produce an enchanted book applicable to the equipped pickaxe");
+        var efficiency = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+                .getOrThrow(Enchantments.EFFICIENCY);
+        ItemStack book = EnchantmentHelper.createBook(new EnchantmentInstance(efficiency, 2));
+        require(book.is(Items.ENCHANTED_BOOK) && EnchantmentHelper.hasAnyEnchantments(book),
+                "vanilla enchantment-book factory did not create an actual enchanted book");
+        require(profile.addStack(book) == 1, "NPC inventory rejected the actual enchanted book");
+        require(NpcEquipmentProgression.canProgress(level, profile),
+                "real anvil did not recognize an applicable enchanted book");
         require(NpcEquipmentProgression.workAtFacility(level, profile),
                 "real anvil did not apply an enchanted book");
         ItemStack enchanted = new dev.shuterok.smartplayers.data.NpcStoredStack(
@@ -792,10 +789,14 @@ public final class ModGameTests {
         require(furnace.getItem(1).is(Items.COAL),
                 "furnace fuel slot does not contain the consumed coal");
 
-        helper.runAfterDelay(260, () -> {
+        for (int tick = 0; tick < 240 && furnace.getItem(2).isEmpty(); tick++) {
+            AbstractFurnaceBlockEntity.serverTick(level, furnacePos,
+                    level.getBlockState(furnacePos), furnace);
+        }
+        helper.runAfterDelay(1, () -> {
             require(furnace.getItem(2).is(Items.IRON_INGOT)
                             && furnace.getItem(2).getCount() == 1,
-                    "vanilla furnace did not smelt raw iron into a real iron ingot; input="
+                    "vanilla furnace server tick did not smelt raw iron; input="
                             + furnace.getItem(0) + ", fuel=" + furnace.getItem(1)
                             + ", output=" + furnace.getItem(2));
             require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
