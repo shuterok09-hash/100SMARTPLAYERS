@@ -83,7 +83,7 @@ public final class NpcVirtualActionExecutor {
         String selectedTask = goalDecision.taskId();
 
         boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
-                && simulateVirtualFoodWork(profile, random, now, data, true);
+                && NpcSimulation.simulateVirtualFoodWork(profile, random, now, data, true);
 
         if ("strategic_progression".equals(selectedTask) && !chunkLoaded) {
             boolean progressed = NpcStrategicPlanner.progressVirtual(data, profile, random, now);
@@ -98,7 +98,7 @@ public final class NpcVirtualActionExecutor {
         if ("starter_home".equals(selectedTask) && needsStarterHome) {
             starterHomeAction = chunkLoaded
                     ? NpcHouseBuilder.buildNextLive(level, current, profile)
-                    : planSmallShelter(profile);
+                    : NpcSimulation.planSmallShelter(profile);
             starterHomeFailed = !starterHomeAction;
         }
 
@@ -233,7 +233,7 @@ public final class NpcVirtualActionExecutor {
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
             shelterAction = chunkLoaded
                     ? NpcHouseBuilder.buildNextLive(level, current, profile)
-                    : planSmallShelter(profile);
+                    : NpcSimulation.planSmallShelter(profile);
         }
         boolean facilityAction = false;
         if ("facility_build".equals(selectedTask) && !shelterAction
@@ -282,7 +282,7 @@ public final class NpcVirtualActionExecutor {
             data.changed();
         } else if ("resource_gather".equals(selectedTask)
                 || "strategic_progression".equals(selectedTask)) {
-            BlockPos resource = chunkLoaded ? findProfessionResource(level, profile) : null;
+            BlockPos resource = chunkLoaded ? NpcSimulation.findProfessionResource(level, profile) : null;
             if (resource != null) {
                 BlockState state = level.getBlockState(resource);
                 if ("farmer".equals(profile.profession) && state.is(Blocks.SWEET_BERRY_BUSH)) {
@@ -315,7 +315,7 @@ public final class NpcVirtualActionExecutor {
                 int beforeProgress = NpcConstructionManager.progress(profile);
                 String previousAction = profile.lastAction;
                 if (!chunkLoaded) {
-                    simulateVirtualWork(profile, random, now, data);
+                    NpcSimulation.simulateVirtualWork(profile, random, now, data);
                 }
                 boolean gathered = profile.totalItems() > beforeItems || profile.coins > beforeCoins
                         || NpcConstructionManager.progress(profile) > beforeProgress
