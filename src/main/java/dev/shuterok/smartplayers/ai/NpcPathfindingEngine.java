@@ -53,6 +53,20 @@ public final class NpcPathfindingEngine {
         }
     }
 
+    /** A* summary for target ranking; includes the cheapest real worksite and route cost. */
+    public record RoutePreview(RouteStep firstStep, BlockPos worksite,
+                               double totalCost, int expandedNodes) {
+        public RoutePreview {
+            if (firstStep == null) throw new IllegalArgumentException("First route step is required");
+            if (worksite == null) throw new IllegalArgumentException("A reachable worksite is required");
+            if (!Double.isFinite(totalCost) || totalCost < 0.0D) {
+                throw new IllegalArgumentException("Route cost must be finite and non-negative");
+            }
+            if (expandedNodes < 0) throw new IllegalArgumentException("Expanded node count cannot be negative");
+            worksite = worksite.immutable();
+        }
+    }
+
     private enum GoalMode {
         BLOCK,
         ENTITY,
@@ -269,10 +283,19 @@ public final class NpcPathfindingEngine {
     private static RouteStep findFirstStep(ServerLevel level, SmartPlayerEntity npc,
                                             NpcProfile profile, BlockPos target,
                                             Vec3 entityPosition, GoalMode mode) {
+        RoutePreview preview = findRoute(level, npc, profile, target, entityPosition, mode);
+        return preview == null ? null : preview.firstStep();
+    }
+
+    private static RoutePreview findRoute(ServerLevel level, SmartPlayerEntity npc,
+                                          NpcProfile profile, BlockPos target,
+                                          Vec3 entityPosition, GoalMode mode) {
         BlockPos start = npc.blockPosition().immutable();
         Set<BlockPos> goals = buildGoals(level, target, entityPosition, mode);
         if (goals.isEmpty()) return null;
-        if (goals.contains(start)) return new RouteStep(start, Action.WALK, null);
+        if (goals.contains(start)) {
+            return new RoutePreview(new RouteStep(start, Action.WALK, null), start, 0.0D, 0);
+        }
 
         int minX = start.getX() - SEARCH_HORIZONTAL;
         int maxX = start.getX() + SEARCH_HORIZONTAL;
@@ -316,13 +339,14 @@ public final class NpcPathfindingEngine {
         }
 
         if (reached == null) return null;
+        double totalCost = bestCost.getOrDefault(reached, Double.MAX_VALUE);
         BlockPos cursor = reached;
         Previous step = previous.get(cursor);
         while (step != null && !step.from().equals(start)) {
             cursor = step.from();
             step = previous.get(cursor);
         }
-        return step == null ? null : step.step();
+        return step == null ? null : new RoutePreview(step.step(), reached, totalCost, expansions);
     }
 
     private static Set<BlockPos> buildGoals(ServerLevel level, BlockPos target,
@@ -539,8 +563,19 @@ public final class NpcPathfindingEngine {
     /** Test-facing A* preview; it does not mutate the world or move the NPC. */
     public static RouteStep previewNextStep(ServerLevel level, SmartPlayerEntity npc,
                                              NpcProfile profile, BlockPos target) {
-        if (level == null || npc == null || profile == null || target == null) return null;
-        return findFirstStep(level, npc, profile, target, null, GoalMode.BLOCK);
+        RoutePreview preview = previewRoute(level, npc, profile, target);
+        return preview == null ? null : preview.firstStep();
+    }
+
+    /**
+     * Return the cheapest reachable worksite and its path cost for target ranking.
+     * The preview only inspects loaded world state; it never moves the NPC or mutates blocks.
+     */
+    public static RoutePreview previewRoute(ServerLevel level, SmartPlayerEntity npc,
+                                             NpcProfile profile, BlockPos target) {
+        if (level == null || npc == null || profile == null || target == null
+                || !level.hasChunkAt(target)) return null;
+        return findRoute(level, npc, profile, target, null, GoalMode.BLOCK);
     }
 
     /** Test-facing wrapper for the same safe placement operation used by route execution. */
