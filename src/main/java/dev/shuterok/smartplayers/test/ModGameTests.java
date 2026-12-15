@@ -1897,7 +1897,7 @@ public final class ModGameTests {
             require(NpcSettlementBuilder.buildNextLive(level, center.above(), profile),
                     "miner did not start a smithy construction");
             require(NpcSettlementBuilder.isConstructing(profile),
-                    "workshop did not store an active construction cursor");
+                    "smithy did not store an active construction cursor");
             BlockPos startedSite = NpcConstructionManager.site(profile);
             require(level.getBlockState(startedSite.offset(-1, 1, -1)).isAir(),
                     "smithy workstation appeared instantly on construction start");
@@ -1909,20 +1909,20 @@ public final class ModGameTests {
                 require(profile.constructionProgress - before <= 3,
                         "workplace placed more than one blueprint block in one work cycle");
             }
-            require(maximumProgress > 3, "workshop construction cursor did not advance");
+            require(maximumProgress > 3, "smithy construction cursor did not advance");
         } finally {
             border.setCenter(oldCenterX, oldCenterZ);
             border.setSize(oldSize);
         }
 
         require(!NpcSettlementBuilder.isConstructing(profile),
-                "workshop did not finish within the bounded work loop");
+                "smithy did not finish within the bounded work loop");
         require(NpcSettlementBuilder.hasBuiltFacility(profile, "smithy"),
                 "smithy build state was not committed");
         require(profile.totalLogs() == 0 && NpcHouseBuilder.totalStone(profile) == 0,
                 "smithy did not consume its material budget");
-        String[] parts = profile.structureSites.get("workshop").split("\\|");
-        require(parts.length == 4, "workshop site coordinates were not persisted");
+        String[] parts = profile.structureSites.get("smithy").split("\\|");
+        require(parts.length == 4, "smithy site coordinates were not persisted");
         BlockPos site = new BlockPos(Integer.parseInt(parts[1]),
                 Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
         require(level.getBlockState(site.offset(-1, 1, -1)).is(Blocks.BLAST_FURNACE),
