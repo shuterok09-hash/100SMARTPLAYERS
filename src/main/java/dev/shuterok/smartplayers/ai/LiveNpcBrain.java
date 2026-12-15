@@ -31,6 +31,11 @@ import dev.shuterok.smartplayers.sim.NpcNetherChestExploration;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.core.Holder;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
@@ -74,6 +79,7 @@ public final class LiveNpcBrain {
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
+        syncPendingCombatTool(npc, level, profile, data);
         craftFood(profile);
         craftTools(profile);
         equipTool(npc, profile);
@@ -462,7 +468,9 @@ public final class LiveNpcBrain {
 
         npc.resetNavigationProgress();
         npc.getNavigation().stop();
-        if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
+        int efficiency = toolEnchantmentLevel(level, profile, Enchantments.EFFICIENCY);
+        int requiredTicks = Math.max(1, CHOP_TICKS - efficiency);
+        if (npc.incrementChoppingTicks() < requiredTicks) return;
 
         BlockState state = level.getBlockState(target);
         String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
@@ -471,8 +479,12 @@ public final class LiveNpcBrain {
             RandomSource dropRandom = RandomSource.create(
                     level.getSeed() ^ level.getGameTime() ^ target.asLong());
             NpcLootCollection.collectOrDrop(level, target, profile,
-                    NpcLootTable.dropsForBlock(blockId, dropRandom));
-            NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
+                    NpcLootTable.dropsForBlock(blockId, dropRandom,
+                            toolEnchantmentLevel(level, profile, Enchantments.FORTUNE),
+                            toolEnchantmentLevel(level, profile, Enchantments.SILK_TOUCH) > 0));
+            if (toolEnchantmentLevel(level, profile, Enchantments.SILK_TOUCH) == 0) {
+                NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
+            }
             NpcTaskPlanner.complete(profile);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
             profile.lastAction = "gathered " + blockId;
@@ -724,15 +736,30 @@ public final class LiveNpcBrain {
         };
     }
 
+    /**
+     * Called from the incoming-damage event before vanilla finishes the hit. Defer syncing
+     * until the next entity tick so the actual attack's Unbreaking and weapon wear are applied
+     * exactly once by Minecraft.
+     */
     public static void onAttackHit(SmartPlayerEntity npc) {
-        if (!(npc.level() instanceof ServerLevel level)) return;
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        NpcProfile profile = data.profile(npc.getUUID().toString());
-        if (profile == null || profile.equippedTool == null
-                || !profile.equippedTool.endsWith("_sword")) return;
-        damageTool(npc, profile);
-        craftTools(profile);
-        equipTool(npc, profile);
+        if (npc == null) return;
+        npc.setPendingToolSync(true);
+    }
+
+    private static void syncPendingCombatTool(SmartPlayerEntity npc, ServerLevel level,
+                                              NpcProfile profile, SmartPlayersSavedData data) {
+        if (npc == null || level == null || profile == null || !npc.hasPendingToolSync()) return;
+        ItemStack held = npc.getMainHandItem();
+        if (held.isEmpty()) {
+            profile.equippedTool = "";
+            profile.equippedToolData = "";
+            profile.equippedToolDamage = 0;
+        } else {
+            profile.equippedTool = BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
+            profile.equippedToolDamage = held.getDamageValue();
+            profile.equippedToolData = NpcStoredStack.encodeSingle(held, level.registryAccess());
+        }
+        npc.setPendingToolSync(false);
         data.changed();
     }
 
@@ -803,7 +830,7 @@ public final class LiveNpcBrain {
 
     private static void damageTool(SmartPlayerEntity npc, NpcProfile profile) {
         if (profile.equippedTool == null || profile.equippedTool.isBlank()) return;
-        boolean broke = NpcToolCrafting.damageTool(profile);
+        boolean broke = NpcToolCrafting.damageTool(profile, (ServerLevel) npc.level());
         if (broke) {
             npc.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
             return;
@@ -814,6 +841,23 @@ public final class LiveNpcBrain {
             held.setDamageValue(Math.min(maximum - 1, profile.equippedToolDamage));
             profile.equippedToolData = NpcStoredStack.encodeSingle(held,
                     ((ServerLevel) npc.level()).registryAccess());
+        }
+    }
+
+    private static int toolEnchantmentLevel(ServerLevel level, NpcProfile profile,
+                                             net.minecraft.resources.ResourceKey<Enchantment> key) {
+        if (level == null || profile == null || key == null
+                || profile.equippedTool == null || profile.equippedTool.isBlank()) return 0;
+        ItemStack stack = new NpcStoredStack(profile.equippedTool, 1,
+                profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        if (stack.isEmpty()) return 0;
+        try {
+            Holder<Enchantment> enchantment = level.registryAccess()
+                    .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
+            return EnchantmentHelper.getEnchantmentsForCrafting(stack).getLevel(enchantment);
+        } catch (RuntimeException ignored) {
+            return 0;
         }
     }
 

@@ -30,6 +30,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     private long nextResourceSearch;
     private int brainTicker;
     private boolean smartPlayersEquipmentInitialized;
+    private boolean smartPlayersPendingToolSync;
     private long nextAmbientAction;
     private BlockPos rejectedTargetLog;
     private long rejectedTargetLogUntil;
@@ -98,6 +99,14 @@ public class SmartPlayerEntity extends PathfinderMob {
 
     public void setSmartPlayersEquipmentInitialized(boolean initialized) {
         this.smartPlayersEquipmentInitialized = initialized;
+    }
+
+    public boolean hasPendingToolSync() {
+        return smartPlayersPendingToolSync;
+    }
+
+    public void setPendingToolSync(boolean pending) {
+        this.smartPlayersPendingToolSync = pending;
     }
 
     public int getGroupId() {

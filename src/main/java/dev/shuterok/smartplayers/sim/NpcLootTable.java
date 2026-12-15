@@ -13,31 +13,67 @@ public final class NpcLootTable {
     }
 
     public static Map<String, Integer> dropsForBlock(String blockId, RandomSource random) {
+        return dropsForBlock(blockId, random, 0, false);
+    }
+
+    /**
+     * Applies the real Fortune/Silk Touch intent to the block's vanilla resource family.
+     * The caller still consumes a physical block and uses only actual Minecraft item IDs.
+     */
+    public static Map<String, Integer> dropsForBlock(String blockId, RandomSource random,
+                                                     int fortuneLevel, boolean silkTouch) {
         if (blockId == null || blockId.isBlank() || random == null) return Map.of();
         String path = blockId.substring(blockId.indexOf(':') + 1);
+        int fortune = Math.max(0, Math.min(3, fortuneLevel));
 
-        // Ancient debris is the block drop; vanilla smelting in the home furnace
-        // is the only path that turns it into netherite scrap.
+        if (silkTouch && (path.endsWith("_ore") || "glowstone".equals(path)
+                || "gravel".equals(path) || "ancient_debris".equals(path))) {
+            return Map.of(blockId, 1);
+        }
         if ("gravel".equals(path)) {
-            return random.nextFloat() < 0.10F
+            return random.nextFloat() < 0.10F + fortune * 0.10F
                     ? Map.of("minecraft:flint", 1) : Map.of("minecraft:gravel", 1);
         }
-        if ("glowstone".equals(path)) return Map.of("minecraft:glowstone_dust", 2 + random.nextInt(3));
+        if ("glowstone".equals(path)) {
+            return Map.of("minecraft:glowstone_dust",
+                    (2 + random.nextInt(3)) * fortuneMultiplier(fortune, random));
+        }
         if (!path.endsWith("_ore")) return Map.of(blockId, 1);
 
-        if (path.contains("coal")) return Map.of("minecraft:coal", 1 + random.nextInt(2));
-        if (path.contains("diamond")) return Map.of("minecraft:diamond", 1);
-        if (path.contains("emerald")) return Map.of("minecraft:emerald", 1);
-        if (path.contains("iron")) return Map.of("minecraft:raw_iron", 1);
-        if (path.contains("copper")) return Map.of("minecraft:raw_copper", 2 + random.nextInt(4));
-        if (path.contains("gold") && path.startsWith("nether")) {
-            return Map.of("minecraft:gold_nugget", 2 + random.nextInt(5));
+        if (path.contains("coal") || path.contains("diamond") || path.contains("emerald")
+                || path.contains("quartz")) {
+            String item = path.contains("coal") ? "minecraft:coal"
+                    : path.contains("diamond") ? "minecraft:diamond"
+                    : path.contains("emerald") ? "minecraft:emerald" : "minecraft:quartz";
+            return Map.of(item, fortuneMultiplier(fortune, random));
         }
-        if (path.contains("gold")) return Map.of("minecraft:raw_gold", 1);
-        if (path.contains("lapis")) return Map.of("minecraft:lapis_lazuli", 4 + random.nextInt(6));
-        if (path.contains("redstone")) return Map.of("minecraft:redstone", 4 + random.nextInt(2));
-        if (path.contains("quartz")) return Map.of("minecraft:quartz", 1);
+        if (path.contains("iron")) {
+            return Map.of("minecraft:raw_iron", fortuneMultiplier(fortune, random));
+        }
+        if (path.contains("copper")) {
+            return Map.of("minecraft:raw_copper",
+                    (2 + random.nextInt(4)) * fortuneMultiplier(fortune, random));
+        }
+        if (path.contains("gold") && path.startsWith("nether")) {
+            return Map.of("minecraft:gold_nugget",
+                    (2 + random.nextInt(5)) * fortuneMultiplier(fortune, random));
+        }
+        if (path.contains("gold")) {
+            return Map.of("minecraft:raw_gold", fortuneMultiplier(fortune, random));
+        }
+        if (path.contains("lapis")) {
+            return Map.of("minecraft:lapis_lazuli",
+                    (4 + random.nextInt(6)) * fortuneMultiplier(fortune, random));
+        }
+        if (path.contains("redstone")) {
+            return Map.of("minecraft:redstone",
+                    (4 + random.nextInt(2)) * fortuneMultiplier(fortune, random));
+        }
         return Map.of(blockId, 1);
+    }
+
+    private static int fortuneMultiplier(int fortune, RandomSource random) {
+        return fortune <= 0 ? 1 : 1 + random.nextInt(fortune + 1);
     }
 
     public static long coinReward(String blockId) {

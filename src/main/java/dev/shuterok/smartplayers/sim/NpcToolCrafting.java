@@ -4,6 +4,8 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -247,6 +249,47 @@ public final class NpcToolCrafting {
         if (itemId.contains("stone_")) return 131;
         if (itemId.contains("wooden_")) return 59;
         return 0;
+    }
+
+    /**
+     * Server-aware durability path used by live mining and off-screen combat. Vanilla's
+     * Unbreaking enchantment adjusts the damage amount before it is written to the saved gear.
+     */
+    public static boolean damageTool(NpcProfile profile, ServerLevel level) {
+        if (profile == null || level == null || profile.equippedTool == null
+                || profile.equippedTool.isBlank()) return false;
+        ItemStack stack = new NpcStoredStack(profile.equippedTool, 1,
+                profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        if (stack.isEmpty()) {
+            try {
+                var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(profile.equippedTool));
+                if (item == net.minecraft.world.item.Items.AIR) return false;
+                stack = new ItemStack(item);
+                if (stack.getMaxDamage() > 0) {
+                    stack.setDamageValue(Math.min(stack.getMaxDamage() - 1,
+                            Math.max(0, profile.equippedToolDamage)));
+                }
+            } catch (RuntimeException exception) {
+                return false;
+            }
+        }
+        int maximum = stack.getMaxDamage();
+        if (maximum <= 0) return false;
+        int adjustedDamage = EnchantmentHelper.processDurabilityChange(level, stack, 1);
+        int nextDamage = stack.getDamageValue() + Math.max(0, adjustedDamage);
+        if (nextDamage >= maximum) {
+            String broken = profile.equippedTool;
+            profile.equippedTool = "";
+            profile.equippedToolData = "";
+            profile.equippedToolDamage = 0;
+            profile.lastAction = "broke " + broken;
+            return true;
+        }
+        stack.setDamageValue(nextDamage);
+        profile.equippedToolDamage = nextDamage;
+        profile.equippedToolData = NpcStoredStack.encodeSingle(stack, level.registryAccess());
+        return false;
     }
 
     /** Applies one point of durability loss and returns true when the tool broke. */

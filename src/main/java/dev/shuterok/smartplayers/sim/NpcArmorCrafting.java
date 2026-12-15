@@ -9,6 +9,8 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -242,6 +244,35 @@ public final class NpcArmorCrafting {
                 brokeAny = true;
             } else {
                 applyWear(profile, slot, nextDamage);
+            }
+        }
+        return brokeAny;
+    }
+
+    /**
+     * Server-aware armor wear respects each piece's real Unbreaking enchantment and preserves
+     * every component in the saved ItemStack payload.
+     */
+    public static boolean damageAllPieces(NpcProfile profile, ServerLevel level) {
+        if (profile == null || level == null) return false;
+        boolean brokeAny = false;
+        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
+            String itemId = item(profile, slot);
+            if (itemId == null || itemId.isBlank()) continue;
+            ItemStack stack = equippedStack(profile, slot, level.registryAccess());
+            if (stack.isEmpty() || stack.getMaxDamage() <= 0) continue;
+            int adjustedDamage = EnchantmentHelper.processDurabilityChange(level, stack, 1);
+            int nextDamage = stack.getDamageValue() + Math.max(0, adjustedDamage);
+            if (nextDamage >= stack.getMaxDamage()) {
+                setItem(profile, slot, "");
+                setDamage(profile, slot, 0);
+                setData(profile, slot, "");
+                profile.lastAction = "broke " + itemId;
+                brokeAny = true;
+            } else {
+                stack.setDamageValue(nextDamage);
+                setDamage(profile, slot, nextDamage);
+                setData(profile, slot, NpcStoredStack.encodeSingle(stack, level.registryAccess()));
             }
         }
         return brokeAny;
