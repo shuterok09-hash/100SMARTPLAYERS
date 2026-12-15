@@ -683,8 +683,8 @@ public final class LiveNpcBrain {
             for (Animal animal : level.getEntitiesOfClass(Animal.class,
                     npc.getBoundingBox().inflate(18.0D),
                     candidate -> !candidate.isBaby()
-                            && (candidate.getType() == net.minecraft.world.entity.EntityType.COW
-                                || candidate.getType() == net.minecraft.world.entity.EntityType.MOOSHROOM)
+                            && (BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType()).getPath().equals("cow")
+                                || BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType()).getPath().equals("mooshroom"))
                             && !NpcCombatTaskWatchdog.isRejected(profile,
                                 candidate.getUUID().toString(), level.getGameTime()))) {
                 npc.setTarget(animal);
@@ -928,6 +928,7 @@ public final class LiveNpcBrain {
         if (NpcRecipeCrafting.needsObsidian(profile) && state.is(Blocks.OBSIDIAN)) return true;
         if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+            if (NpcRecipeCrafting.needsDiamonds(profile) && path.contains("diamond_ore")) return true;
             if ("miner".equals(profile.profession)
                     && (path.endsWith("_ore") || "ancient_debris".equals(path)
                         || "glowstone".equals(path))
