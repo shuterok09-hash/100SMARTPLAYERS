@@ -77,6 +77,35 @@ public final class NpcRecipeCrafting {
     }
 
     private static CraftResult findNextRecipe(ServerLevel level, NpcProfile profile) {
+        // Bow: three strings and three sticks in the vanilla shaped recipe.
+        if (profile.countItem("minecraft:bow") == 0
+                && profile.countItem("minecraft:string") >= 3
+                && profile.countItem("minecraft:stick") >= 3) {
+            List<ItemStack> grid = emptyGrid();
+            grid.set(0, new ItemStack(Items.STRING));
+            grid.set(1, new ItemStack(Items.STICK));
+            grid.set(3, new ItemStack(Items.STRING));
+            grid.set(5, new ItemStack(Items.STICK));
+            grid.set(6, new ItemStack(Items.STRING));
+            grid.set(7, new ItemStack(Items.STICK));
+            CraftResult result = recipe(level, grid);
+            if (isResult(result, Items.BOW)) return result;
+        }
+
+        // Four arrows: the vanilla flint/stick/feather vertical recipe.
+        if (profile.countItem("minecraft:bow") > 0
+                && profile.countItem("minecraft:arrow") < 8
+                && profile.countItem("minecraft:flint") > 0
+                && profile.countItem("minecraft:stick") > 0
+                && profile.countItem("minecraft:feather") > 0) {
+            List<ItemStack> grid = emptyGrid();
+            grid.set(1, new ItemStack(Items.FLINT));
+            grid.set(4, new ItemStack(Items.STICK));
+            grid.set(7, new ItemStack(Items.FEATHER));
+            CraftResult result = recipe(level, grid);
+            if (isResult(result, Items.ARROW)) return result;
+        }
+
         // Flint and steel: try the vanilla diagonal in both orientations; the recipe
         // manager decides whether the shaped/shapeless recipe matches.
         if (profile.countItem("minecraft:flint") > 0

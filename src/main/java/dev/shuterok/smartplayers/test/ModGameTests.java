@@ -4,6 +4,7 @@ import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
+import dev.shuterok.smartplayers.ai.NpcRangedCombat;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
@@ -51,6 +52,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.CropBlock;
@@ -89,6 +91,9 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_RETALIATION =
             TEST_FUNCTIONS.register("npc_combat_retaliation", () -> ModGameTests::verifyCombatRetaliation);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RANGED_COMBAT =
+            TEST_FUNCTIONS.register("npc_ranged_combat", () -> ModGameTests::verifyRangedCombat);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMANDS =
             TEST_FUNCTIONS.register("command_registration", () -> ModGameTests::verifyCommands);
@@ -180,6 +185,7 @@ public final class ModGameTests {
         registerTest(event, "world_population", POPULATION, data);
         registerTest(event, "npc_entity_spawn", ENTITY, data);
         registerTest(event, "npc_combat_retaliation", COMBAT_RETALIATION, data);
+        registerTest(event, "npc_ranged_combat", RANGED_COMBAT, data);
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
@@ -406,6 +412,51 @@ public final class ModGameTests {
                 "NPC did not make an idle hostile mob retaliate");
         require(zombie.getTarget() == npc, "hostile mob did not target the NPC after engagement");
         helper.succeed();
+    }
+
+    private static void verifyRangedCombat(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
+        level.setBlock(origin.below(), Blocks.STONE.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC entity could not be created for ranged combat test");
+        npc.initializeProfile("RangedCombatTest", -1);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected ranged-combat NPC");
+
+        net.minecraft.world.entity.monster.Monster zombie =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(zombie != null, "zombie could not be created for ranged combat test");
+        zombie.snapTo(origin.getX() + 9.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(zombie), "server rejected ranged-combat target");
+
+        NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "RangedCombatTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        require(profile.addStack(new ItemStack(Items.BOW), level.registryAccess()) == 1,
+                "NPC inventory rejected a real bow ItemStack");
+        profile.addItem("minecraft:arrow", 3);
+        float zombieHealth = zombie.getHealth();
+
+        require(NpcRangedCombat.tryFire(level, npc, profile, zombie, level.getGameTime()),
+                "NPC did not fire a real arrow at a reachable hostile target");
+        require(profile.countItem("minecraft:arrow") == 2,
+                "ranged attack did not consume exactly one arrow");
+        require(profile.richInventory.stream().anyMatch(stack -> "minecraft:bow".equals(stack.itemId)
+                        && stack.toItemStack(level.registryAccess()).getDamageValue() == 1),
+                "ranged attack did not persist actual bow durability");
+        List<Arrow> fired = level.getEntitiesOfClass(Arrow.class,
+                npc.getBoundingBox().inflate(32.0D), arrow -> arrow.getOwner() == npc);
+        require(fired.size() == 1 && fired.getFirst().getPickupItemStackOrigin().is(Items.ARROW),
+                "ranged combat did not spawn a real server-owned arrow projectile");
+
+        helper.runAfterDelay(8, () -> {
+            require(!fired.getFirst().isRemoved() && zombie.getHealth() < zombieHealth,
+                    "real arrow projectile did not damage the hostile target");
+            helper.succeed();
+        });
     }
 
     private static void verifyEntitySpawn(GameTestHelper helper) {

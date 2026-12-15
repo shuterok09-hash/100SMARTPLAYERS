@@ -125,6 +125,11 @@ public final class LiveNpcBrain {
             } else if (combatProgress) {
                 NpcTaskPlanner.renew(profile, now, 1_200L);
             }
+            if (npc.getTarget() == currentTarget
+                    && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now)) {
+                npc.getNavigation().stop();
+                data.changed();
+            }
             return;
         }
         NpcCombatTaskWatchdog.reset(profile);
