@@ -54,4 +54,14 @@ class NpcGoalScorerTest {
         assertEquals(160, NpcGoalScorer.score(builder, "food", 160));
         assertEquals(34 + 6 + 14, NpcGoalScorer.score(builder, "resource_gather", 34));
     }
+
+    @Test
+    void legacyScoreApiPreservesBasePriorityForInvalidInputs() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+
+        assertEquals(42, NpcGoalScorer.score(profile, null, 42));
+        assertEquals(42, NpcGoalScorer.score(profile, "", 42));
+        assertEquals(-2, NpcGoalScorer.score(profile, "food", -2));
+        assertEquals(42, NpcGoalScorer.score(null, "food", 42));
+    }
 }
