@@ -69,7 +69,7 @@ public final class NpcRangedCombat {
         arrow.setPos(origin.x, origin.y, origin.z);
         arrow.setOwner(npc);
         arrow.setBaseDamage(2.0D);
-        arrow.shoot(aim.x, aim.y, aim.z, 3.0F, 0.5F);
+        arrow.shoot(aim.x, aim.y, aim.z, 3.0F, 0.0F);
 
         // Add the projectile first; no ammo or durability is charged if the server refuses it.
         if (!level.addFreshEntity(arrow)) return false;

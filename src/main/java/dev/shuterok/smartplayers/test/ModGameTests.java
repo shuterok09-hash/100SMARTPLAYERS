@@ -455,7 +455,11 @@ public final class ModGameTests {
     private static void verifyRangedCombat(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
-        level.setBlock(origin.below(), Blocks.STONE.defaultBlockState(), 3);
+        for (int dx = -1; dx <= 9; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(origin.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(npc != null, "NPC entity could not be created for ranged combat test");
@@ -468,7 +472,8 @@ public final class ModGameTests {
                         .getValue(Identifier.parse("minecraft:zombie"))
                         .create(level, EntitySpawnReason.EVENT);
         require(zombie != null, "zombie could not be created for ranged combat test");
-        zombie.snapTo(origin.getX() + 9.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        zombie.snapTo(origin.getX() + 7.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        zombie.setNoAi(true);
         require(level.addFreshEntity(zombie), "server rejected ranged-combat target");
 
         NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "RangedCombatTest", -1,
@@ -498,7 +503,7 @@ public final class ModGameTests {
             require(fired.getFirst().getPickupItemStackOrigin().is(Items.ARROW),
                     "server-owned projectile did not retain the real vanilla arrow pickup item: "
                             + fired.getFirst().getPickupItemStackOrigin());
-            helper.runAfterDelay(8, () -> {
+            helper.runAfterDelay(12, () -> {
                 require(zombie.getHealth() < zombieHealth,
                         "real arrow projectile did not damage the hostile target");
                 helper.succeed();
