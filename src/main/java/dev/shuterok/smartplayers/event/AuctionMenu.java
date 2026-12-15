@@ -5,6 +5,7 @@ import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.data.AuctionListing;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.market.NpcMarketEconomy;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -210,8 +211,12 @@ public final class AuctionMenu extends ChestMenu {
             ItemStack stack = decode(listing.stackData);
             if (stack.isEmpty()) continue;
             String name = stack.getHoverName().getString();
+            long remainingTicks = listing.expiresAtTick <= 0L ? NpcMarketEconomy.LISTING_LIFETIME_TICKS
+                    : Math.max(0L, listing.expiresAtTick - viewer.level().getGameTime());
+            long remainingDays = Math.max(1L, (remainingTicks + 23_999L) / 24_000L);
             stack.set(DataComponents.CUSTOM_NAME, Component.literal(
-                    name + " | " + listing.price + " coins | " + listing.sellerName));
+                    name + " | " + listing.price + " coins | " + listing.sellerName
+                            + " | осталось " + remainingDays + " дн."));
             display.setItem(visibleListingIds.size(), stack);
             visibleListingIds.add(listing.id);
         }
@@ -309,6 +314,9 @@ public final class AuctionMenu extends ChestMenu {
     private void renderMailbox() {
         view = View.MAILBOX;
         clearDisplay();
+        for (String message : data().drainMailboxMessages(viewer.getUUID().toString())) {
+            viewer.sendSystemMessage(Component.literal("[Аукцион] " + message));
+        }
         List<String> inbox = data().mailboxItems(viewer.getUUID().toString());
         int pages = Math.max(1, (inbox.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         page = Math.min(page, pages - 1);
@@ -355,11 +363,20 @@ public final class AuctionMenu extends ChestMenu {
             renderMarket();
             return;
         }
-        paySeller(data, listing, listing.price);
+        long proceeds = NpcMarketEconomy.sellerProceeds(listing.price);
+        paySeller(data, listing, proceeds);
+        NpcMarketEconomy.recordTrade(data,
+                BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),
+                stack.getCount(), viewer.level().getGameTime());
+        data.addMailboxMessage(listing.sellerUuid, "Продан лот #" + listing.id + ": "
+                + stack.getCount() + "x " + stack.getHoverName().getString()
+                + "; начислено " + proceeds + " coins после комиссии.");
         deliverOrMailbox(data, stack);
+        data.addMailboxMessage(viewer.getUUID().toString(), "Покупка лота #" + listing.id
+                + " завершена за " + listing.price + " coins.");
         data.changed();
         viewer.sendSystemMessage(Component.literal("Покупка #" + listing.id + " завершена за "
-                + listing.price + " coins."));
+                + listing.price + " coins; продавец получил " + proceeds + "."));
         renderMarket();
     }
 
@@ -382,6 +399,8 @@ public final class AuctionMenu extends ChestMenu {
             return;
         }
         deliverOrMailbox(data, stack);
+        data.addMailboxMessage(viewer.getUUID().toString(), "Лот #" + listing.id
+                + " снят; предмет возвращён.");
         data.changed();
         viewer.sendSystemMessage(Component.literal("Лот снят; предмет возвращён или помещён в почту."));
         renderMyListings();
@@ -423,9 +442,7 @@ public final class AuctionMenu extends ChestMenu {
     private static void paySeller(SmartPlayersSavedData data, AuctionListing listing, long amount) {
         NpcProfile npcSeller = data.profile(listing.sellerUuid);
         if (npcSeller != null) {
-            npcSeller.coins = SmartPlayersSavedData.saturatingAdd(
-                    npcSeller.coins, amount, Long.MAX_VALUE / 2L);
-            data.changed();
+            data.addNpcCoins(npcSeller.uuid, amount);
             return;
         }
         try {
