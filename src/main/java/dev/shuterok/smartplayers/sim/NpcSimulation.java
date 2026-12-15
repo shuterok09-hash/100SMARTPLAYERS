@@ -233,23 +233,40 @@ public final class NpcSimulation {
      * Returns null when the profile is dead, its chunk is unavailable, or its UUID is already present.
      */
     public static SmartPlayerEntity materializeNpcEntity(ServerLevel level, NpcProfile profile) {
-        if (level == null || profile == null || !profile.alive || profile.uuid == null) return null;
+        if (level == null || profile == null || !profile.alive || profile.uuid == null) {
+            if (profile != null) profile.lastAction = "materialization rejected: profile is not alive or has no UUID";
+            return null;
+        }
         UUID npcUuid;
         try {
             npcUuid = UUID.fromString(profile.uuid);
         } catch (IllegalArgumentException exception) {
+            profile.lastAction = "materialization rejected: invalid NPC UUID";
             return null;
         }
-        if (level.getEntity(npcUuid) != null) return null;
+        if (level.getEntity(npcUuid) != null) {
+            profile.lastAction = "materialization skipped: NPC UUID already exists in this level";
+            return null;
+        }
         BlockPos pos = findSafeSpawnPosition(level, profile.x, profile.y, profile.z);
-        return pos == null ? null : spawnNpcAt(level, profile, npcUuid, pos);
+        if (pos == null) {
+            profile.lastAction = "materialization deferred: no safe position in already-loaded chunks";
+            return null;
+        }
+        return spawnNpcAt(level, profile, npcUuid, pos);
     }
 
     private static SmartPlayerEntity spawnNpcAt(ServerLevel level, NpcProfile profile,
                                                  UUID npcUuid, BlockPos pos) {
-        if (level.getEntity(npcUuid) != null) return null;
+        if (level.getEntity(npcUuid) != null) {
+            profile.lastAction = "materialization skipped: NPC UUID became occupied";
+            return null;
+        }
         SmartPlayerEntity entity = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-        if (entity == null) return null;
+        if (entity == null) {
+            profile.lastAction = "materialization failed: registered entity factory returned null";
+            return null;
+        }
         profile.x = pos.getX();
         profile.y = pos.getY();
         profile.z = pos.getZ();
@@ -258,7 +275,12 @@ public final class NpcSimulation {
         entity.snapTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
         entity.setHealth(Math.max(1.0F, Math.min(20.0F, profile.health)));
         LiveNpcBrain.restoreEquipment(entity, profile);
-        return level.addFreshEntity(entity) ? entity : null;
+        if (!level.addFreshEntity(entity)) {
+            profile.lastAction = "materialization failed: ServerLevel rejected the entity at " + pos;
+            return null;
+        }
+        profile.lastAction = "materialized " + profile.name + " at " + pos;
+        return entity;
     }
 
     /** Finds a safe spawn only in chunks which are already naturally loaded. */
