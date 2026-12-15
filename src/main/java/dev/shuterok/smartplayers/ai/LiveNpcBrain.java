@@ -39,6 +39,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
@@ -110,16 +111,16 @@ public final class LiveNpcBrain {
         }
         if (currentTarget == null) acquireHostileTarget(level, npc, profile, data);
         currentTarget = npc.getTarget();
+        if (currentTarget instanceof Mob hostile && currentTarget instanceof Enemy
+                && !NpcCombatEngagement.engageUnclaimedEnemy(npc, hostile)) {
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            NpcCombatTaskWatchdog.reset(profile);
+            profile.lastAction = "left a hostile mob already engaged by another entity";
+            data.changed();
+            currentTarget = null;
+        }
         if (currentTarget != null) {
-            if (currentTarget instanceof Mob hostile && currentTarget instanceof Enemy
-                    && !NpcCombatEngagement.engageUnclaimedEnemy(npc, hostile)) {
-                npc.setTarget(null);
-                npc.getNavigation().stop();
-                NpcCombatTaskWatchdog.reset(profile);
-                profile.lastAction = "left a hostile mob already engaged by another entity";
-                data.changed();
-                return;
-            }
             NpcTaskPlanner.activate(profile, "combat", now);
             boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
                     currentTarget.getUUID().toString(), currentTarget.getHealth(),
@@ -650,8 +651,10 @@ public final class LiveNpcBrain {
             }
         }
 
-        // Include flying and otherwise non-Monster hostile mobs (for example Ghasts)
-        // while leaving ordinary Piglins available for real gold barter.
+        // Nether-only acquisition for hostile Enemy classes outside Monster (Hoglins,
+        // Ghasts and other flying/brain-driven threats). The Overworld keeps the proven
+        // Monster target goal and the generic scan never selects ordinary Piglins.
+        if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())) {
         for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(32.0D),
                 candidate -> candidate != npc && candidate.isAlive()
                         && candidate instanceof Enemy
@@ -662,6 +665,7 @@ public final class LiveNpcBrain {
             npc.setTarget(hostile);
             profile.lastAction = "engaging hostile " + hostile.getName().getString();
             return true;
+        }
         }
 
         for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
