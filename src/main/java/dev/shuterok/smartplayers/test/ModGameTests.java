@@ -918,12 +918,30 @@ public final class ModGameTests {
                     "resource planner did not select the tree one block above the NPC; target="
                             + lowerSelection.target() + ", expected=" + lowerTree
                             + ", reason=" + lowerSelection.reason());
-        } finally {
+
+            // Let the real entity tick, navigate and execute its harvesting action.
+            // At least one real log must enter the persistent inventory, and the NPC
+            // must not remain indefinitely parked beside the trunk without breaking it.
+            helper.runAfterDelay(220, () -> {
+                try {
+                    require(profile.totalLogs() > 0,
+                            "NPC reached or selected the tree but did not collect any real logs; lastAction="
+                                    + profile.lastAction);
+                    require(!level.getBlockState(lowerTree).is(Blocks.OAK_LOG),
+                            "NPC did not harvest the selected tree block; lastAction=" + profile.lastAction);
+                } finally {
+                    npc.discard();
+                    data.profiles.remove(profile.uuid);
+                    data.changed();
+                }
+                helper.succeed();
+            });
+        } catch (RuntimeException exception) {
             npc.discard();
             data.profiles.remove(profile.uuid);
             data.changed();
+            throw exception;
         }
-        helper.succeed();
     }
 
     private static void verifyNavigationProgressRequiresApproach(GameTestHelper helper) {
