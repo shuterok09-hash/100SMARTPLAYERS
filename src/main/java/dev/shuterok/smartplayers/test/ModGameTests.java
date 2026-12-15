@@ -1108,6 +1108,44 @@ public final class ModGameTests {
                         "minecraft:enchanted_book".equals(stack.itemId)),
                 "anvil did not consume the used enchanted book");
 
+        // Stone tools are repaired with actual cobblestone at the real anvil.
+        ItemStack stonePickaxe = new ItemStack(Items.STONE_PICKAXE);
+        stonePickaxe.setDamageValue(100);
+        profile.equippedTool = "minecraft:stone_pickaxe";
+        profile.equippedToolDamage = stonePickaxe.getDamageValue();
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(
+                stonePickaxe, level.registryAccess());
+        profile.addItem("minecraft:cobblestone", 1);
+        require(NpcEquipmentProgression.canProgress(level, profile),
+                "NPC with damaged stone tools and cobblestone was not eligible for anvil repair");
+        require(NpcEquipmentProgression.workAtFacility(level, profile),
+                "real anvil did not repair the stone pickaxe with cobblestone");
+        ItemStack repairedStone = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        require(repairedStone.getDamageValue() < 100
+                        && profile.countItem("minecraft:cobblestone") == 0,
+                "stone tool repair did not restore durability or consume its real repair material");
+
+        // Wooden tools use an actual plank from the inventory rather than free repair.
+        ItemStack woodenPickaxe = new ItemStack(Items.WOODEN_PICKAXE);
+        woodenPickaxe.setDamageValue(50);
+        profile.equippedTool = "minecraft:wooden_pickaxe";
+        profile.equippedToolDamage = woodenPickaxe.getDamageValue();
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(
+                woodenPickaxe, level.registryAccess());
+        profile.addItem("minecraft:oak_planks", 1);
+        require(NpcEquipmentProgression.canProgress(level, profile),
+                "NPC with damaged wooden tools and planks was not eligible for anvil repair");
+        require(NpcEquipmentProgression.workAtFacility(level, profile),
+                "real anvil did not repair the wooden pickaxe with planks");
+        ItemStack repairedWooden = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        require(repairedWooden.getDamageValue() < 50
+                        && profile.countItem("minecraft:oak_planks") == 0,
+                "wooden tool repair did not restore durability or consume its real plank");
+
         helper.succeed();
     }
 

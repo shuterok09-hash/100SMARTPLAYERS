@@ -1020,6 +1020,12 @@ public final class NpcNetherExpedition {
         int preferredY = Math.max(minY, Math.min(maxY, origin.getY()));
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
+        List<net.minecraft.world.entity.Mob> nearbyHostiles = level.getEntitiesOfClass(
+                net.minecraft.world.entity.Mob.class,
+                new AABB(nextX - 7.0D, preferredY - 27.0D, nextZ - 7.0D,
+                        nextX + 8.0D, preferredY + 28.0D, nextZ + 8.0D),
+                entity -> entity.isAlive()
+                        && entity instanceof net.minecraft.world.entity.monster.Enemy);
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 int x = nextX + dx;
@@ -1038,15 +1044,15 @@ public final class NpcNetherExpedition {
 
                         String biomeId = level.getBiome(feet).unwrapKey()
                                 .map(key -> key.identifier().toString()).orElse("");
-                        int nearbyHostiles = level.getEntitiesOfClass(
-                                net.minecraft.world.entity.Mob.class,
-                                new AABB(feet).inflate(4.0D, 3.0D, 4.0D),
-                                entity -> entity.isAlive()
-                                        && entity instanceof net.minecraft.world.entity.monster.Enemy).size();
+                        int nearbyHostileCount = 0;
+                        for (net.minecraft.world.entity.Mob hostile : nearbyHostiles) {
+                            if (hostile.distanceToSqr(feet.getX() + 0.5D, feet.getY() + 0.5D,
+                                    feet.getZ() + 0.5D) <= 36.0D) nearbyHostileCount++;
+                        }
                         double horizontalPenalty = (dx * dx + dz * dz) * 4.0D;
                         double heightPenalty = Math.abs(candidateY - targetY) * 0.2D;
                         double biomePenalty = netherBiomeRisk(biomeId);
-                        double hostilePenalty = nearbyHostiles * 16.0D;
+                        double hostilePenalty = nearbyHostileCount * 16.0D;
                         double score = horizontalPenalty + heightPenalty + biomePenalty + hostilePenalty;
                         if (score < bestScore) {
                             best = feet;
