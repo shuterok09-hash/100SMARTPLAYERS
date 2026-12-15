@@ -70,6 +70,9 @@ public final class NpcFurnaceProcessing {
                 if (!stack.isEmpty() && furnace.canPlaceItem(INPUT_SLOT, stack)
                         && profile.takeItem(raw, stack.getCount())) {
                     furnace.setItem(INPUT_SLOT, stack);
+                    furnace.setChanged();
+                    level.sendBlockUpdated(furnace.getBlockPos(), furnace.getBlockState(),
+                            furnace.getBlockState(), 3);
                     profile.lastAction = "loaded " + raw + " into the real home furnace";
                     return true;
                 }
@@ -84,6 +87,9 @@ public final class NpcFurnaceProcessing {
                 if (!stack.isEmpty() && furnace.canPlaceItem(FUEL_SLOT, stack)
                         && profile.takeItem(fuelId, 1)) {
                     furnace.setItem(FUEL_SLOT, stack);
+                    furnace.setChanged();
+                    level.sendBlockUpdated(furnace.getBlockPos(), furnace.getBlockState(),
+                            furnace.getBlockState(), 3);
                     profile.lastAction = "fuelled the real home furnace with " + fuelId;
                     return true;
                 }

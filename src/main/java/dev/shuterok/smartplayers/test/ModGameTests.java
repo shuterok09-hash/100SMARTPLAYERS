@@ -176,6 +176,12 @@ public final class ModGameTests {
         );
         registerTest(event, "npc_100_profile_survival_soak", SIMULATION_SOAK, simulationSoakData);
 
+        TestData<Holder<TestEnvironmentDefinition<?>>> equipmentData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
+        );
+        TestData<Holder<TestEnvironmentDefinition<?>>> furnaceData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
+        );
         TestData<Holder<TestEnvironmentDefinition<?>>> deathRespawnData = new TestData<>(
                 environment, Identifier.withDefaultNamespace("empty"), 1_500, 0, true
         );
@@ -183,8 +189,8 @@ public final class ModGameTests {
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
-        registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, data);
-        registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, data);
+        registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, equipmentData);
+        registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
@@ -709,9 +715,13 @@ public final class ModGameTests {
         ItemStack netherite = new dev.shuterok.smartplayers.data.NpcStoredStack(
                 profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
                 .toItemStack(level.registryAccess());
+        double originalWear = (double) wornPickaxe.getDamageValue() / wornPickaxe.getMaxDamage();
+        double upgradedWear = (double) netherite.getDamageValue() / netherite.getMaxDamage();
         require(!netherite.isEmpty() && netherite.getDamageValue() > 0
-                        && netherite.getDamageValue() < 300,
-                "smithing did not preserve proportional equipment wear");
+                        && Math.abs(originalWear - upgradedWear) < 0.005D,
+                "smithing did not preserve proportional equipment wear: original="
+                        + originalWear + ", upgraded=" + upgradedWear
+                        + ", damage=" + netherite.getDamageValue() + "/" + netherite.getMaxDamage());
         require(profile.countItem("minecraft:netherite_upgrade_smithing_template") == 0
                         && profile.countItem("minecraft:netherite_ingot") == 0,
                 "smithing did not consume the actual template and netherite ingot");
@@ -782,10 +792,12 @@ public final class ModGameTests {
         require(furnace.getItem(1).is(Items.COAL),
                 "furnace fuel slot does not contain the consumed coal");
 
-        helper.runAfterDelay(210, () -> {
+        helper.runAfterDelay(260, () -> {
             require(furnace.getItem(2).is(Items.IRON_INGOT)
                             && furnace.getItem(2).getCount() == 1,
-                    "vanilla furnace did not smelt raw iron into a real iron ingot");
+                    "vanilla furnace did not smelt raw iron into a real iron ingot; input="
+                            + furnace.getItem(0) + ", fuel=" + furnace.getItem(1)
+                            + ", output=" + furnace.getItem(2));
             require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
                     "NPC could not collect the furnace's real iron ingot output");
             require(profile.countItem("minecraft:iron_ingot") == 1,
