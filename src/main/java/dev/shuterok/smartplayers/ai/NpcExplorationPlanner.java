@@ -6,16 +6,13 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcBiomeResources;
 import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
-import dev.shuterok.smartplayers.sim.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
@@ -220,7 +217,8 @@ public final class NpcExplorationPlanner {
             }
         }
 
-        AABB threatArea = new AABB(center).inflate(10.0D, 5.0D, 10.0D);
+        AABB threatArea = new AABB(center.getX() - 10.0D, center.getY() - 5.0D, center.getZ() - 10.0D,
+                center.getX() + 11.0D, center.getY() + 6.0D, center.getZ() + 11.0D);
         int threats = level.getEntitiesOfClass(Mob.class, threatArea,
                 mob -> mob.isAlive() && mob instanceof Enemy).size();
         int risk = biomeRisk(biome) + Math.min(4, hazards) * 7;
