@@ -170,11 +170,12 @@ public final class NpcFurnaceProcessing {
         // Preserve the earlier three-ingot pickaxe chain and also fuel the longer
         // strategic iron-armor chain. The goal only asks for fuel while iron remains
         // to be converted; an already fuelled real furnace is left alone.
+        int processedIron = profile.countItem("minecraft:iron_ingot")
+                + pendingFurnaceIronIngotCount(level, profile);
         boolean needsArmorIron = dev.shuterok.smartplayers.ai.NpcStrategicPlanner.hasIronArmorGoal(profile)
-                && profile.countItem("minecraft:iron_ingot")
-                    < dev.shuterok.smartplayers.sim.NpcArmorCrafting.missingIronIngots(profile);
+                && processedIron < dev.shuterok.smartplayers.sim.NpcArmorCrafting.missingIronIngots(profile);
         boolean needsMiningIron = dev.shuterok.smartplayers.sim.NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
-                && profile.countItem("minecraft:iron_ingot") < 3;
+                && processedIron < 3;
         if (!needsArmorIron && !needsMiningIron) return false;
         // A live NPC must have an actual built furnace before mining fuel for it.
         // Virtual/off-screen planning passes a null level and burns its persisted fuel counter.
