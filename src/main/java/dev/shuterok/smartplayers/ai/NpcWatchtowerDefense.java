@@ -39,7 +39,7 @@ public final class NpcWatchtowerDefense {
                 tower.getY() + VERTICAL_RADIUS + 1.0D, tower.getZ() + HORIZONTAL_RADIUS + 1.0D);
         Mob threat = level.getEntitiesOfClass(Mob.class, bounds,
                         mob -> mob.isAlive() && mob instanceof Enemy
-                                && !(mob instanceof Piglin && NpcNetherExpedition.protectsPiglins(profile))
+                                && !(mob instanceof Piglin)
                                 && NpcDimensionPolicy.withinTravelBounds(
                                         level.dimension().identifier().toString(),
                                         mob.blockPosition().getX(), mob.blockPosition().getZ())

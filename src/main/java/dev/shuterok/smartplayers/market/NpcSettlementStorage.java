@@ -34,8 +34,12 @@ public final class NpcSettlementStorage {
     }
 
     public static boolean hasStorage(NpcProfile profile) {
-        return profile != null && (hasBuiltWarehouse(profile)
-                || profile.homeFurnished && built(profile, "home_chest"));
+        if (profile == null) return false;
+        return hasBuiltWarehouse(profile) || profile.homeFurnished && built(profile, "home_chest")
+                || NpcSettlementBuilder.hasBuiltFacility(profile, "sawmill")
+                || NpcSettlementBuilder.hasBuiltFacility(profile, "stable")
+                || NpcSettlementBuilder.hasBuiltFacility(profile, "farmstead")
+                || NpcSettlementBuilder.hasBuiltFacility(profile, "market");
     }
 
     private static boolean hasBuiltWarehouse(NpcProfile profile) {

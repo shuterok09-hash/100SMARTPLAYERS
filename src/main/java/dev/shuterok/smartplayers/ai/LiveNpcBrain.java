@@ -93,6 +93,9 @@ public final class LiveNpcBrain {
             if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
             NpcFarming.workFarm(level, profile);
         }
+        if (atHomeDimension && "hunter".equals(profile.profession)) {
+            NpcStableManager.tick(level, profile);
+        }
         maintainHunger(level, npc, profile);
         long now = level.getGameTime();
         NpcNetherExpedition.preparePortalMaterials(level, npc, profile);

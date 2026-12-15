@@ -140,6 +140,10 @@ public final class NpcMarketDemand {
             return ("hunter".equals(profession) || "guard".equals(profession))
                     && buyer.countItem(itemId) == 0 ? 1 : 0;
         }
+        if ("minecraft:wheat".equals(itemId)) {
+            return NpcSettlementBuilder.hasBuiltFacility(buyer, "stable")
+                    ? Math.max(0, 8 - buyer.countItem(itemId)) : 0;
+        }
         if ("minecraft:string".equals(itemId)) {
             return "hunter".equals(profession) || "trader".equals(profession)
                     ? Math.max(0, 6 - buyer.countItem(itemId)) : 0;
