@@ -163,7 +163,7 @@ public final class ModGameTests {
         registerTest(event, "simulation_ticks", TICK, data);
 
         TestData<Holder<TestEnvironmentDefinition<?>>> simulationSoakData = new TestData<>(
-                environment, Identifier.withDefaultNamespace("empty"), 2_500, 0, true
+                environment, Identifier.withDefaultNamespace("empty"), 12_500, 0, true
         );
         registerTest(event, "npc_100_profile_survival_soak", SIMULATION_SOAK, simulationSoakData);
 
@@ -1604,8 +1604,8 @@ public final class ModGameTests {
     }
 
     /**
-     * Exercises the real server tick hook for long enough to cycle the full 100-NPC
-     * offline cursor repeatedly, then checks inventory bounds and a persisted snapshot.
+     * Exercises ten in-game minutes of the real server tick hook, cycling the full
+     * 100-NPC offline cursor repeatedly before checking survival and persistence invariants.
      */
     private static void verifySimulationSoak(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -1614,7 +1614,7 @@ public final class ModGameTests {
         data.profiles.forEach((id, profile) -> startingDecisions.put(id, profile.decisions));
         long startTick = level.getGameTime();
 
-        helper.runAfterDelay(2_400, () -> {
+        helper.runAfterDelay(12_000, () -> {
             SmartPlayersSavedData current = SmartPlayersSavedData.get(level.getServer());
             require(current.profiles.size() == NpcSimulation.NPC_COUNT,
                     "long-running simulation changed the 100-NPC population");
