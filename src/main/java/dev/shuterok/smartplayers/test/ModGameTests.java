@@ -369,13 +369,20 @@ public final class ModGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
         require(data.populationCreated, "populationCreated was not set during ServerStartedEvent");
-        require(data.profiles.size() == 100,
-                "expected exactly 100 NPC profiles, got " + data.profiles.size());
+        long realPopulation = data.profiles.values().stream()
+                .filter(profile -> profile != null
+                        && !"true".equals(profile.structureSites.get("gametest_fixture")))
+                .count();
+        require(realPopulation == NpcSimulation.NPC_COUNT,
+                "expected exactly " + NpcSimulation.NPC_COUNT + " world NPC profiles, got "
+                        + realPopulation + " (total SavedData profiles including temporary GameTest fixtures: "
+                        + data.profiles.size() + ")");
         require(data.npcClansSeeded, "initial NPC clans were not seeded");
 
         Set<String> names = new HashSet<>();
         for (var entry : data.profiles.entrySet()) {
             NpcProfile profile = entry.getValue();
+            if (profile != null && "true".equals(profile.structureSites.get("gametest_fixture"))) continue;
             require(profile != null, "null NPC profile in saved data");
             require(entry.getKey().equals(profile.uuid), "profile map key does not match NPC UUID");
             require(names.add(profile.name), "duplicate NPC name: " + profile.name);
@@ -630,6 +637,7 @@ public final class ModGameTests {
 
         NpcProfile profile = new NpcProfile(UUID.randomUUID().toString(), "Pickup Test NPC", -1,
                 floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
         data.profiles.put(profile.uuid, profile);
         java.util.UUID npcId = UUID.fromString(profile.uuid);
         npc.setUUID(npcId);
@@ -1189,8 +1197,11 @@ public final class ModGameTests {
         require(nether != null, "vanilla Nether server level was not available");
 
         BlockPos floor = new BlockPos(0, 63, 0);
-        // Keep only the test fixture's Nether chunk naturally available. Production code
-        // still checks hasChunkAt and never force-loads or tickets a chunk.
+        // This fixture intentionally operates at Nether spawn rather than the remote
+        // Overworld GameTest marker. Load the one test chunk explicitly so vanilla
+        // EntityManager keeps the Piglin and NPC registered during subsequent ticks.
+        // Production expedition code never requests this chunk load.
+        nether.getChunkAt(floor);
         for (int dx = -4; dx <= 6; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 nether.setBlock(floor.offset(dx, 0, dz), Blocks.BLACKSTONE.defaultBlockState(), 3);
@@ -1413,6 +1424,7 @@ public final class ModGameTests {
                         && "Field-tested helmet".equals(equippedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
                 "equipped armor did not retain its custom name component");
 
+        profile.structureSites.put("gametest_fixture", "true");
         data.profiles.put(profile.uuid, profile);
         data.markNpcDead(profile.uuid, "combat");
         require(profile.richInventory.isEmpty(), "death did not detach the old-life rich inventory");
@@ -2205,6 +2217,7 @@ public final class ModGameTests {
                 .encodeSingle(oldHelmet, level.registryAccess());
         require(!profile.helmetData.isBlank(), "could not encode old-life named helmet");
 
+        profile.structureSites.put("gametest_fixture", "true");
         liveData.profiles.put(npcId, profile);
         long deathTick = level.getGameTime();
         liveData.markNpcDead(npcId, "gametest", deathTick);

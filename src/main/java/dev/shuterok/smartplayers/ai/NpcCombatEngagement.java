@@ -29,11 +29,6 @@ public final class NpcCombatEngagement {
         return engageUnclaimedEnemy(npc, monster);
     }
 
-    /**
-     * Reasserts a deliberate NPC-vs-Hoglin engagement after the Hoglin's own Brain tick.
-     * Vanilla Hoglin sensors only accept players and piglins as candidates, so they can clear
-     * an otherwise valid SmartPlayerEntity target before the NPC's slower scheduled brain runs.
-     */
     /** Reasserts tracked Hoglin fights after every loaded level has completed its tick. */
     public static void retainTrackedHoglinTargets(net.minecraft.server.MinecraftServer server) {
         if (server == null || HOG_LIN_TARGETS.isEmpty()) return;
@@ -65,15 +60,11 @@ public final class NpcCombatEngagement {
             return;
         }
 
-        LivingEntity brainTarget = hoglin.getBrain()
-                .getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null);
-        if (brainTarget != null && brainTarget.isAlive() && brainTarget != npc) {
-            HOG_LIN_TARGETS.remove(hoglin);
-            return;
-        }
-
-        // HoglinAi may clear its memory every sensor pass because SmartPlayerEntity is
-        // not a vanilla Player/Piglin. Reassert both sides of the combat pair after AI ticks.
+        // Vanilla HoglinAi periodically selects a different candidate or clears
+        // ATTACK_TARGET because SmartPlayerEntity is not a Player/Piglin. Once this
+        // engagement was explicitly claimed, that intermediate Brain value must not
+        // revoke the NPC's live combat contract. The NPC's own different target above
+        // remains the authoritative cancellation signal.
         npc.setTarget(hoglin);
         hoglin.setTarget(npc);
         hoglin.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, npc);
