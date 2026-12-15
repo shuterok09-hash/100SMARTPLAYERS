@@ -103,9 +103,12 @@ public final class NpcPathfindingEngine {
     private static final int SEARCH_VERTICAL = 5;
     private static final int MAX_EXPANSIONS = 1_440;
     private static final int MAX_SEARCHES_PER_SERVER_TICK = 12;
+    private static final int MAX_ROUTE_PREVIEWS_PER_SERVER_TICK = 8;
     private static final int NAVIGATION_BREAK_WORK_TICKS = 3;
     private static long budgetTick = Long.MIN_VALUE;
     private static int searchesThisTick;
+    private static long previewBudgetTick = Long.MIN_VALUE;
+    private static int previewsThisTick;
 
     private static List<SupportMaterial> supportMaterials() {
         // Do not touch the Blocks registry from a class initializer: JUnit loads policy
@@ -294,6 +297,20 @@ public final class NpcPathfindingEngine {
         }
         if (searchesThisTick >= MAX_SEARCHES_PER_SERVER_TICK) return false;
         searchesThisTick++;
+        return true;
+    }
+
+    /**
+     * Target-ranking previews use a separate, smaller budget. A diagnostic A* search must
+     * never consume the slots reserved for real navigation steps already requested by NPCs.
+     */
+    private static boolean takePreviewBudget(long now) {
+        if (previewBudgetTick != now) {
+            previewBudgetTick = now;
+            previewsThisTick = 0;
+        }
+        if (previewsThisTick >= MAX_ROUTE_PREVIEWS_PER_SERVER_TICK) return false;
+        previewsThisTick++;
         return true;
     }
 
@@ -608,7 +625,7 @@ public final class NpcPathfindingEngine {
                 || !level.hasChunkAt(target)) {
             return new RoutePreviewResult(null, false);
         }
-        if (!takeSearchBudget(level.getGameTime())) {
+        if (!takePreviewBudget(level.getGameTime())) {
             return new RoutePreviewResult(null, true);
         }
         return new RoutePreviewResult(findRoute(level, npc, profile, target, null, mode), false);
