@@ -170,17 +170,12 @@ public final class LiveNpcBrain {
             NpcActionExecutor.executeConstructionTask(level, npc, profile, data, now);
             return;
         }
-
-        if ("starter_home".equals(selectedTask) && needsStarterHome) {
-            boolean started = NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
-            if (started && NpcHouseBuilder.isConstructing(profile)) {
-                NpcTaskPlanner.renew(profile, now, 1_200L);
-            } else {
-                NpcTaskPlanner.fail(profile, now);
-            }
-            data.changed();
-            return;
-        }
+        NpcActionExecutor.Result constructionProject = NpcActionExecutor.executeConstructionProject(
+                level, npc, profile, data, now, selectedTask,
+                ("starter_home".equals(selectedTask) && needsStarterHome)
+                        || ("house_upgrade".equals(selectedTask) && needsHouseUpgrade)
+                        || ("facility_build".equals(selectedTask) && needsFacility));
+        if (constructionProject.handled()) return;
 
         // A completed house is not considered livable until the NPC has crafted and
         // installed its bed, storage, workbench, furnace and lighting from real materials.
@@ -224,24 +219,6 @@ public final class LiveNpcBrain {
                         }
                     }
                 }
-            }
-        }
-
-        if ("house_upgrade".equals(selectedTask) && profile.homeFurnished && !profile.virtualHomePending
-                && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
-            NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
-            if (NpcHouseBuilder.isConstructing(profile)) {
-                NpcActionExecutor.executeConstructionTask(level, npc, profile, data, now);
-                return;
-            }
-        }
-
-        if ("facility_build".equals(selectedTask) && profile.homeFurnished && !profile.virtualHomePending
-                && !NpcSettlementBuilder.nextFacilityId(profile).isBlank()) {
-            NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
-            if (NpcSettlementBuilder.isConstructing(profile)) {
-                NpcActionExecutor.executeConstructionTask(level, npc, profile, data, now);
-                return;
             }
         }
 
