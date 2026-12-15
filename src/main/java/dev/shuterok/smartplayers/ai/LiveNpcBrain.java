@@ -718,6 +718,9 @@ public final class LiveNpcBrain {
     private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
+        int heldToolTier = npc.getMainHandItem().isEmpty() ? 0
+                : NpcToolCrafting.tierOf(BuiltInRegistries.ITEM.getKey(
+                        npc.getMainHandItem().getItem()).toString());
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
@@ -730,8 +733,7 @@ public final class LiveNpcBrain {
                     if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
                     String path = BuiltInRegistries.BLOCK.getKey(
                             level.getBlockState(candidate).getBlock()).getPath();
-                    if ("ancient_debris".equals(path)
-                            && NpcToolCrafting.tierOf(profile.equippedTool) < 4) continue;
+                    if ("ancient_debris".equals(path) && heldToolTier < 4) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
