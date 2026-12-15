@@ -91,6 +91,37 @@ public final class NpcRecipeCrafting {
             }
         }
 
+        // Bow: use the actual vanilla diagonal recipe. The stored result keeps its
+        // damage and component payload in richInventory.
+        if (profile.countItem("minecraft:bow") == 0
+                && profile.countItem("minecraft:string") >= 3
+                && profile.countItem("minecraft:stick") >= 3) {
+            List<ItemStack> grid = emptyGrid();
+            grid.set(1, new ItemStack(Items.STICK));
+            grid.set(2, new ItemStack(Items.STRING));
+            grid.set(3, new ItemStack(Items.STICK));
+            grid.set(5, new ItemStack(Items.STRING));
+            grid.set(7, new ItemStack(Items.STICK));
+            grid.set(8, new ItemStack(Items.STRING));
+            CraftResult result = recipe(level, grid);
+            if (isResult(result, Items.BOW)) return result;
+        }
+
+        // Four arrows per real vanilla recipe; hunters retain an ammunition reserve.
+        if ("hunter".equals(profile.profession)
+                && profile.countItem("minecraft:bow") > 0
+                && profile.countItem("minecraft:arrow") < 32
+                && profile.countItem("minecraft:flint") > 0
+                && profile.countItem("minecraft:stick") > 0
+                && profile.countItem("minecraft:feather") > 0) {
+            List<ItemStack> grid = emptyGrid();
+            grid.set(0, new ItemStack(Items.FLINT));
+            grid.set(3, new ItemStack(Items.STICK));
+            grid.set(6, new ItemStack(Items.FEATHER));
+            CraftResult result = recipe(level, grid);
+            if (isResult(result, Items.ARROW)) return result;
+        }
+
         // Bucket: the vanilla V-shaped three-ingot recipe.
         if (profile.countItem("minecraft:iron_ingot") >= 3
                 && profile.countItem("minecraft:bucket") == 0) {

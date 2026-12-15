@@ -130,6 +130,8 @@ public final class LiveNpcBrain {
                 NpcTaskPlanner.fail(profile, now);
                 profile.lastAction = "abandoned unreachable combat target " + currentTarget.getName().getString();
                 data.changed();
+            } else if (NpcRangedCombat.tick(level, npc, profile, data, currentTarget, now)) {
+                NpcTaskPlanner.renew(profile, now, 1_200L);
             } else if (combatProgress) {
                 NpcTaskPlanner.renew(profile, now, 1_200L);
             }
