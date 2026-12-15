@@ -838,6 +838,8 @@ public final class LiveNpcBrain {
         int heldToolTier = npc.getMainHandItem().isEmpty() ? 0
                 : NpcToolCrafting.tierOf(BuiltInRegistries.ITEM.getKey(
                         npc.getMainHandItem().getItem()).toString());
+        boolean inNether = NpcDimensionPolicy.isNether(
+                level.dimension().identifier().toString());
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
@@ -845,13 +847,14 @@ public final class LiveNpcBrain {
                 if (!NpcDimensionPolicy.withinTravelBounds(
                         level.dimension().identifier().toString(), x, z)
                         || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+
+                // Ordinary Nether ores are searched around the current cave level.
                 for (int dy = -8; dy <= 3; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
                     String path = BuiltInRegistries.BLOCK.getKey(
                             level.getBlockState(candidate).getBlock()).getPath();
-                    if ("ancient_debris".equals(path) && heldToolTier < 4) continue;
-                    if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
+                    if ("ancient_debris".equals(path) || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
@@ -859,9 +862,42 @@ public final class LiveNpcBrain {
                         bestDistance = distance;
                     }
                 }
+
+                // Ancient debris concentrates in low Nether Y levels, far below the roof
+                // heightmap. Search that band separately with a smaller horizontal budget.
+                if (inNether && heldToolTier >= 4
+                        && Math.abs(dx) <= SEARCH_RADIUS / 2 && Math.abs(dz) <= SEARCH_RADIUS / 2) {
+                    int debrisMinY = Math.max(level.getMinY() + 8, 8);
+                    int debrisMaxY = Math.min(level.getMaxY() - 2, 32);
+                    for (int y = debrisMinY; y <= debrisMaxY; y++) {
+                        BlockPos candidate = new BlockPos(x, y, z);
+                        if (!level.hasChunkAt(candidate)
+                                || !level.getBlockState(candidate).is(Blocks.ANCIENT_DEBRIS)
+                                || !hasExposedMiningFace(level, candidate)
+                                || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
+                        double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
+                                origin.getY(), origin.getZ() + 0.5D);
+                        // Avoid repeated long-distance targets while the NPC is on the surface.
+                        double score = distance + Math.abs(origin.getY() - y) * 2.5D;
+                        if (score < bestDistance) {
+                            best = candidate;
+                            bestDistance = score;
+                        }
+                    }
+                }
             }
         }
         return best;
+    }
+
+    private static boolean hasExposedMiningFace(ServerLevel level, BlockPos ore) {
+        for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.values()) {
+            BlockPos adjacent = ore.relative(direction);
+            if (!level.hasChunkAt(adjacent)) continue;
+            if (level.getBlockState(adjacent).isAir()
+                    && level.getFluidState(adjacent).isEmpty()) return true;
+        }
+        return false;
     }
 
     private static BlockPos findNearestStone(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {

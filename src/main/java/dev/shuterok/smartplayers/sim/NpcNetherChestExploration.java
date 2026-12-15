@@ -31,11 +31,12 @@ public final class NpcNetherChestExploration {
     private static final String STRUCTURE_TARGET = "nether_structure_target";
     private static final String STRUCTURE_KIND = "nether_structure_kind";
     private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
+    private static final String STRUCTURE_BLOCKED_SINCE = "nether_structure_blocked_since";
     private static final int SEARCH_RADIUS = 16;
     private static final int VERTICAL_RADIUS = 28;
     private static final long SEARCH_INTERVAL = 100L;
     private static final long STRUCTURE_SEARCH_INTERVAL = 1_200L;
-    private static final int MAX_STRUCTURE_SEARCH_CHUNKS = 6;
+    private static final int MAX_STRUCTURE_SEARCH_CHUNKS = 7;
 
     private NpcNetherChestExploration() {
     }
@@ -170,9 +171,19 @@ public final class NpcNetherChestExploration {
 
         BlockPos waypoint = findSafeWaypoint(level, npc, dx, dz);
         if (waypoint == null) {
+            long blockedSince = readLong(profile, STRUCTURE_BLOCKED_SINCE, now);
+            writeLong(profile, STRUCTURE_BLOCKED_SINCE, blockedSince);
+            if (now - blockedSince >= 1_200L) {
+                clearStructureTarget(profile);
+                sites(profile).remove(STRUCTURE_BLOCKED_SINCE);
+                writeLong(profile, STRUCTURE_NEXT_SCAN, now + STRUCTURE_SEARCH_INTERVAL);
+                profile.lastAction = "abandoned a structure route with no safe loaded passage";
+                return false;
+            }
             profile.lastAction = "waiting for a safe, naturally loaded waypoint toward the " + kind;
             return true;
         }
+        sites(profile).remove(STRUCTURE_BLOCKED_SINCE);
 
         PathNavigation navigation = npc.getNavigation();
         var path = navigation.getPath();
@@ -184,6 +195,7 @@ public final class NpcNetherChestExploration {
             navigation.stop();
             npc.resetNavigationProgress();
             clearStructureTarget(profile);
+            sites(profile).remove(STRUCTURE_BLOCKED_SINCE);
             writeLong(profile, STRUCTURE_NEXT_SCAN, now + STRUCTURE_SEARCH_INTERVAL * 2L);
             profile.lastAction = "abandoned an unsafe route toward the " + kind;
             return false;
