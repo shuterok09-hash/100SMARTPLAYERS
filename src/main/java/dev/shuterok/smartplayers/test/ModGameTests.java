@@ -1299,7 +1299,7 @@ public final class ModGameTests {
             boolean returnedEarly = NpcVirtualActionExecutor.execute(
                     level, data, profile,
                     net.minecraft.util.RandomSource.create(0x51A7L),
-                    level.getGameTime(), origin, true);
+                    level.getGameTime(), new BlockPos(profile.x, profile.y, profile.z), true);
 
             require(!returnedEarly, "resource-gather virtual action unexpectedly short-circuited");
             require(profile.totalItems() == itemsBefore,
