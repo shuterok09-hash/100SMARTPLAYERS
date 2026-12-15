@@ -8,6 +8,8 @@ import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
+import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
+import dev.shuterok.smartplayers.ai.NpcExplorationPlanner;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -588,8 +590,10 @@ public final class NpcSimulation {
             current = new BlockPos(profile.x, profile.y, profile.z);
         }
 
+        NpcStrategicPlanner.refresh(profile, now);
         craftBasicTools(profile);
         NpcArmorCrafting.craftBestArmor(profile);
+        NpcStrategicPlanner.refresh(profile, now);
 
         boolean needsFood = profile.hunger <= 65 && profile.totalFood() < 3;
         boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
@@ -626,6 +630,9 @@ public final class NpcSimulation {
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
+                new NpcTaskPlanner.Candidate("strategic_progression",
+                        chunkLoaded ? NpcStrategicPlanner.liveTaskPriority(level, profile)
+                                : NpcStrategicPlanner.virtualTaskPriority(profile)),
                 new NpcTaskPlanner.Candidate("crafting", needsCrafting ? 70 : -1),
                 new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
@@ -635,6 +642,15 @@ public final class NpcSimulation {
 
         boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
                 && simulateVirtualFoodWork(profile, random, now, data, true);
+
+        if ("strategic_progression".equals(selectedTask) && !chunkLoaded) {
+            boolean progressed = NpcStrategicPlanner.progressVirtual(data, profile, random, now);
+            if (!progressed) NpcExplorationPlanner.advanceVirtual(level, data, profile, now);
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            profile.decisions++;
+            profile.lastSimTick = now;
+            return;
+        }
         boolean starterHomeAction = false;
         boolean starterHomeFailed = false;
         if ("starter_home".equals(selectedTask) && needsStarterHome) {
@@ -822,7 +838,8 @@ public final class NpcSimulation {
         } else if (facilityAction) {
             NpcTaskPlanner.renew(profile, now, 1_200L);
             data.changed();
-        } else if ("resource_gather".equals(selectedTask)) {
+        } else if ("resource_gather".equals(selectedTask)
+                || "strategic_progression".equals(selectedTask)) {
             BlockPos resource = chunkLoaded ? findProfessionResource(level, profile) : null;
             if (resource != null) {
                 BlockState state = level.getBlockState(resource);
@@ -865,30 +882,12 @@ public final class NpcSimulation {
                         && !profile.lastAction.startsWith("scouting")
                         && !profile.lastAction.startsWith("regional resources depleted")
                         && !profile.lastAction.startsWith("local hunting grounds are depleted");
-                int nextX = NpcDimensionPolicy.clampCoordinate(
-                        profile.dimensionId, profile.x + random.nextInt(7) - 3);
-                int nextZ = NpcDimensionPolicy.clampCoordinate(
-                        profile.dimensionId, profile.z + random.nextInt(7) - 3);
-                profile.x = nextX;
-                profile.z = nextZ;
-                // Do not call heightmap queries for unloaded chunks; they can cause world generation.
-                if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
-                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
-                }
+                NpcExplorationPlanner.advanceVirtual(level, data, profile, now);
                 if (gathered) NpcTaskPlanner.renew(profile, now, 1_200L);
                 else if (profile.lastAction == null || profile.lastAction.isBlank()) profile.lastAction = "exploring";
             }
         } else if ("explore".equals(selectedTask)) {
-            int nextX = NpcDimensionPolicy.clampCoordinate(
-                    profile.dimensionId, profile.x + random.nextInt(7) - 3);
-            int nextZ = NpcDimensionPolicy.clampCoordinate(
-                    profile.dimensionId, profile.z + random.nextInt(7) - 3);
-            profile.x = nextX;
-            profile.z = nextZ;
-            if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
-                profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
-            }
-            profile.lastAction = "exploring";
+            NpcExplorationPlanner.advanceVirtual(level, data, profile, now);
             NpcTaskPlanner.renew(profile, now, 1_200L);
         }
 
@@ -1155,6 +1154,25 @@ public final class NpcSimulation {
     }
 
     private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {
+        if (NpcStrategicPlanner.hasIronArmorGoal(profile)) {
+            if (NpcStrategicPlanner.needsWoodForPickaxe(profile)
+                    || !NpcToolCrafting.hasPickaxeAtTier(profile, 1)) {
+                return findNearbyLog(level, profile, 7);
+            }
+            if (NpcStrategicPlanner.needsCobblestone(profile)) {
+                return findNearbyStone(level, profile);
+            }
+            if (NpcStrategicPlanner.needsIronOre(level, profile)) {
+                return NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                        ? findNearbyOreByPath(level, profile, "iron_ore")
+                        : findNearbyLog(level, profile, 7);
+            }
+            if (NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)) {
+                return NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                        ? findNearbyOreByPath(level, profile, "coal_ore")
+                        : findNearbyLog(level, profile, 7);
+            }
+        }
         NpcNetherExpedition.preparePortalMaterials(level, null, profile);
         BlockPos portalMaterial = NpcNetherExpedition.findPortalMaterialTarget(
                 level, new BlockPos(profile.x, profile.y, profile.z), profile, 8);
@@ -1193,6 +1211,35 @@ public final class NpcSimulation {
             }
         }
         return null;
+    }
+
+    private static BlockPos findNearbyOreByPath(ServerLevel level, NpcProfile profile, String wantedOre) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -10; dx <= 10; dx++) {
+            for (int dz = -10; dz <= 10; dz++) {
+                int x = profile.x + dx;
+                int z = profile.z + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                int minY = Math.max(level.getMinY() + 1, profile.y - 96);
+                int maxY = Math.min(level.getMaxY() - 1, profile.y + 3);
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos candidate = new BlockPos(x, y, z);
+                    if (!level.hasChunkAt(candidate)) continue;
+                    String path = BuiltInRegistries.BLOCK.getKey(
+                            level.getBlockState(candidate).getBlock()).getPath();
+                    if (!path.contains(wantedOre)) continue;
+                    double distance = candidate.distToCenterSqr(
+                            profile.x + 0.5D, profile.y, profile.z + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     private static BlockPos findNearbyOre(ServerLevel level, NpcProfile profile) {

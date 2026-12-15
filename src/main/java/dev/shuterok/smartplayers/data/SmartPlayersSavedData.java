@@ -707,6 +707,22 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.pendingDeathInventory == null) profile.pendingDeathInventory = new LinkedHashMap<>();
             if (profile.taskCooldowns == null) profile.taskCooldowns = new LinkedHashMap<>();
             if (profile.taskFailures == null) profile.taskFailures = new LinkedHashMap<>();
+            if (profile.explorationVisitTicks == null) profile.explorationVisitTicks = new LinkedHashMap<>();
+            profile.explorationVisitTicks.entrySet().removeIf(visit -> visit.getKey() == null
+                    || visit.getKey().isBlank() || visit.getValue() == null || visit.getValue() < 0L);
+            while (profile.explorationVisitTicks.size() > 32) {
+                String oldest = profile.explorationVisitTicks.entrySet().stream()
+                        .min(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
+                if (oldest == null) break;
+                profile.explorationVisitTicks.remove(oldest);
+            }
+            if (profile.strategicGoal == null || profile.strategicGoal.length() > 64) profile.strategicGoal = "";
+            profile.strategicGoalSinceTick = Math.max(0L, profile.strategicGoalSinceTick);
+            profile.virtualFurnaceSmeltItemsRemaining = Math.max(0,
+                    Math.min(8, profile.virtualFurnaceSmeltItemsRemaining));
+            if (profile.explorationTargetDimension == null) profile.explorationTargetDimension = "";
+            profile.explorationTargetExpiresAt = Math.max(0L, profile.explorationTargetExpiresAt);
+            profile.explorationNextScanTick = Math.max(0L, profile.explorationNextScanTick);
             if (profile.activeTask == null || profile.activeTask.isBlank()) profile.activeTask = "idle";
             profile.taskCooldowns.entrySet().removeIf(task -> task.getKey() == null || task.getKey().isBlank()
                     || task.getValue() == null || task.getValue() <= 0L);

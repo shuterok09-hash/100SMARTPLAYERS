@@ -30,6 +30,32 @@ public final class NpcArmorCrafting {
         return changed;
     }
 
+    /**
+     * Real iron ingots still needed to give every armor slot at least iron protection.
+     * Better armor already equipped or stored in the component-preserving inventory
+     * is counted, so a long-term plan never gathers duplicate pieces.
+     */
+    public static int missingIronIngots(NpcProfile profile) {
+        if (profile == null) return 0;
+        return missingIronCost(profile, "helmet", 5)
+                + missingIronCost(profile, "chestplate", 8)
+                + missingIronCost(profile, "leggings", 7)
+                + missingIronCost(profile, "boots", 4);
+    }
+
+    private static int missingIronCost(NpcProfile profile, String slot, int cost) {
+        String equipped = item(profile, slot);
+        if (tier(equipped) >= 2 && damage(profile, slot) < maxDurability(equipped, slot)) return 0;
+        if (profile.richInventory != null) {
+            for (NpcStoredStack stored : profile.richInventory) {
+                if (stored == null || !stored.isValid()
+                        || !stored.itemId.endsWith("_" + slot) || tier(stored.itemId) < 2) continue;
+                if (stored.damage < maxDurability(stored.itemId)) return 0;
+            }
+        }
+        return cost;
+    }
+
     private static boolean upgradeSlot(NpcProfile profile, String slot) {
         if (equipBetterStoredArmor(profile, slot)) return true;
         String current = item(profile, slot);
