@@ -77,11 +77,14 @@ public final class NpcCommandActionExecutor {
                     destination.getY(), destination.getZ() + 0.5D);
             double radius = "guard".equals(mode)
                     ? Math.max(0, profile.commandRadius) : FOLLOW_RADIUS;
+            // navigateToPosition has a 1.5-block terminal tolerance; the command
+            // contract must not demand a tighter arrival radius than its navigator.
+            double arrivalDistanceSquared = Math.max(2.25D, radius * radius);
             NpcTaskPlanner.activate(profile, "command", now);
             NpcActionExecutor.ActionContract contract = contract(
-                    profile, now, "command", destination, radius * radius);
+                    profile, now, "command", destination, arrivalDistanceSquared);
 
-            if (distance <= radius * radius) {
+            if (distance <= arrivalDistanceSquared) {
                 npc.getNavigation().stop();
                 npc.setPathfindingGoal(null);
                 npc.setCustomNavigationWaypoint(null);
