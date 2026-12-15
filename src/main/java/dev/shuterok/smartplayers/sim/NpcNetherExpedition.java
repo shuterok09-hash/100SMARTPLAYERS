@@ -235,6 +235,27 @@ public final class NpcNetherExpedition {
     }
 
     /** Only portal construction, portal transit and a return journey pre-empt ordinary work. */
+    /**
+     * Nether journeys and structure exploration require a real entity whenever the profile's
+     * chunk is already loaded. Vanilla portal transitions and loot containers stay physical.
+     */
+    public static boolean requiresPhysicalPresence(NpcProfile profile) {
+        if (profile == null) return false;
+        String phase = state(profile);
+        return phase.equals("site_search") || phase.equals("building")
+                || phase.equals("entering") || phase.equals("returning")
+                || phase.equals("exploring")
+                || (phase.equals("idle") && shouldStart(profile));
+    }
+
+    /** Portal construction/transit cannot advance without a naturally loaded world. */
+    public static boolean requiresLoadedWorld(NpcProfile profile) {
+        if (profile == null) return false;
+        String phase = state(profile);
+        return phase.equals("site_search") || phase.equals("building")
+                || phase.equals("entering") || phase.equals("returning");
+    }
+
     public static boolean needsExecution(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null) return false;
         String current = level.dimension().identifier().toString();
