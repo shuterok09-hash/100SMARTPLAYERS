@@ -16,6 +16,8 @@ import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
+import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
@@ -108,6 +110,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_EQUIPMENT =
             TEST_FUNCTIONS.register("npc_equipment_anvil_smithing", () -> ModGameTests::verifyEquipmentProgression);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_FURNACE =
+            TEST_FUNCTIONS.register("npc_real_furnace_smelting", () -> ModGameTests::verifyRealFurnaceSmelting);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
             TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
 
@@ -179,6 +184,7 @@ public final class ModGameTests {
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
         registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, data);
+        registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
@@ -742,6 +748,54 @@ public final class ModGameTests {
                 "anvil did not consume the used enchanted book");
 
         helper.succeed();
+    }
+
+    private static void verifyRealFurnaceSmelting(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos furnacePos = helper.absolutePos(new BlockPos(4, 1, 4));
+        level.setBlock(furnacePos, Blocks.FURNACE.defaultBlockState(), 3);
+        require(level.getBlockEntity(furnacePos) instanceof FurnaceBlockEntity,
+                "a placed vanilla furnace did not create its real block entity");
+
+        NpcProfile profile = new NpcProfile("furnace-test", "Smelter", -1,
+                furnacePos.getX(), furnacePos.getY(), furnacePos.getZ());
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeX = furnacePos.getX() + 1;
+        profile.homeY = furnacePos.getY() - 1;
+        profile.homeZ = furnacePos.getZ() - 1;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.structureSites.put("home_furnace",
+                "built|" + furnacePos.getX() + "|" + furnacePos.getY() + "|" + furnacePos.getZ());
+        profile.addItem("minecraft:raw_iron", 2);
+        profile.addItem("minecraft:coal", 1);
+
+        require(NpcFurnaceProcessing.canProgress(level, profile),
+                "NPC with raw iron, coal and its real home furnace was not eligible");
+        require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                "NPC could not load raw iron into the actual furnace");
+        require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                "NPC could not fuel the actual furnace");
+        FurnaceBlockEntity furnace = (FurnaceBlockEntity) level.getBlockEntity(furnacePos);
+        require(furnace.getItem(0).is(Items.RAW_IRON) && furnace.getItem(0).getCount() == 2,
+                "furnace input does not contain the two consumed raw iron items");
+        require(furnace.getItem(1).is(Items.COAL),
+                "furnace fuel slot does not contain the consumed coal");
+
+        helper.runAfterDelay(210, () -> {
+            require(furnace.getItem(2).is(Items.IRON_INGOT)
+                            && furnace.getItem(2).getCount() == 1,
+                    "vanilla furnace did not smelt raw iron into a real iron ingot");
+            require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                    "NPC could not collect the furnace's real iron ingot output");
+            require(profile.countItem("minecraft:iron_ingot") == 1,
+                    "smelted iron ingot was not transferred to the NPC inventory");
+            require(profile.countItem("minecraft:raw_iron") == 0,
+                    "raw iron was duplicated while moving through the furnace");
+            require(furnace.getItem(0).getCount() == 1,
+                    "the furnace lost the second queued raw iron item");
+            helper.succeed();
+        });
     }
 
     private static void verifyRichInventory(GameTestHelper helper) {

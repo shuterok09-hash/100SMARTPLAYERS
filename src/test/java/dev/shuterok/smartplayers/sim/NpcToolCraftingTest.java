@@ -73,6 +73,7 @@ class NpcToolCraftingTest {
         lumberjack.homeTier = NpcHouseBuilder.MAX_TIER;
         lumberjack.structureSites.put("sawmill", "built|20|64|20");
         lumberjack.structureSites.put("warehouse", "built|30|64|20");
+        lumberjack.structureSites.put("smithy", "built|40|64|20");
         lumberjack.addItem("minecraft:birch_log", 2);
 
         assertTrue(NpcToolCrafting.craftBestTool(lumberjack));

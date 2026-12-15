@@ -24,6 +24,7 @@ class NpcMarketplacePolicyTest {
         npc.profession = "farmer";
         npc.structureSites.put("farmstead", "built|20|64|20");
         npc.structureSites.put("warehouse", "built|30|64|20");
+        npc.structureSites.put("smithy", "built|40|64|20");
         assertEquals(2, NpcMarketplace.reserveFor(npc, "minecraft:oak_log", 8));
 
         npc.equippedTool = "minecraft:wooden_axe";
@@ -119,6 +120,7 @@ class NpcMarketplacePolicyTest {
         builder.homeTier = 4;
         builder.structureSites.put("workshop", "built|10|64|10");
         builder.structureSites.put("warehouse", "built|20|64|20");
+        builder.structureSites.put("smithy", "built|25|64|20");
 
         assertEquals(1, NpcMarketplace.minimumLotSize("minecraft:bookshelf"));
         assertEquals(1, NpcMarketplace.minimumLotSize("minecraft:enchanting_table"));
@@ -138,6 +140,7 @@ class NpcMarketplacePolicyTest {
         npc.profession = "farmer";
         npc.structureSites.put("farmstead", "built|20|64|20");
         npc.structureSites.put("warehouse", "built|30|64|20");
+        npc.structureSites.put("smithy", "built|40|64|20");
         assertTrue(NpcMarketplace.listingCountFor(npc, "minecraft:oak_log", 20) >= 16);
         assertEquals(1, NpcMarketplace.listingCountFor(npc, "minecraft:diamond", 5));
         assertEquals(0, NpcMarketplace.listingCountFor(npc, "minecraft:unknown_item", 64));

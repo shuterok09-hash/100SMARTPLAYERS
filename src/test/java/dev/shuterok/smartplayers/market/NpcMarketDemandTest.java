@@ -50,6 +50,7 @@ class NpcMarketDemandTest {
         builder.homeTier = 4;
         builder.structureSites.put("workshop", "built|10|64|10");
         builder.structureSites.put("warehouse", "built|20|64|20");
+        builder.structureSites.put("smithy", "built|25|64|20");
 
         assertEquals(15, NpcMarketDemand.wantedQuantity(builder, "minecraft:bookshelf"));
         assertEquals(1, NpcMarketDemand.wantedQuantity(builder, "minecraft:enchanting_table"));

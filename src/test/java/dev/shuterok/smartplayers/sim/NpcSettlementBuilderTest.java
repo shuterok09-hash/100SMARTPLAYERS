@@ -53,6 +53,7 @@ class NpcSettlementBuilderTest {
         builder.profession = "builder";
         builder.structureSites.put("workshop", "built|20|64|20");
         builder.structureSites.put("warehouse", "built|30|64|20");
+        builder.structureSites.put("smithy", "built|40|64|20");
         builder.addItem("minecraft:oak_log", 24);
         builder.addItem("minecraft:stone", 48);
         builder.addItem("minecraft:bookshelf", 15);
@@ -77,6 +78,7 @@ class NpcSettlementBuilderTest {
                     NpcSettlementBuilder.primaryFacilityId(profile), "built|10|64|10");
             assertEquals("warehouse", NpcSettlementBuilder.nextDesiredFacilityId(profile));
             profile.structureSites.put("warehouse", "built|20|64|20");
+            profile.structureSites.put("smithy", "built|30|64|20");
             assertEquals("enchanting_hall", NpcSettlementBuilder.nextDesiredFacilityId(profile));
         }
     }
@@ -89,6 +91,7 @@ class NpcSettlementBuilderTest {
         builder.profession = "builder";
         builder.structureSites.put("workshop", "built|20|64|20");
         builder.structureSites.put("warehouse", "built|30|64|20");
+        builder.structureSites.put("smithy", "built|40|64|20");
         builder.addItem("minecraft:oak_log", 24);
         builder.addItem("minecraft:stone", 48);
 
