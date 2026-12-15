@@ -659,12 +659,10 @@ public final class NpcNetherExpedition {
         }
         if (hasPreviousBarter && (now < last || now - last < 200L)) return;
 
-        var piglins = level.getEntitiesOfClass(
-                net.minecraft.world.entity.monster.piglin.Piglin.class,
-                barterSearchBounds(npc),
-                piglin -> piglin.isAlive() && !piglin.isBaby());
+        List<net.minecraft.world.entity.monster.piglin.Piglin> piglins =
+                nearbyAdultPiglins(level, npc, 12.0D);
         if (piglins.isEmpty()) {
-            profile.lastAction = "barter deferred: no adult Piglin is present in the loaded area";
+            profile.lastAction = "barter deferred: no adult Piglin is present in loaded entity sections";
             return;
         }
         var piglin = piglins.stream()
@@ -693,6 +691,25 @@ public final class NpcNetherExpedition {
         writeLong(profile, "nether_last_barter", now);
         sites(profile).put(BARTER_ITEM, gold.getUUID().toString());
         profile.lastAction = "offered a real gold ingot to a Piglin for vanilla bartering";
+    }
+
+    /**
+     * Searches entities already registered in this ServerLevel instead of querying its
+     * spatial AABB index. The index may briefly omit an entity immediately after addFreshEntity
+     * or a cross-section move; the entity manager's loaded-entity iterable remains authoritative.
+     * No chunks are loaded by this search.
+     */
+    public static List<net.minecraft.world.entity.monster.piglin.Piglin> nearbyAdultPiglins(
+            ServerLevel level, SmartPlayerEntity npc, double radius) {
+        if (level == null || npc == null || radius < 0.0D) return List.of();
+        double maximumDistance = radius * radius;
+        List<net.minecraft.world.entity.monster.piglin.Piglin> result = new ArrayList<>();
+        for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+            if (!(entity instanceof net.minecraft.world.entity.monster.piglin.Piglin piglin)
+                    || !piglin.isAlive() || piglin.isBaby() || piglin.level() != level) continue;
+            if (piglin.distanceToSqr(npc) <= maximumDistance) result.add(piglin);
+        }
+        return result;
     }
 
     /** Search volume based on the entity's authoritative coordinates, not cached bounds. */

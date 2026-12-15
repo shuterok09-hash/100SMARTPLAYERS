@@ -1182,14 +1182,11 @@ public final class ModGameTests {
         piglin.snapTo(2.5D, 64.0D, 0.5D, 180.0F, 0.0F);
         require(nether.addFreshEntity(piglin), "Nether rejected adult Piglin");
         List<net.minecraft.world.entity.monster.piglin.Piglin> visiblePiglins =
-                nether.getEntitiesOfClass(net.minecraft.world.entity.monster.piglin.Piglin.class,
-                        NpcNetherExpedition.barterSearchBounds(npc),
-                        candidate -> candidate.isAlive() && !candidate.isBaby());
-        require(visiblePiglins.contains(piglin),
-                "Piglin fixture was not visible to the NPC's live-entity query; npc="
-                        + npc.position() + ", npcBounds=" + npc.getBoundingBox()
-                        + ", piglin=" + piglin.position() + ", piglinBounds=" + piglin.getBoundingBox()
-                        + ", query=" + NpcNetherExpedition.barterSearchBounds(npc)
+                NpcNetherExpedition.nearbyAdultPiglins(nether, npc, 12.0D);
+        require(nether.getEntity(piglin.getUUID()) == piglin && visiblePiglins.contains(piglin),
+                "Piglin fixture was not visible to the loaded-entity query; registered="
+                        + (nether.getEntity(piglin.getUUID()) == piglin)
+                        + ", npc=" + npc.position() + ", piglin=" + piglin.position()
                         + ", lookupCount=" + visiblePiglins.size());
 
         NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "PiglinBarterTest", -1,

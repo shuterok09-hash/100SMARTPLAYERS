@@ -89,6 +89,8 @@ public final class CommonEvents {
         processBoundaryWalls();
         long tick = event.getServer().overworld().getGameTime();
         NpcSimulation.tick(event.getServer(), tick);
+        // Reassert Brain-driven Hoglin targets after the full vanilla level/entity tick.
+        NpcCombatEngagement.retainTrackedHoglinTargets(event.getServer());
         if (tick % 600L == 0L) {
             for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
                 SmartPlayersCommands.sendMapMarkers(player);

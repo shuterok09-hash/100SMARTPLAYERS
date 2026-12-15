@@ -34,6 +34,16 @@ public final class NpcCombatEngagement {
      * Vanilla Hoglin sensors only accept players and piglins as candidates, so they can clear
      * an otherwise valid SmartPlayerEntity target before the NPC's slower scheduled brain runs.
      */
+    /** Reasserts tracked Hoglin fights after every loaded level has completed its tick. */
+    public static void retainTrackedHoglinTargets(net.minecraft.server.MinecraftServer server) {
+        if (server == null || HOG_LIN_TARGETS.isEmpty()) return;
+        for (Hoglin hoglin : new java.util.ArrayList<>(HOG_LIN_TARGETS.keySet())) {
+            if (hoglin == null || !(hoglin.level() instanceof ServerLevel level)
+                    || level.getServer() != server) continue;
+            retainHoglinBrainTarget(hoglin);
+        }
+    }
+
     public static void retainHoglinBrainTarget(Hoglin hoglin) {
         if (hoglin == null || !hoglin.isAlive()
                 || !(hoglin.level() instanceof ServerLevel level)) return;
@@ -45,8 +55,12 @@ public final class NpcCombatEngagement {
         }
         if (targetId == null) return;
 
-        if (!(level.getEntity(targetId) instanceof SmartPlayerEntity npc)
-                || !npc.isAlive() || npc.getTarget() != hoglin) {
+        if (!(level.getEntity(targetId) instanceof SmartPlayerEntity npc) || !npc.isAlive()) {
+            HOG_LIN_TARGETS.remove(hoglin);
+            return;
+        }
+        if (npc.getTarget() != null && npc.getTarget() != hoglin) {
+            // The NPC deliberately selected a different combat target.
             HOG_LIN_TARGETS.remove(hoglin);
             return;
         }
@@ -58,8 +72,9 @@ public final class NpcCombatEngagement {
             return;
         }
 
-        // HoglinAi may clear the memory each sensor pass because SmartPlayerEntity is
-        // not a vanilla Player/Piglin. Reapply the explicit combat pair after every tick.
+        // HoglinAi may clear its memory every sensor pass because SmartPlayerEntity is
+        // not a vanilla Player/Piglin. Reassert both sides of the combat pair after AI ticks.
+        npc.setTarget(hoglin);
         hoglin.setTarget(npc);
         hoglin.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, npc);
     }
