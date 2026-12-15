@@ -74,15 +74,6 @@ public final class NpcVirtualActionExecutor {
             profile.lastSimTick = now;
             return true;
         }
-        boolean starterHomeAction = false;
-        boolean starterHomeFailed = false;
-        if ("starter_home".equals(selectedTask) && needsStarterHome) {
-            starterHomeAction = chunkLoaded
-                    ? NpcHouseBuilder.buildNextLive(level, current, profile)
-                    : NpcHouseBuilder.planNextVirtual(profile);
-            starterHomeFailed = !starterHomeAction;
-        }
-
         NpcVirtualStationActionExecutor.Result stationAction =
                 NpcVirtualStationActionExecutor.execute(level, profile, goals, selectedTask);
         boolean enchantingAction = "enchanting".equals(selectedTask) && stationAction.action();
@@ -98,24 +89,15 @@ public final class NpcVirtualActionExecutor {
         boolean craftingTravel = "crafting".equals(selectedTask) && stationAction.travel();
         boolean craftingFailed = "crafting".equals(selectedTask) && stationAction.failed();
 
-        boolean constructionAction = false;
-        if ("construction".equals(selectedTask) && constructionInProgress && chunkLoaded) {
-            int previousProgress = NpcConstructionManager.progress(profile);
-            int previousClearingProgress = profile.constructionClearingProgress;
-            String previousPhase = NpcConstructionManager.phase(profile);
-            String previousAction = profile.lastAction;
-            if (NpcConstructionManager.isHouse(profile)) {
-                NpcHouseBuilder.buildNextLive(level, current, profile);
-            } else {
-                NpcSettlementBuilder.buildNextLive(level, current, profile);
-            }
-            constructionAction = previousProgress != NpcConstructionManager.progress(profile)
-                    || previousClearingProgress != profile.constructionClearingProgress
-                    || !previousPhase.equals(NpcConstructionManager.phase(profile))
-                    || !java.util.Objects.equals(previousAction, profile.lastAction)
-                    && (profile.lastAction.startsWith("clearing natural obstacles")
-                    || profile.lastAction.startsWith("started block-by-block"));
-        }
+        NpcVirtualConstructionActionExecutor.Result constructionActions =
+                NpcVirtualConstructionActionExecutor.execute(
+                        level, profile, goals, selectedTask, current, chunkLoaded);
+        boolean starterHomeAction = constructionActions.starterHomeAction();
+        boolean starterHomeFailed = constructionActions.starterHomeFailed();
+        boolean constructionAction = constructionActions.constructionAction();
+        boolean furnishingAction = constructionActions.furnishingAction();
+        boolean shelterAction = constructionActions.shelterAction();
+        boolean facilityAction = constructionActions.facilityAction();
 
         if (chunkLoaded && atHomeDimension) {
             NpcFarming.plantNearby(level, current, profile);
