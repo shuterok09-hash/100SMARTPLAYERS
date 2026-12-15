@@ -870,14 +870,19 @@ public final class ModGameTests {
         data.profiles.put(profile.uuid, profile);
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-        require(npc != null, "could not create raised-tree NPC");
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create raised-tree NPC");
+            return;
+        }
         npc.setUUID(uuid);
         npc.initializeProfile(profile.name, profile.groupId);
         npc.setSmartPlayersEquipmentInitialized(true);
         npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
-        require(level.addFreshEntity(npc), "server rejected raised-tree NPC");
 
         try {
+            require(level.addFreshEntity(npc), "server rejected raised-tree NPC");
             NpcPathfindingEngine.RoutePreview route =
                     NpcPathfindingEngine.previewRoute(level, npc, profile, trunk);
             require(route != null,
@@ -972,7 +977,7 @@ public final class ModGameTests {
                 }
                 helper.succeed();
             });
-        } catch (RuntimeException exception) {
+        } catch (RuntimeException | AssertionError exception) {
             npc.discard();
             data.profiles.remove(profile.uuid);
             data.changed();
