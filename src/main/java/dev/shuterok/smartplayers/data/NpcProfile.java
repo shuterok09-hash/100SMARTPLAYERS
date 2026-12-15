@@ -79,6 +79,13 @@ public final class NpcProfile {
     public long activeTaskSince;
     public long activeTaskDeadline;
     public int taskSwitches;
+    /** Last selected live goal and score, retained to explain autonomous decision behaviour. */
+    public String lastDecisionTask = "idle";
+    public int lastDecisionScore;
+    public String lastDecisionReason = "";
+    /** Compact ranked candidate list, e.g. food=160, construction=114, resource_gather=42. */
+    public String lastDecisionRanking = "";
+    public long lastDecisionTick;
     /** Last live combat target and health snapshot for the combat-progress watchdog. */
     public String combatTargetId = "";
     public float combatTargetHealth = -1.0F;
