@@ -353,4 +353,10 @@ public final class NpcVirtualActionExecutor {
         profile.lastSimTick = now;
         return false;
     }
+    private static int moveTowards(int current, int target, int step) {
+        int delta = target - current;
+        if (Math.abs(delta) <= step) return target;
+        return current + Integer.signum(delta) * step;
+    }
+
 }
