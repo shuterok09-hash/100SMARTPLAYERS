@@ -105,12 +105,21 @@ public final class NpcResourceLedger {
 
     public static int available(SmartPlayersSavedData data, NpcProfile profile,
                                 String resource, long now) {
-        if (data == null || profile == null || resource == null || resource.isBlank()) return 0;
+        if (profile == null) return 0;
         String biome = profile.biomeId == null || profile.biomeId.isBlank()
                 ? "minecraft:plains" : profile.biomeId;
+        return availableAt(data, biome, profile.x, profile.z, resource, now);
+    }
+
+    /** Estimates stock in a candidate 64x64 region without creating or loading that region. */
+    public static int availableAt(SmartPlayersSavedData data, String biomeId, int x, int z,
+                                  String resource, long now) {
+        if (data == null || resource == null || resource.isBlank()) return 0;
+        String biome = biomeId == null || biomeId.isBlank() ? "minecraft:plains" : biomeId;
         int capacity = NpcBiomeResources.resourceCapacity(biome, resource);
-        int regionX = Math.floorDiv(profile.x, 64);
-        int regionZ = Math.floorDiv(profile.z, 64);
+        if (capacity <= 0) return 0;
+        int regionX = Math.floorDiv(x, 64);
+        int regionZ = Math.floorDiv(z, 64);
         NpcResourcePool pool = data.resourcePools.get(biome + "|" + regionX + "|" + regionZ + "|" + resource);
         if (pool == null) return capacity;
         long interval = NpcBiomeResources.resourceRegrowthInterval(resource);
