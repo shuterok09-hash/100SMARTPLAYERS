@@ -1661,6 +1661,7 @@ public final class ModGameTests {
         BlockPos blockedItemCell = origin.offset(3, 1, 0);
         for (int dx = 2; dx <= 4; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 3 && dz == 0) continue;
                 level.setBlock(origin.offset(dx, 1, dz), Blocks.BEDROCK.defaultBlockState(), 3);
                 level.setBlock(origin.offset(dx, 2, dz), Blocks.BEDROCK.defaultBlockState(), 3);
             }
