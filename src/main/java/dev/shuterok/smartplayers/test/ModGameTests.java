@@ -743,7 +743,7 @@ public final class ModGameTests {
                 level.setBlock(origin.offset(dx, 0, dz), Blocks.DIRT.defaultBlockState(), 3);
             }
         }
-        BlockPos oldTreeTarget = origin.offset(2, 1, 0);
+        BlockPos oldTreeTarget = origin.offset(0, 1, 2);
         BlockPos stoneTarget = origin.offset(6, 1, 0);
         level.setBlock(oldTreeTarget, Blocks.OAK_LOG.defaultBlockState(), 3);
         level.setBlock(stoneTarget, Blocks.STONE.defaultBlockState(), 3);
