@@ -279,7 +279,8 @@ public final class NpcNetherExpedition {
         if (profile == null) return false;
         String phase = state(profile);
         return phase.equals("site_search") || phase.equals("building")
-                || phase.equals("entering") || phase.equals("returning");
+                || phase.equals("entering") || phase.equals("returning")
+                || (phase.equals("idle") && shouldStart(profile));
     }
 
     /** Only portal construction, portal transit and a return journey pre-empt ordinary work. */
