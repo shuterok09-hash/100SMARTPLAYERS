@@ -148,7 +148,7 @@ public final class NpcEquipmentService {
         }
     }
 
-    private static void damageTool(SmartPlayerEntity npc, NpcProfile profile) {
+    static void damageTool(SmartPlayerEntity npc, NpcProfile profile) {
         if (profile.equippedTool == null || profile.equippedTool.isBlank()) return;
         boolean broke = NpcToolCrafting.damageTool(profile);
         if (broke) {
