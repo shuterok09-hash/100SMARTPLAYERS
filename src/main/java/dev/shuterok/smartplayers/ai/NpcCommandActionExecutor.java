@@ -56,6 +56,7 @@ public final class NpcCommandActionExecutor {
             NpcTaskPlanner.activate(profile, "command", now);
             NpcTaskPlanner.renew(profile, now, COMMAND_TIMEOUT);
             profile.lastAction = "holding position";
+            data.changed();
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.RUNNING,
                     contract(profile, now, "command", npc.blockPosition(),
                             STAY_ARRIVAL_DISTANCE_SQUARED),
@@ -92,6 +93,7 @@ public final class NpcCommandActionExecutor {
                 NpcTaskPlanner.renew(profile, now, COMMAND_TIMEOUT);
                 profile.lastAction = "follow".equals(mode)
                         ? "within follow distance of owner" : "holding guard position";
+                data.changed();
                 return new NpcActionExecutor.Result(NpcActionExecutor.Status.RUNNING,
                         contract, profile.lastAction);
             }
@@ -109,12 +111,14 @@ public final class NpcCommandActionExecutor {
                 // Do not renew the full deadline: repeated path deferrals must eventually
                 // trigger the command watchdog rather than make the owner order immortal.
                 profile.lastAction = "waiting for navigation to accept " + mode + " destination";
+                data.changed();
                 return new NpcActionExecutor.Result(NpcActionExecutor.Status.RUNNING,
                         contract, profile.lastAction);
             }
 
             NpcTaskPlanner.renew(profile, now, COMMAND_TIMEOUT);
             profile.lastAction = "follow".equals(mode) ? "following player" : "guarding location";
+            data.changed();
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.RUNNING,
                     contract, profile.lastAction);
         }
