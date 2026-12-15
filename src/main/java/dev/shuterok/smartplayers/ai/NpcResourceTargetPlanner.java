@@ -17,7 +17,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.pathfinder.Path;
+import net.minecraft.world.level.pathfinder.Path;
 
 /**
  * Selects a real block target for the current gathering/strategic task.
