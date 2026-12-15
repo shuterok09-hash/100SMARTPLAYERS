@@ -83,11 +83,29 @@ public final class NpcFoodActionExecutor {
             npc.setPathfindingGoal(null);
             npc.getNavigation().stop();
             npc.resetNavigationProgress();
-            String reason = routeBlocked
-                    ? "food A* execution returned BLOCKED from " + npc.blockPosition()
-                            + " toward " + source
-                    : "food navigation made no approach progress from " + npc.blockPosition()
-                            + " toward " + source;
+            String reason;
+            if (routeBlocked) {
+                NpcPathfindingEngine.RoutePreviewResult debugPreview =
+                        NpcPathfindingEngine.previewRouteResult(level, npc, profile, source);
+                String routeDetails = debugPreview.reachable()
+                        ? " firstStep=" + debugPreview.preview().firstStep()
+                                + " worksite=" + debugPreview.preview().worksite()
+                                + " cost=" + debugPreview.preview().totalCost()
+                        : " previewDeferred=" + debugPreview.deferred();
+                String vanillaDetails = "";
+                if (debugPreview.reachable()
+                        && debugPreview.preview().firstStep().destination() != null) {
+                    var path = npc.getNavigation().createPath(
+                            debugPreview.preview().firstStep().destination(), 0);
+                    vanillaDetails = " vanillaPath=" + (path == null ? "null"
+                            : "reachable=" + path.canReach() + ",nodes=" + path.getNodeCount());
+                }
+                reason = "food A* execution returned BLOCKED from " + npc.blockPosition()
+                        + " toward " + source + routeDetails + vanillaDetails;
+            } else {
+                reason = "food navigation made no approach progress from " + npc.blockPosition()
+                        + " toward " + source;
+            }
             fail(profile, data, now, reason);
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
                     contract, reason);
