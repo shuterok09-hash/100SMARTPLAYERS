@@ -16,6 +16,11 @@ class NpcPathfindingEngineTest {
         profile.activeTask = "construction";
         assertFalse(NpcPathfindingEngine.mayCollectItemsNow(profile));
 
+        profile.hunger = 60;
+        assertTrue(NpcPathfindingEngine.mayCollectItemsNow(profile),
+                "critical food shortage must override ordinary work");
+
+        profile.hunger = 100;
         profile.activeTask = "pickup";
         assertTrue(NpcPathfindingEngine.mayCollectItemsNow(profile));
 

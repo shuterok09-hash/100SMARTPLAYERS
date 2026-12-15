@@ -1561,6 +1561,7 @@ public final class LiveNpcBrain {
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 int score = NpcItemPickupPolicy.score(itemId, profile);
                 boolean emergencyFood = profile.hunger <= 65 && NpcProfile.isFood(itemId);
+                if (emergencyFood) score += 60;
                 if (score < 24 || (!emergencyFood && !profile.canAddStack(candidate.getItem()))) continue;
                 double itemDistance = npc.distanceToSqr(candidate);
                 // The route engine decides whether it can walk, jump, clear or scaffold to this drop.

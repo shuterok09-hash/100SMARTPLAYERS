@@ -98,7 +98,8 @@ public final class NpcPathfindingEngine {
     public static boolean mayCollectItemsNow(NpcProfile profile) {
         if (profile == null) return false;
         String task = profile.activeTask == null ? "idle" : profile.activeTask;
-        return "idle".equals(task) || "pickup".equals(task);
+        boolean emergencyFood = profile.hunger <= 65 && profile.totalFood() < 2;
+        return "idle".equals(task) || "pickup".equals(task) || emergencyFood;
     }
 
     public static NavigationResult navigateToBlock(ServerLevel level, SmartPlayerEntity npc,

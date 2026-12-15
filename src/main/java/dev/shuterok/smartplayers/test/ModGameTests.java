@@ -709,17 +709,17 @@ public final class ModGameTests {
     private static void verifyNavigationClearsNaturalObstacle(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        BlockPos origin = helper.absolutePos(BlockPos.ZERO);
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
         int floorY = origin.getY();
 
-        // Build a narrow 2-block-high corridor. Side walls and roof are explicitly tracked
-        // as player construction, so the path planner must preserve them and clear only leaves.
-        for (int x = -4; x <= 6; x++) {
-            for (int z = -2; z <= 2; z++) {
+        // Compact 2-block-high corridor kept within one loaded chunk. Side walls and roof
+        // are tracked as player construction; only the natural leaves may be cleared.
+        for (int x = 0; x <= 5; x++) {
+            for (int z = -1; z <= 1; z++) {
                 level.setBlock(origin.offset(x, 0, z), Blocks.STONE.defaultBlockState(), 3);
             }
         }
-        for (int x = -4; x <= 6; x++) {
+        for (int x = 0; x <= 5; x++) {
             for (int y = 1; y <= 2; y++) {
                 for (int z : new int[]{-1, 1}) {
                     BlockPos wall = origin.offset(x, y, z);
@@ -728,16 +728,16 @@ public final class ModGameTests {
                 }
             }
         }
-        for (int x = -4; x <= 6; x++) {
+        for (int x = 0; x <= 5; x++) {
             for (int z = -1; z <= 1; z++) {
                 BlockPos roof = origin.offset(x, 3, z);
                 level.setBlock(roof, Blocks.STONE.defaultBlockState(), 3);
                 data.trackPlacedRewardBlock(level.dimension().identifier().toString(), roof);
             }
         }
-        for (int z = -2; z <= 2; z++) {
+        for (int z = -1; z <= 1; z++) {
             for (int y = 1; y <= 2; y++) {
-                for (int x : new int[]{-4, 6}) {
+                for (int x : new int[]{0, 5}) {
                     BlockPos endWall = origin.offset(x, y, z);
                     level.setBlock(endWall, Blocks.STONE.defaultBlockState(), 3);
                     data.trackPlacedRewardBlock(level.dimension().identifier().toString(), endWall);
@@ -745,9 +745,9 @@ public final class ModGameTests {
             }
         }
 
-        BlockPos npcFloor = origin.offset(-1, 0, 0);
-        BlockPos lowerLeaves = origin.offset(0, 1, 0);
-        BlockPos upperLeaves = origin.offset(0, 2, 0);
+        BlockPos npcFloor = origin.offset(1, 0, 0);
+        BlockPos lowerLeaves = origin.offset(2, 1, 0);
+        BlockPos upperLeaves = origin.offset(2, 2, 0);
         BlockPos log = origin.offset(4, 1, 0);
         level.setBlock(lowerLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
         level.setBlock(upperLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
@@ -757,6 +757,7 @@ public final class ModGameTests {
         require(npc != null, "could not create navigation-test NPC");
         NpcProfile profile = new NpcProfile("00000000-0000-0000-0000-000000000781",
                 "Route Test", -1, npcFloor.getX(), floorY + 1, npcFloor.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
         profile.profession = "lumberjack";
         profile.equippedTool = "minecraft:iron_axe";
         profile.homeBuilt = true;
@@ -786,15 +787,18 @@ public final class ModGameTests {
                         + level.getBlockState(upperLeaves));
         require(level.getBlockState(log).is(Blocks.OAK_LOG),
                 "route recovery destroyed the actual resource target");
-        require(level.getBlockState(origin.offset(0, 1, 1)).is(Blocks.STONE),
+        require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
                 "route recovery damaged a tracked player-built corridor wall");
+        npc.discard();
+        data.profiles.remove(profile.uuid);
+        data.changed();
         helper.succeed();
     }
 
     private static void verifyNavigationPlacesRealScaffold(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
         level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
         BlockPos support = floor.east().above();
         level.setBlock(support.below(), Blocks.STONE.defaultBlockState(), 3);
@@ -803,6 +807,7 @@ public final class ModGameTests {
         require(npc != null, "could not create scaffold-test NPC");
         NpcProfile profile = new NpcProfile("00000000-0000-0000-0000-000000000782",
                 "Scaffold Test", -1, floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
         profile.addItem("minecraft:cobblestone", 2);
         data.profiles.put(profile.uuid, profile);
         npc.setUUID(UUID.fromString(profile.uuid));
@@ -818,6 +823,9 @@ public final class ModGameTests {
                 "scaffold placement did not consume exactly one real block");
         require(data.isPlayerPlacedBlock(level.dimension().identifier().toString(), support),
                 "NPC scaffold was not tracked as a placed block");
+        npc.discard();
+        data.profiles.remove(profile.uuid);
+        data.changed();
         helper.succeed();
     }
 
