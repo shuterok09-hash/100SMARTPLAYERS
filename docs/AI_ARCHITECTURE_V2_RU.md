@@ -72,6 +72,7 @@ World / Entity / Profile
 - `NpcNetherExpeditionActionExecutor`: продвигает persistent state machine экспедиции в Незер.
 - `NpcHomeFurnishingActionExecutor`: готовит материалы, запускает стрижку овец при нехватке шерсти, возвращает NPC домой и ставит следующий предмет мебели.
 - `NpcFoodActionExecutor`: находит зрелые ягоды/культуры, идёт к ним и отмечает цель успешной только после реального урожая.
+- `NpcResourceTargetPlanner`: проверяет старую resource-цель и выбирает новую по стратегическим зависимостям; ищет дерево, руду, тростник, обсидиан и строит безопасный спуск к древним обломкам.
 - `NpcResourceActionExecutor`: исполняет уже выбранную цель добычи — навигация, видимый цикл ударов, настоящий дроп, опыт и износ инструмента.
 - `NpcPickupActionExecutor`: оценивает выпавшие рядом предметы, выбирает полезный дроп, идёт к нему и переносит обычные/компонентные ItemStack в инвентарь.
 - `NpcCommandActionExecutor`: исполняет явные команды `stay`, `follow`, `guard` до автономного выбора.
@@ -129,6 +130,7 @@ World / Entity / Profile
 - [x] Вынести путь к строительной площадке и bounded-step прогресс дома/объекта в `NpcActionExecutor`.
 - [x] Вынести сбор зрелых культур и ягод в `NpcFoodActionExecutor`.
 - [x] Вынести физическое исполнение добычи ресурсов из `LiveNpcBrain` в `NpcResourceActionExecutor`.
+- [x] Вынести выбор и перепроверку resource targets из `LiveNpcBrain` в `NpcResourceTargetPlanner`.
 - [x] Вынести сбор выпавших предметов и обработку emergency-food в `NpcPickupActionExecutor`.
 - [x] Вынести `stay`, `follow`, `guard` из `LiveNpcBrain` в `NpcCommandActionExecutor`.
 - [x] Вынести оценку угрозы, retreat, combat watchdog и ranged fire в `NpcCombatActionExecutor`.
@@ -136,7 +138,7 @@ World / Entity / Profile
 - [x] Вынести обустройство дома и возврат к точке установки мебели в `NpcHomeFurnishingActionExecutor`.
 - [x] Ввести `ActionContract` с worksite, временем запуска, deadline, радиусом прибытия и скоростью.
 - [x] Единообразно обрабатывать путь, timeout/stuck, прогресс, завершение и retry для этих задач.
-- [ ] Перенести оставшиеся ранние ветки `return` из монолитного LiveNpcBrain в Action Executor.
+- [ ] Перенести оставшиеся ранние ветки `return` из монолитного LiveNpcBrain в Action Executor. Текущий `LiveNpcBrain` уже сокращён с 1116 до примерно 560 строк, но ещё содержит подготовку экипировки, обновление голода, земледелие и приобретение охотничьих/PvP-целей.
 - [ ] Оформить универсальные контракты для добычи, строительства, боя и команд, включая критерии отмены.
 - [ ] Объединить стратегическую оценку Live/Virtual.
 
