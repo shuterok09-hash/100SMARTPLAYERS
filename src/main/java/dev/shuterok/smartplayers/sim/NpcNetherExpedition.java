@@ -29,7 +29,7 @@ public final class NpcNetherExpedition {
     private static final String IGNITION = "nether_expedition_ignition";
     private static final String RETURN_PORTAL = "nether_return_portal";
     private static final String RETURN_SCAN = "nether_return_portal_next_scan";
-    private static final int FRAME_BLOCKS = 14;
+    private static final int FRAME_BLOCKS = 10;
     private static final int MIN_FOOD = 6;
     private static final int RETURN_INVENTORY_SLOTS = 30;
     private static final long MAX_EXCURSION_TICKS = 36_000L;
@@ -466,7 +466,7 @@ public final class NpcNetherExpedition {
     private static List<BlockPos> frameBlocks(PortalFrame frame) {
         List<BlockPos> result = new ArrayList<>(FRAME_BLOCKS);
         BlockPos base = frame.base();
-        for (int width = 0; width < 4; width++) {
+        for (int width = 1; width <= 2; width++) {
             result.add(frame.axis() == Direction.Axis.X
                     ? base.offset(width, 0, 0) : base.offset(0, 0, width));
             result.add(frame.axis() == Direction.Axis.X
