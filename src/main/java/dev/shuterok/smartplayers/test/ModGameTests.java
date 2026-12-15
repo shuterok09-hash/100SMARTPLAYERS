@@ -464,6 +464,8 @@ public final class ModGameTests {
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(npc != null, "NPC entity could not be created for ranged combat test");
         npc.initializeProfile("RangedCombatTest", -1);
+        npc.setNoAi(true);
+        npc.setInvulnerable(true);
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         require(level.addFreshEntity(npc), "server rejected ranged-combat NPC");
 
