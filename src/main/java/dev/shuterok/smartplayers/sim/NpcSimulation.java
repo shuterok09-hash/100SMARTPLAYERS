@@ -7,6 +7,9 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcDecisionController;
+import dev.shuterok.smartplayers.ai.NpcDecisionTrace;
+import dev.shuterok.smartplayers.ai.NpcSurvivalGoalPolicy;
 import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.ai.NpcExplorationPlanner;
@@ -595,7 +598,7 @@ public final class NpcSimulation {
         NpcArmorCrafting.craftBestArmor(profile);
         NpcStrategicPlanner.refresh(profile, now);
 
-        boolean needsFood = profile.hunger <= 65 && profile.totalFood() < 3;
+        boolean needsFood = NpcSurvivalGoalPolicy.needsFood(profile);
         boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                 level.dimension().identifier().toString());
         boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
@@ -623,22 +626,24 @@ public final class NpcSimulation {
         boolean needsCrafting = atHomeDimension && profile.homeFurnished && chunkLoaded
                 && craftingWork != null && level.hasChunkAt(craftingWork)
                 && NpcRecipeCrafting.canProgress(level, profile);
-        String selectedTask = NpcTaskPlanner.select(profile, now,
-                new NpcTaskPlanner.Candidate("food", needsFood ? 125 : -1),
-                new NpcTaskPlanner.Candidate("construction", constructionInProgress ? 105 : -1),
-                new NpcTaskPlanner.Candidate("starter_home", needsStarterHome ? 94 : -1),
-                new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
-                new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
-                new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
-                new NpcTaskPlanner.Candidate("strategic_progression",
+        NpcDecisionController.Decision goalDecision = NpcDecisionController.decide(profile, now,
+                new NpcDecisionController.Candidate("food", needsFood ? 125 : -1),
+                new NpcDecisionController.Candidate("construction", constructionInProgress ? 105 : -1),
+                new NpcDecisionController.Candidate("starter_home", needsStarterHome ? 94 : -1),
+                new NpcDecisionController.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
+                new NpcDecisionController.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
+                new NpcDecisionController.Candidate("smelting", needsSmelting ? 72 : -1),
+                new NpcDecisionController.Candidate("strategic_progression",
                         chunkLoaded ? NpcStrategicPlanner.liveTaskPriority(level, profile)
                                 : NpcStrategicPlanner.virtualTaskPriority(profile)),
-                new NpcTaskPlanner.Candidate("crafting", needsCrafting ? 70 : -1),
-                new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
-                new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
-                new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 48 : -1),
-                new NpcTaskPlanner.Candidate("resource_gather", profile.hasInventorySpace() ? 34 : -1),
-                new NpcTaskPlanner.Candidate("explore", 1));
+                new NpcDecisionController.Candidate("crafting", needsCrafting ? 70 : -1),
+                new NpcDecisionController.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
+                new NpcDecisionController.Candidate("enchanting", needsEnchanting ? 52 : -1),
+                new NpcDecisionController.Candidate("facility_build", needsFacility ? 48 : -1),
+                new NpcDecisionController.Candidate("resource_gather", profile.hasInventorySpace() ? 34 : -1),
+                new NpcDecisionController.Candidate("explore", 1));
+        NpcDecisionTrace.record(profile, goalDecision, now);
+        String selectedTask = goalDecision.taskId();
 
         boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
                 && simulateVirtualFoodWork(profile, random, now, data, true);
@@ -918,7 +923,7 @@ public final class NpcSimulation {
     private static boolean simulateVirtualFoodWork(NpcProfile profile, RandomSource random,
                                                        long now, SmartPlayersSavedData data,
                                                        boolean urgent) {
-        if (profile.hunger > 65 || profile.totalFood() >= 3) return false;
+        if (!NpcSurvivalGoalPolicy.needsFood(profile)) return false;
         if (!urgent && random.nextInt(100) >= 65) return false;
 
         String food = NpcBiomeResources.forageFoodForBiome(profile.biomeId, random);
