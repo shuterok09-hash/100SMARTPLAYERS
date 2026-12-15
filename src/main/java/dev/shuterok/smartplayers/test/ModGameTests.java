@@ -163,6 +163,10 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
             TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_STARTER_HOME =
+            TEST_FUNCTIONS.register("npc_live_starter_home_progression",
+                    () -> ModGameTests::verifyLiveStarterHomeProgression);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOME_FURNISHING =
             TEST_FUNCTIONS.register("npc_home_furnishing", () -> ModGameTests::verifyHomeFurnishing);
 
@@ -249,6 +253,7 @@ public final class ModGameTests {
         registerTest(event, "npc_nether_safe_debris_descent", NETHER_DEBRIS_DESCENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
+        registerTest(event, "npc_live_starter_home_progression", LIVE_STARTER_HOME, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
         registerTest(event, "npc_shearing_for_bedding", NPC_SHEARING, data);
         registerTest(event, "npc_bargain_auction_purchase", NPC_BARGAIN, data);
@@ -1886,6 +1891,71 @@ public final class ModGameTests {
 
         data.profiles.remove(profile.uuid);
         data.changed();
+        helper.succeed();
+    }
+
+    private static void verifyLiveStarterHomeProgression(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos floor = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                level.setBlock(floor.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Visible Builder", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.profession = "builder";
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.addItem("minecraft:oak_log", 14);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create visible progression-test NPC");
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D, floor.getZ() + 0.5D, 0.0F, 0.0F);
+        data.profiles.put(profile.uuid, profile);
+
+        try {
+            border.setCenter(floor.getX(), floor.getZ());
+            border.setSize(1000.0D);
+            require(level.addFreshEntity(npc), "server rejected visible progression-test NPC");
+            LiveNpcBrain.tick(npc);
+
+            require("starter_home".equals(profile.activeTask),
+                    "loaded NPC did not select the first-home task; activeTask=" + profile.activeTask
+                            + ", lastAction=" + profile.lastAction);
+            require(NpcHouseBuilder.isConstructing(profile),
+                    "loaded NPC did not begin a real block-by-block starter-home construction; lastAction="
+                            + profile.lastAction);
+            require(!profile.virtualHomePending,
+                    "visible NPC incorrectly used the off-screen virtual-home shortcut");
+            require(profile.totalLogs() == 0,
+                    "starter-home materials were not reserved from the NPC inventory");
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
         helper.succeed();
     }
 

@@ -594,6 +594,9 @@ public final class NpcSimulation {
         boolean needsFood = profile.hunger <= 65 && profile.totalFood() < 3;
         boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                 level.dimension().identifier().toString());
+        boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
+                && now >= profile.nextHomeBuildAttempt
+                && NpcHouseBuilder.nextAffordableTier(profile) == 1;
         boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
         boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
@@ -619,6 +622,7 @@ public final class NpcSimulation {
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? 125 : -1),
                 new NpcTaskPlanner.Candidate("construction", constructionInProgress ? 105 : -1),
+                new NpcTaskPlanner.Candidate("starter_home", needsStarterHome ? 94 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
@@ -631,6 +635,14 @@ public final class NpcSimulation {
 
         boolean foodAction = "food".equals(selectedTask) && needsFood && !chunkLoaded
                 && simulateVirtualFoodWork(profile, random, now, data, true);
+        boolean starterHomeAction = false;
+        boolean starterHomeFailed = false;
+        if ("starter_home".equals(selectedTask) && needsStarterHome) {
+            starterHomeAction = chunkLoaded
+                    ? NpcHouseBuilder.buildNextLive(level, current, profile)
+                    : planSmallShelter(profile);
+            starterHomeFailed = !starterHomeAction;
+        }
 
         boolean enchantingAction = false;
         boolean enchantingTravel = false;
@@ -772,7 +784,13 @@ public final class NpcSimulation {
                     ? NpcSettlementBuilder.buildNextLive(level, current, profile)
                     : NpcSettlementBuilder.planNextVirtual(profile);
         }
-        if (foodAction) {
+        if (starterHomeAction) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (starterHomeFailed) {
+            NpcTaskPlanner.fail(profile, now);
+            data.changed();
+        } else if (foodAction) {
             NpcTaskPlanner.complete(profile);
             data.changed();
         } else if (enchantingAction) {

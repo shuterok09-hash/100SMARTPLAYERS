@@ -159,6 +159,11 @@ public final class LiveNpcBrain {
         int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
         int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
         boolean needsFood = profile.hunger < foodThreshold && profile.totalFood() < foodReserve;
+        // Loaded NPCs bypass the virtual simulation while players are nearby. Give the
+        // live brain the missing first-home objective so they do not gather forever.
+        boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
+                && now >= profile.nextHomeBuildAttempt
+                && NpcHouseBuilder.nextAffordableTier(profile) == 1;
         boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
         boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
@@ -188,6 +193,7 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("construction",
                         atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
+                new NpcTaskPlanner.Candidate("starter_home", needsStarterHome ? 94 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
@@ -210,6 +216,17 @@ public final class LiveNpcBrain {
         if ("construction".equals(selectedTask) && atHomeDimension
                 && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile))) {
             handleConstructionWork(level, npc, profile, data);
+            return;
+        }
+
+        if ("starter_home".equals(selectedTask) && needsStarterHome) {
+            boolean started = NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
+            if (started && NpcHouseBuilder.isConstructing(profile)) {
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            data.changed();
             return;
         }
 
