@@ -182,6 +182,15 @@ public final class NpcFurnaceProcessing {
         return level == null || (furnace.getItem(FUEL_SLOT).isEmpty() && !hasFuel(profile));
     }
 
+    /** Iron ingots finished in the furnace output slot but not yet collected. */
+    public static int pendingFurnaceIronIngotCount(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null) return 0;
+        AbstractFurnaceBlockEntity furnace = furnace(level, profile);
+        if (furnace == null) return 0;
+        ItemStack output = furnace.getItem(RESULT_SLOT);
+        return output.is(Items.IRON_INGOT) ? output.getCount() : 0;
+    }
+
     /** Raw iron in the personal inventory plus any stack already loaded into the real furnace. */
     public static int pendingRawIronCount(ServerLevel level, NpcProfile profile) {
         if (profile == null) return 0;
