@@ -171,11 +171,9 @@ public final class LiveNpcBrain {
             return;
         }
         NpcCombatTaskWatchdog.reset(profile);
-        if (obeyPlayerCommand(level, npc, profile)) {
-            NpcTaskPlanner.activate(profile, "command", now);
-            NpcTaskPlanner.renew(profile, now, 1_200L);
-            return;
-        }
+        NpcActionExecutor.Result commandAction = NpcCommandActionExecutor.execute(
+                level, npc, profile, now);
+        if (commandAction.handled()) return;
         NpcActionExecutor.Result pickupAction = NpcPickupActionExecutor.execute(
                 level, npc, profile, data, now);
         if (pickupAction.handled()) return;
@@ -470,53 +468,6 @@ public final class LiveNpcBrain {
         NpcActionExecutor.Result resourceAction = NpcResourceActionExecutor.execute(
                 level, npc, profile, data, now, selectedTask, target);
         if (resourceAction.handled()) return;
-    }
-
-    private static boolean obeyPlayerCommand(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
-        String mode = profile.commandMode == null ? "autonomous" : profile.commandMode;
-        if ("autonomous".equals(mode)) return false;
-
-        if ("stay".equals(mode)) {
-            npc.getNavigation().stop();
-            profile.lastAction = "holding position";
-            return true;
-        }
-
-        if ("follow".equals(mode)) {
-            try {
-                if (profile.commandPlayerId == null || profile.commandPlayerId.isBlank()) {
-                    profile.commandMode = "autonomous";
-                    return false;
-                }
-                java.util.UUID playerId = java.util.UUID.fromString(profile.commandPlayerId);
-                ServerPlayer leader = level.getServer().getPlayerList().getPlayer(playerId);
-                if (leader != null && leader.level() == level) {
-                    profile.commandX = leader.blockPosition().getX();
-                    profile.commandY = leader.blockPosition().getY();
-                    profile.commandZ = leader.blockPosition().getZ();
-                }
-            } catch (IllegalArgumentException | NullPointerException exception) {
-                profile.commandMode = "autonomous";
-                return false;
-            }
-        }
-
-        if ("follow".equals(mode) || "guard".equals(mode)) {
-            double distance = npc.distanceToSqr(profile.commandX + 0.5D,
-                    profile.commandY, profile.commandZ + 0.5D);
-            double radius = "guard".equals(mode) ? profile.commandRadius : 4.0D;
-            if (distance > radius * radius) {
-                moveToPositionIfNeeded(npc,
-                        new BlockPos(profile.commandX, profile.commandY, profile.commandZ), 1.1D);
-            } else {
-                npc.getNavigation().stop();
-            }
-            profile.lastAction = "follow".equals(mode) ? "following player" : "guarding location";
-            return true;
-        }
-
-        profile.commandMode = "autonomous";
-        return false;
     }
 
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
