@@ -89,6 +89,128 @@ public final class NpcNetherExpedition {
         return best;
     }
 
+    /**
+     * Uses a real water bucket on a real source-lava block. Vanilla fluid updates
+     * perform the lava-to-obsidian conversion; the NPC only handles bucket contents.
+     */
+    public static boolean preparePortalMaterials(ServerLevel level, SmartPlayerEntity npc,
+                                                 NpcProfile profile) {
+        if (level == null || profile == null || !needsObsidian(profile)
+                || !NpcDimensionPolicy.OVERWORLD.equals(level.dimension().identifier().toString())) return false;
+        BlockPos origin = npc == null ? new BlockPos(profile.x, profile.y, profile.z) : npc.blockPosition();
+
+        String ownedWater = sites(profile).getOrDefault("nether_expedition_water", "");
+        BlockPos waterSource = decodePosition(ownedWater);
+        if (waterSource != null && level.hasChunkAt(waterSource)
+                && level.getBlockState(waterSource).is(Blocks.WATER)
+                && level.getFluidState(waterSource).isSource()) {
+            if (hasAdjacentObsidian(level, waterSource)
+                    && profile.countItem("minecraft:bucket") > 0
+                    && profile.canAddItem("minecraft:water_bucket", 1)
+                    && profile.takeItem("minecraft:bucket", 1)) {
+                level.setBlock(waterSource, Blocks.AIR.defaultBlockState(), 3);
+                profile.addItem("minecraft:water_bucket", 1);
+                sites(profile).remove("nether_expedition_water");
+                profile.lastAction = "recovered the water bucket after forming real obsidian";
+                return true;
+            }
+            return false;
+        }
+        if (!ownedWater.isBlank()) sites(profile).remove("nether_expedition_water");
+
+        if (profile.countItem("minecraft:water_bucket") > 0) {
+            LavaContact contact = findLavaContact(level, origin);
+            if (contact != null && profile.canAddItem("minecraft:bucket", 1)
+                    && profile.takeItem("minecraft:water_bucket", 1)) {
+                if (!level.setBlock(contact.water(), Blocks.WATER.defaultBlockState(), 3)) {
+                    profile.addItem("minecraft:water_bucket", 1);
+                    return false;
+                }
+                profile.addItem("minecraft:bucket", 1);
+                sites(profile).put("nether_expedition_water",
+                        contact.water().getX() + "|" + contact.water().getY() + "|" + contact.water().getZ());
+                profile.lastAction = "poured a real water bucket beside source lava to create obsidian";
+                return true;
+            }
+        }
+
+        if (profile.countItem("minecraft:bucket") > 0
+                && profile.countItem("minecraft:water_bucket") == 0) {
+            BlockPos source = findSourceWater(level, origin);
+            if (source != null && profile.canAddItem("minecraft:water_bucket", 1)
+                    && profile.takeItem("minecraft:bucket", 1)) {
+                level.setBlock(source, Blocks.AIR.defaultBlockState(), 3);
+                profile.addItem("minecraft:water_bucket", 1);
+                profile.lastAction = "filled an empty bucket from a real source-water block";
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private record LavaContact(BlockPos lava, BlockPos water) {
+    }
+
+    private static LavaContact findLavaContact(ServerLevel level, BlockPos origin) {
+        for (int dx = -14; dx <= 14; dx++) {
+            for (int dz = -14; dz <= 14; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.OVERWORLD, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int dy = -40; dy <= 4; dy++) {
+                    BlockPos lava = new BlockPos(x, origin.getY() + dy, z);
+                    if (!level.hasChunkAt(lava) || !level.getBlockState(lava).is(Blocks.LAVA)
+                            || !level.getFluidState(lava).isSource()) continue;
+                    for (Direction direction : Direction.Plane.HORIZONTAL) {
+                        BlockPos water = lava.relative(direction);
+                        if (!level.hasChunkAt(water) || !level.getWorldBorder().isWithinBounds(water)
+                                || !level.getBlockState(water).isAir()
+                                || !level.getFluidState(water).isEmpty()) continue;
+                        return new LavaContact(lava, water);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static BlockPos findSourceWater(ServerLevel level, BlockPos origin) {
+        for (int dx = -10; dx <= 10; dx++) {
+            for (int dz = -10; dz <= 10; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.OVERWORLD, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int dy = -8; dy <= 4; dy++) {
+                    BlockPos water = new BlockPos(x, origin.getY() + dy, z);
+                    if (level.hasChunkAt(water) && level.getBlockState(water).is(Blocks.WATER)
+                            && level.getFluidState(water).isSource()) return water;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasAdjacentObsidian(ServerLevel level, BlockPos water) {
+        for (Direction direction : Direction.values()) {
+            BlockPos adjacent = water.relative(direction);
+            if (level.hasChunkAt(adjacent) && level.getBlockState(adjacent).is(Blocks.OBSIDIAN)) return true;
+        }
+        return false;
+    }
+
+    private static BlockPos decodePosition(String encoded) {
+        String[] parts = encoded == null ? new String[0] : encoded.split("\\|");
+        if (parts.length != 3) return null;
+        try {
+            return new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
+                    Integer.parseInt(parts[2]));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
     public static boolean shouldStart(NpcProfile profile) {
         if (!expeditionMiner(profile) || !state(profile).equals("idle")) return false;
         return profile.countItem("minecraft:obsidian") >= FRAME_BLOCKS
