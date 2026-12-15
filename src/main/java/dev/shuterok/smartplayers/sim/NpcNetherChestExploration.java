@@ -35,6 +35,8 @@ public final class NpcNetherChestExploration {
     private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
     private static final String STRUCTURE_BLOCKED_SINCE = "nether_structure_blocked_since";
     private static final String STRUCTURE_ARRIVED = "nether_structure_arrived";
+    private static final String STRUCTURE_SWEEP_INDEX = "nether_structure_sweep_index";
+    private static final String STRUCTURE_SWEEP_WAIT = "nether_structure_sweep_wait";
     private static final int RECENTLY_VISITED_LIMIT = 6;
     private static final long VISITED_STRUCTURE_TTL = 72_000L;
     private static final int SEARCH_RADIUS = 16;
@@ -42,6 +44,14 @@ public final class NpcNetherChestExploration {
     private static final long SEARCH_INTERVAL = 100L;
     private static final long STRUCTURE_SEARCH_INTERVAL = 1_200L;
     private static final int MAX_STRUCTURE_SEARCH_CHUNKS = 7;
+    // Spiral search over a 64 x 64 area; NPC physically visits every sweep point.
+    private static final int[][] STRUCTURE_SWEEP_POINTS = {
+            {0, 0}, {16, 0}, {16, 16}, {0, 16}, {-16, 16}, {-16, 0},
+            {-16, -16}, {0, -16}, {16, -16},
+            {32, 0}, {32, 16}, {32, 32}, {16, 32}, {0, 32}, {-16, 32},
+            {-32, 32}, {-32, 16}, {-32, 0}, {-32, -16}, {-32, -32},
+            {-16, -32}, {0, -32}, {16, -32}, {32, -32}, {32, -16}
+    };
 
     private NpcNetherChestExploration() {
     }
@@ -175,23 +185,7 @@ public final class NpcNetherChestExploration {
         long dx = (long) destination.getX() - npc.blockPosition().getX();
         long dz = (long) destination.getZ() - npc.blockPosition().getZ();
         if (dx * dx + dz * dz <= 10L * 10L) {
-            long arrivedAt = readLong(profile, STRUCTURE_ARRIVED, -1L);
-            if (arrivedAt < 0L) {
-                writeLong(profile, STRUCTURE_ARRIVED, now);
-                profile.lastAction = "reached the located " + kind + "; searching its loaded rooms for loot";
-                return true;
-            }
-            // Remain in the structure's naturally loaded area while periodic chest scans
-            // examine accessible rooms. Mark it visited only after a full search window.
-            if (now - arrivedAt < 2_400L) {
-                profile.lastAction = "searching loaded rooms and corridors in the " + kind;
-                return true;
-            }
-            markStructureVisited(profile, destination, now);
-            clearStructureTarget(profile);
-            writeLong(profile, STRUCTURE_NEXT_SCAN, now);
-            profile.lastAction = "finished searching the loaded area of the " + kind;
-            return false;
+            return sweepStructure(level, npc, profile, destination, kind, now);
         }
 
         BlockPos waypoint = findSafeWaypoint(level, npc, dx, dz);
@@ -227,6 +221,100 @@ public final class NpcNetherChestExploration {
         }
         profile.lastAction = "travelling through loaded Nether terrain toward the " + kind;
         return true;
+    }
+
+    /**
+     * Performs a real, bounded sweep around the located structure. Chest scans keep running
+     * during movement and at each waypoint; no chunk is force-loaded for this route.
+     */
+    private static boolean sweepStructure(ServerLevel level, SmartPlayerEntity npc,
+                                          NpcProfile profile, BlockPos center,
+                                          String kind, long now) {
+        long arrivedAt = readLong(profile, STRUCTURE_ARRIVED, -1L);
+        if (arrivedAt < 0L) {
+            writeLong(profile, STRUCTURE_ARRIVED, now);
+            writeLong(profile, STRUCTURE_SWEEP_INDEX, 0L);
+            profile.lastAction = "reached the located " + kind + "; beginning a physical search sweep";
+            return true;
+        }
+
+        int index = (int) readLong(profile, STRUCTURE_SWEEP_INDEX, 0L);
+        if (index >= STRUCTURE_SWEEP_POINTS.length) {
+            markStructureVisited(profile, center, now);
+            clearStructureTarget(profile);
+            writeLong(profile, STRUCTURE_NEXT_SCAN, now);
+            profile.lastAction = "completed a physical search sweep of the " + kind;
+            return false;
+        }
+
+        int[] offset = STRUCTURE_SWEEP_POINTS[index];
+        int targetX = center.getX() + offset[0];
+        int targetZ = center.getZ() + offset[1];
+        if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, targetX, targetZ)) {
+            advanceSweep(profile, index);
+            return true;
+        }
+
+        long dx = (long) targetX - npc.blockPosition().getX();
+        long dz = (long) targetZ - npc.blockPosition().getZ();
+        if (dx * dx + dz * dz <= 4L * 4L) {
+            long reached = readLong(profile, STRUCTURE_SWEEP_WAIT, -1L);
+            if (reached < 0L) {
+                writeLong(profile, STRUCTURE_SWEEP_WAIT, now);
+                profile.lastAction = "searching a section of the " + kind + " for unopened loot chests";
+                return true;
+            }
+            if (now - reached < 120L) {
+                profile.lastAction = "searching loaded corridors and rooms in the " + kind;
+                return true;
+            }
+            advanceSweep(profile, index);
+            return true;
+        }
+
+        BlockPos waypoint = findSafeWaypoint(level, npc, dx, dz);
+        if (waypoint == null) {
+            long blockedSince = readLong(profile, STRUCTURE_BLOCKED_SINCE, now);
+            writeLong(profile, STRUCTURE_BLOCKED_SINCE, blockedSince);
+            if (now - blockedSince >= 1_200L) {
+                advanceSweep(profile, index);
+                sites(profile).remove(STRUCTURE_BLOCKED_SINCE);
+            } else {
+                profile.lastAction = "waiting for a safe loaded passage through the " + kind;
+            }
+            return true;
+        }
+
+        sites(profile).remove(STRUCTURE_BLOCKED_SINCE);
+        PathNavigation navigation = npc.getNavigation();
+        var path = navigation.getPath();
+        if (navigation.isDone() || path == null || !waypoint.equals(path.getTarget())) {
+            navigation.moveTo(waypoint.getX() + 0.5D, waypoint.getY(),
+                    waypoint.getZ() + 0.5D, 1.0D);
+        }
+        if (npc.isNavigationStuck(waypoint, now)) {
+            navigation.stop();
+            npc.resetNavigationProgress();
+            advanceSweep(profile, index);
+        } else {
+            profile.lastAction = "physically searching the " + kind + " for loot";
+        }
+        return true;
+    }
+
+    private static void advanceSweep(NpcProfile profile, int currentIndex) {
+        writeLong(profile, STRUCTURE_SWEEP_INDEX, currentIndex + 1L);
+        sites(profile).remove(STRUCTURE_SWEEP_WAIT);
+    }
+
+    public static int structureSweepPointCount() {
+        return STRUCTURE_SWEEP_POINTS.length;
+    }
+
+    public static BlockPos structureSweepOffset(int index) {
+        if (index < 0 || index >= STRUCTURE_SWEEP_POINTS.length) return null;
+        return new BlockPos(STRUCTURE_SWEEP_POINTS[index][0], 0,
+                STRUCTURE_SWEEP_POINTS[index][1]);
     }
 
     /**
@@ -397,6 +485,8 @@ public final class NpcNetherChestExploration {
         sites(profile).remove(STRUCTURE_TARGET);
         sites(profile).remove(STRUCTURE_KIND);
         sites(profile).remove(STRUCTURE_ARRIVED);
+        sites(profile).remove(STRUCTURE_SWEEP_INDEX);
+        sites(profile).remove(STRUCTURE_SWEEP_WAIT);
         sites(profile).remove(STRUCTURE_BLOCKED_SINCE);
     }
 

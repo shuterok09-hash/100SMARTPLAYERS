@@ -20,6 +20,21 @@ class NpcNetherChestExplorationTest {
     }
 
     @Test
+    void structureSweepCoversUniqueLocationsAroundTheFortressOrBastion() {
+        assertEquals(25, NpcNetherChestExploration.structureSweepPointCount());
+        java.util.Set<String> offsets = new java.util.HashSet<>();
+        for (int i = 0; i < NpcNetherChestExploration.structureSweepPointCount(); i++) {
+            var offset = NpcNetherChestExploration.structureSweepOffset(i);
+            assertNotNull(offset);
+            assertTrue(Math.abs(offset.getX()) <= 32);
+            assertTrue(Math.abs(offset.getZ()) <= 32);
+            assertTrue(offsets.add(offset.getX() + ":" + offset.getZ()));
+        }
+        assertNull(NpcNetherChestExploration.structureSweepOffset(-1));
+        assertNull(NpcNetherChestExploration.structureSweepOffset(25));
+    }
+
+    @Test
     void recognizesOnlyVanillaNetherFortressAndBastionLootTables() {
         assertTrue(NpcNetherChestExploration.isNetherStructureLootTable(
                 "minecraft:chests/nether_bridge"));
