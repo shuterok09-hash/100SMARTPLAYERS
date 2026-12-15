@@ -573,30 +573,27 @@ public final class ModGameTests {
         require(profile.richInventory.stream().anyMatch(stack -> "minecraft:bow".equals(stack.itemId)
                         && stack.toItemStack(level.registryAccess()).getDamageValue() == 1),
                 "ranged attack did not persist actual bow durability");
-        helper.runAfterDelay(1, () -> {
-            List<Arrow> fired = level.getEntitiesOfClass(Arrow.class,
-                    npc.getBoundingBox().inflate(64.0D, 64.0D, 64.0D),
-                    arrow -> arrow.getOwner() == npc);
-            require(fired.size() == 1,
-                    "ranged combat did not register exactly one server-owned arrow; found "
-                            + fired.size() + ", owner-matched="
-                            + level.getEntitiesOfClass(Arrow.class,
-                                npc.getBoundingBox().inflate(64.0D, 64.0D, 64.0D),
-                                arrow -> arrow.getOwner() == npc).size());
-            require(fired.getFirst().getPickupItemStackOrigin().is(Items.ARROW),
-                    "server-owned projectile did not retain the real vanilla arrow pickup item: "
-                            + fired.getFirst().getPickupItemStackOrigin());
-            helper.runAfterDelay(24, () -> {
-                Arrow arrow = fired.getFirst();
-                require(zombie.getHealth() < zombieHealth,
-                        "real arrow projectile did not damage the hostile target: health="
-                                + zombie.getHealth() + "/" + zombieHealth
-                                + ", arrowPosition=" + arrow.position()
-                                + ", arrowVelocity=" + arrow.getDeltaMovement()
-                                + ", arrowRemoved=" + arrow.isRemoved()
-                                + ", targetBounds=" + zombie.getBoundingBox());
-                helper.succeed();
-            });
+        // Capture the real projectile synchronously after spawning it. A fast arrow may
+        // already have hit and been discarded by the next server tick.
+        List<Arrow> fired = level.getEntitiesOfClass(Arrow.class,
+                npc.getBoundingBox().inflate(64.0D, 64.0D, 64.0D),
+                arrow -> arrow.getOwner() == npc);
+        require(fired.size() == 1,
+                "ranged combat did not register exactly one server-owned arrow immediately; found "
+                        + fired.size());
+        Arrow arrow = fired.getFirst();
+        require(arrow.getPickupItemStackOrigin().is(Items.ARROW),
+                "server-owned projectile did not retain the real vanilla arrow pickup item: "
+                        + arrow.getPickupItemStackOrigin());
+        helper.runAfterDelay(24, () -> {
+            require(zombie.getHealth() < zombieHealth,
+                    "real arrow projectile did not damage the hostile target: health="
+                            + zombie.getHealth() + "/" + zombieHealth
+                            + ", arrowPosition=" + arrow.position()
+                            + ", arrowVelocity=" + arrow.getDeltaMovement()
+                            + ", arrowRemoved=" + arrow.isRemoved()
+                            + ", targetBounds=" + zombie.getBoundingBox());
+            helper.succeed();
         });
     }
 
