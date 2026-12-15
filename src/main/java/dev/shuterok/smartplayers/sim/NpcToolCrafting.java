@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
+import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -22,6 +23,12 @@ public final class NpcToolCrafting {
 
     public static boolean craftBestTool(NpcProfile profile) {
         if (profile == null) return false;
+
+        // Keep the correct pickaxe equipped while a saved multi-step armor objective
+        // is gathering cobblestone/iron/coal. Without this guard, role-tool crafting
+        // would swap the pickaxe out on the next brain tick.
+        int strategicPickaxeTier = NpcStrategicPlanner.requiredPickaxeTier(profile);
+        if (strategicPickaxeTier > 0) return preparePickaxe(profile, strategicPickaxeTier);
 
         // The enchanting-table chain needs a real mining tool, not the NPC's preferred
         // profession tool. Keep the pickaxe equipped while the committed material task
