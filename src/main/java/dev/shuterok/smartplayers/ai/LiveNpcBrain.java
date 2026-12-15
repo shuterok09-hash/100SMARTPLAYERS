@@ -94,7 +94,6 @@ public final class LiveNpcBrain {
         long now = level.getGameTime();
         NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
         NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
-        if (NpcNetherChestExploration.tick(level, npc, profile, data, now)) return;
         LivingEntity currentTarget = npc.getTarget();
         if (NpcNetherExpedition.protectsPiglins(profile) && currentTarget instanceof Piglin) {
             npc.setTarget(null);
@@ -130,6 +129,7 @@ public final class LiveNpcBrain {
             return;
         }
         NpcCombatTaskWatchdog.reset(profile);
+        if (NpcNetherChestExploration.tick(level, npc, profile, data, now)) return;
         if (obeyPlayerCommand(level, npc, profile)) {
             NpcTaskPlanner.activate(profile, "command", now);
             NpcTaskPlanner.renew(profile, now, 1_200L);

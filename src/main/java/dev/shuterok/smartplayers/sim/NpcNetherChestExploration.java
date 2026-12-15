@@ -34,7 +34,8 @@ public final class NpcNetherChestExploration {
                                SmartPlayersSavedData data, long now) {
         if (level == null || npc == null || profile == null || data == null || !profile.alive
                 || !NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
-                || !"exploring".equals(state(profile))) return false;
+                || !"exploring".equals(state(profile))
+                || NpcNetherExpedition.needsExecution(level, profile)) return false;
 
         BlockPos target = readPosition(profile, TARGET);
         if (target == null) {
