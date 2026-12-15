@@ -116,12 +116,36 @@ public final class NpcRecipeCrafting {
                 && profile.countItem("minecraft:obsidian") < 4;
     }
 
+    /**
+     * The enchanting table costs two diamonds. If the NPC does not already own a
+     * usable diamond/netherite pickaxe, it also needs three diamonds to make one
+     * before it can harvest the four obsidian blocks through vanilla rules.
+     */
+    public static int requiredDiamondsForEnchantingTable(NpcProfile profile) {
+        return NpcToolCrafting.hasPickaxeAtTier(profile, 4) ? 2 : 5;
+    }
+
     public static boolean needsDiamonds(NpcProfile profile) {
         return wantsEnchantingHall(profile)
                 && profile.countItem("minecraft:bookshelf") >= 15
                 && profile.countItem("minecraft:enchanting_table") == 0
                 && profile.countItem("minecraft:book") >= 1
-                && profile.countItem("minecraft:diamond") < 2;
+                && profile.countItem("minecraft:diamond") < requiredDiamondsForEnchantingTable(profile);
+    }
+
+    /** A stone-or-better pickaxe can mine iron ore for the iron pickaxe needed for diamonds. */
+    public static boolean needsIronOreForDiamondPickaxe(NpcProfile profile) {
+        return needsDiamonds(profile)
+                && !NpcToolCrafting.hasPickaxeAtTier(profile, 3)
+                && profile.countItem("minecraft:iron_ingot")
+                    + profile.countItem("minecraft:raw_iron") < 3;
+    }
+
+    /** A wooden pickaxe can gather the cobblestone needed to craft a stone pickaxe. */
+    public static boolean needsCobblestoneForMiningPickaxe(NpcProfile profile) {
+        return needsDiamonds(profile)
+                && !NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                && profile.countItem("minecraft:cobblestone") < 3;
     }
 
     private static boolean needsPlanksForEnchantingHall(NpcProfile profile) {
