@@ -1467,9 +1467,13 @@ public final class LiveNpcBrain {
     }
 
     private static boolean isAdjacentApproach(BlockPos approach, BlockPos target) {
-        return approach != null && target != null && approach.getY() == target.getY()
-                && Math.abs(approach.getX() - target.getX())
-                + Math.abs(approach.getZ() - target.getZ()) == 1;
+        if (approach == null || target == null) return false;
+        int dx = Math.abs(approach.getX() - target.getX());
+        int dy = Math.abs(approach.getY() - target.getY());
+        int dz = Math.abs(approach.getZ() - target.getZ());
+        // A log can be reached from a diagonal face or from one block above/below,
+        // not only from one of the four horizontal faces at exactly the same Y.
+        return Math.max(dx, dz) == 1 && dy <= 1;
     }
 
     private static void moveToPositionIfNeeded(SmartPlayerEntity npc, BlockPos target, double speed) {
@@ -1491,18 +1495,36 @@ public final class LiveNpcBrain {
     private static BlockPos findReachableApproach(ServerLevel level, SmartPlayerEntity npc,
                                                    BlockPos target, NpcProfile profile) {
         if (isNetherDescentBlockTarget(level, npc, target, profile)) return npc.blockPosition();
+
         BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
-        BlockPos[] approaches = {target.north(), target.south(), target.east(), target.west()};
-        for (BlockPos approach : approaches) {
-            if (!level.hasChunkAt(approach) || !level.getBlockState(approach).isAir()
-                    || !level.getBlockState(approach.above()).isAir()) continue;
-            Path path = npc.getNavigation().createPath(approach, 0);
-            if (path == null || !path.canReach()) continue;
-            double distance = approach.distToCenterSqr(npc.getX(), npc.getY(), npc.getZ());
-            if (distance < bestDistance) {
-                best = approach;
-                bestDistance = distance;
+        double bestCost = Double.MAX_VALUE;
+
+        // Test a small 3D ring around the resource: eight horizontal neighbours on
+        // each of the target's three adjacent Y levels. This lets NPCs approach a
+        // trunk around foliage, from a diagonal, or from a nearby step instead of
+        // declaring the resource unreachable after checking only four same-height faces.
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) continue;
+                    BlockPos approach = target.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(approach) || !level.hasChunkAt(approach.above())
+                            || !level.getBlockState(approach).isAir()
+                            || !level.getBlockState(approach.above()).isAir()) continue;
+
+                    Path path = npc.getNavigation().createPath(approach, 0);
+                    if (path == null || !path.canReach()) continue;
+
+                    // Prefer the route Minecraft actually found, using straight-line
+                    // distance only as a deterministic tie-breaker.
+                    double routeCost = path.getNodeCount();
+                    double tieBreak = approach.distToCenterSqr(npc.getX(), npc.getY(), npc.getZ()) * 0.001D;
+                    double cost = routeCost + tieBreak;
+                    if (cost < bestCost) {
+                        best = approach;
+                        bestCost = cost;
+                    }
+                }
             }
         }
         return best;
