@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.test;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.ai.NpcRangedCombat;
@@ -121,6 +122,14 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
             TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_OBSTACLE =
+            TEST_FUNCTIONS.register("npc_navigation_clears_natural_obstacle",
+                    () -> ModGameTests::verifyNavigationClearsNaturalObstacle);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_SCAFFOLD =
+            TEST_FUNCTIONS.register("npc_navigation_places_real_scaffold",
+                    () -> ModGameTests::verifyNavigationPlacesRealScaffold);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FULL_INVENTORY_LOOT_OVERFLOW =
             TEST_FUNCTIONS.register("npc_full_inventory_loot_overflow", () -> ModGameTests::verifyLootOverflow);
 
@@ -153,6 +162,10 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
             TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_STARTER_HOME =
+            TEST_FUNCTIONS.register("npc_live_starter_home_progression",
+                    () -> ModGameTests::verifyLiveStarterHomeProgression);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOME_FURNISHING =
             TEST_FUNCTIONS.register("npc_home_furnishing", () -> ModGameTests::verifyHomeFurnishing);
@@ -227,6 +240,8 @@ public final class ModGameTests {
         );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
+        registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
+        registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
         registerTest(event, "npc_enchanting_material_crafting", NPC_ENCHANTING_MATERIALS, equipmentData);
@@ -238,6 +253,7 @@ public final class ModGameTests {
         registerTest(event, "npc_nether_safe_debris_descent", NETHER_DEBRIS_DESCENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
+        registerTest(event, "npc_live_starter_home_progression", LIVE_STARTER_HOME, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
         registerTest(event, "npc_shearing_for_bedding", NPC_SHEARING, data);
         registerTest(event, "npc_bargain_auction_purchase", NPC_BARGAIN, data);
@@ -691,6 +707,165 @@ public final class ModGameTests {
         require(level.addFreshEntity(npc), "server rejected a new SmartPlayer entity");
         require(level.getEntity(npc.getUUID()) == npc, "spawned NPC is not present in the server level");
         npc.discard();
+        helper.succeed();
+    }
+
+
+    private static void verifyNavigationClearsNaturalObstacle(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 0, 2);
+        int floorY = origin.getY();
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        border.setCenter(origin.getX(), origin.getZ());
+        border.setSize(64.0D);
+
+        // Compact 2-block-high corridor kept within one loaded chunk. Side walls and roof
+        // are tracked as player construction; only the natural leaves may be cleared.
+        for (int x = 0; x <= 5; x++) {
+            for (int z = -1; z <= 1; z++) {
+                level.setBlock(origin.offset(x, 0, z), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+        for (int x = 0; x <= 5; x++) {
+            for (int y = 1; y <= 2; y++) {
+                for (int z : new int[]{-1, 1}) {
+                    BlockPos wall = origin.offset(x, y, z);
+                    level.setBlock(wall, Blocks.STONE.defaultBlockState(), 3);
+                    data.trackPlacedRewardBlock(level.dimension().identifier().toString(), wall);
+                }
+            }
+        }
+        for (int x = 0; x <= 5; x++) {
+            for (int z = -1; z <= 1; z++) {
+                BlockPos roof = origin.offset(x, 3, z);
+                level.setBlock(roof, Blocks.STONE.defaultBlockState(), 3);
+                data.trackPlacedRewardBlock(level.dimension().identifier().toString(), roof);
+            }
+        }
+        for (int z = -1; z <= 1; z++) {
+            for (int y = 1; y <= 2; y++) {
+                for (int x : new int[]{0, 5}) {
+                    BlockPos endWall = origin.offset(x, y, z);
+                    level.setBlock(endWall, Blocks.STONE.defaultBlockState(), 3);
+                    data.trackPlacedRewardBlock(level.dimension().identifier().toString(), endWall);
+                }
+            }
+        }
+
+        BlockPos npcFloor = origin.offset(1, 0, 0);
+        BlockPos lowerLeaves = origin.offset(2, 1, 0);
+        BlockPos upperLeaves = origin.offset(2, 2, 0);
+        BlockPos log = origin.offset(4, 1, 0);
+        level.setBlock(lowerLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+        level.setBlock(upperLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+        level.setBlock(log, Blocks.OAK_LOG.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create navigation-test NPC");
+        NpcProfile profile = new NpcProfile("00000000-0000-0000-0000-000000000781",
+                "Route Test", -1, npcFloor.getX(), floorY + 1, npcFloor.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "lumberjack";
+        profile.equippedTool = "minecraft:iron_axe";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        data.profiles.put(profile.uuid, profile);
+        npc.setUUID(UUID.fromString(profile.uuid));
+        npc.initializeProfile("Route Test", -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
+        npc.snapTo(npcFloor.getX() + 0.5D, floorY + 1.0D, npcFloor.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected navigation-test NPC");
+
+        NpcPathfindingEngine.RouteStep first =
+                NpcPathfindingEngine.previewNextStep(level, npc, profile, log);
+        require(NpcPathfindingEngine.canBreakForNavigation(level, lowerLeaves)
+                        && NpcPathfindingEngine.canBreakForNavigation(level, upperLeaves),
+                "natural leaf fixture was not eligible for safe route clearing; lower="
+                        + level.getBlockState(lowerLeaves) + ", upper="
+                        + level.getBlockState(upperLeaves));
+        require(first != null && first.action() == NpcPathfindingEngine.Action.BREAK,
+                "A* did not plan to clear the natural leaf obstruction; step=" + first
+                        + ", npc=" + npc.blockPosition() + ", target=" + log
+                        + ", startFloor=" + level.getBlockState(npcFloor)
+                        + ", targetFloor=" + level.getBlockState(log.below())
+                        + ", startChunkLoaded=" + level.hasChunkAt(npc.blockPosition())
+                        + ", targetChunkLoaded=" + level.hasChunkAt(log)
+                        + ", targetAdjacentStandable=" + level.getBlockState(log.west())
+                        + ", wall=" + level.getBlockState(origin.offset(2, 1, 1)));
+
+        for (int attempt = 0; attempt < 8
+                && (!level.getBlockState(lowerLeaves).isAir()
+                || !level.getBlockState(upperLeaves).isAir()); attempt++) {
+            NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
+        }
+        require(level.getBlockState(lowerLeaves).isAir()
+                        && level.getBlockState(upperLeaves).isAir(),
+                "NPC route recovery did not clear both natural leaves; lower="
+                        + level.getBlockState(lowerLeaves) + ", upper="
+                        + level.getBlockState(upperLeaves));
+        require(level.getBlockState(log).is(Blocks.OAK_LOG),
+                "route recovery destroyed the actual resource target");
+        require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
+                "route recovery damaged a tracked player-built corridor wall");
+        npc.discard();
+        data.profiles.remove(profile.uuid);
+        data.changed();
+        border.setCenter(oldCenterX, oldCenterZ);
+        border.setSize(oldSize);
+        helper.succeed();
+    }
+
+    private static void verifyNavigationPlacesRealScaffold(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO).offset(2, 0, 2);
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        border.setCenter(floor.getX(), floor.getZ());
+        border.setSize(64.0D);
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+        BlockPos support = floor.east().above();
+        level.setBlock(support.below(), Blocks.STONE.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create scaffold-test NPC");
+        NpcProfile profile = new NpcProfile("00000000-0000-0000-0000-000000000782",
+                "Scaffold Test", -1, floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.addItem("minecraft:cobblestone", 2);
+        data.profiles.put(profile.uuid, profile);
+        npc.setUUID(UUID.fromString(profile.uuid));
+        npc.initializeProfile("Scaffold Test", -1);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D, floor.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected scaffold-test NPC");
+
+        require(NpcPathfindingEngine.placeSupportForTesting(level, npc, profile, support),
+                "NPC did not place a support block from its inventory; npc=" + npc.blockPosition()
+                        + ", support=" + support + ", below=" + level.getBlockState(support.below())
+                        + ", supportState=" + level.getBlockState(support)
+                        + ", itemCount=" + profile.countItem("minecraft:cobblestone")
+                        + ", positionLoaded=" + level.hasChunkAt(support)
+                        + ", belowLoaded=" + level.hasChunkAt(support.below())
+                        + ", borderContains=" + level.getWorldBorder().isWithinBounds(support)
+                        + ", supportFluid=" + level.getFluidState(support));
+        require(level.getBlockState(support).is(Blocks.COBBLESTONE),
+                "scaffold block was not placed at the requested supported position");
+        require(profile.countItem("minecraft:cobblestone") == 1,
+                "scaffold placement did not consume exactly one real block");
+        require(data.isPlayerPlacedBlock(level.dimension().identifier().toString(), support),
+                "NPC scaffold was not tracked as a placed block");
+        npc.discard();
+        data.profiles.remove(profile.uuid);
+        data.changed();
+        border.setCenter(oldCenterX, oldCenterZ);
+        border.setSize(oldSize);
         helper.succeed();
     }
 
@@ -1716,6 +1891,71 @@ public final class ModGameTests {
 
         data.profiles.remove(profile.uuid);
         data.changed();
+        helper.succeed();
+    }
+
+    private static void verifyLiveStarterHomeProgression(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos templateCenter = helper.absolutePos(BlockPos.ZERO);
+        int plotY = Integer.MIN_VALUE;
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                plotY = Math.max(plotY, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        templateCenter.getX() + dx, templateCenter.getZ() + dz));
+            }
+        }
+        BlockPos floor = new BlockPos(templateCenter.getX(), plotY, templateCenter.getZ());
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                level.setBlock(floor.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Visible Builder", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.profession = "builder";
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.addItem("minecraft:oak_log", 14);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create visible progression-test NPC");
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D, floor.getZ() + 0.5D, 0.0F, 0.0F);
+        data.profiles.put(profile.uuid, profile);
+
+        try {
+            border.setCenter(floor.getX(), floor.getZ());
+            border.setSize(1000.0D);
+            require(level.addFreshEntity(npc), "server rejected visible progression-test NPC");
+            LiveNpcBrain.tick(npc);
+
+            require("starter_home".equals(profile.activeTask),
+                    "loaded NPC did not select the first-home task; activeTask=" + profile.activeTask
+                            + ", lastAction=" + profile.lastAction);
+            require(NpcHouseBuilder.isConstructing(profile),
+                    "loaded NPC did not begin a real block-by-block starter-home construction; lastAction="
+                            + profile.lastAction);
+            require(!profile.virtualHomePending,
+                    "visible NPC incorrectly used the off-screen virtual-home shortcut");
+            require(profile.totalLogs() == 0,
+                    "starter-home materials were not reserved from the NPC inventory");
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
         helper.succeed();
     }
 

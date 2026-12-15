@@ -19,6 +19,7 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -28,7 +29,6 @@ public class SmartPlayerEntity extends PathfinderMob {
     private BlockPos targetLog;
     private int choppingTicks;
     private long nextResourceSearch;
-    private int brainTicker;
     private boolean smartPlayersEquipmentInitialized;
     private long nextAmbientAction;
     private BlockPos rejectedTargetLog;
@@ -36,8 +36,11 @@ public class SmartPlayerEntity extends PathfinderMob {
     private ItemEntity pickupTarget;
     private long nextItemPickupSearch;
     private BlockPos monitoredNavigationTarget;
-    private BlockPos lastNavigationPosition;
+    private Vec3 lastNavigationPosition;
     private long lastNavigationProgressTick;
+    private BlockPos pathfindingGoal;
+    private BlockPos navigationWorkTarget;
+    private int navigationWorkTicks;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -77,8 +80,11 @@ public class SmartPlayerEntity extends PathfinderMob {
     @Override
     public void tick() {
         super.tick();
-        if (!this.level().isClientSide() && ++this.brainTicker >= 10) {
-            this.brainTicker = 0;
+        // Spread the 100 live brains across the ten-tick cadence instead of making
+        // every NPC request path searches on the same server tick.
+        if (!this.level().isClientSide()
+                && Math.floorMod(this.level().getGameTime()
+                + this.getUUID().getLeastSignificantBits(), 10L) == 0L) {
             LiveNpcBrain.tick(this);
         }
     }
@@ -179,12 +185,16 @@ public class SmartPlayerEntity extends PathfinderMob {
         BlockPos watched = target.immutable();
         if (monitoredNavigationTarget == null || !monitoredNavigationTarget.equals(watched)) {
             monitoredNavigationTarget = watched;
-            lastNavigationPosition = blockPosition();
+            lastNavigationPosition = position();
             lastNavigationProgressTick = gameTime;
             return false;
         }
-        BlockPos current = blockPosition();
-        if (lastNavigationPosition == null || current.distSqr(lastNavigationPosition) >= 1L) {
+
+        // Navigation recovery must observe sub-block movement too. Integer block
+        // positions can stay unchanged while a mob is actively steering around an
+        // obstacle, which otherwise produces a false stuck timeout.
+        Vec3 current = position();
+        if (lastNavigationPosition == null || current.distanceToSqr(lastNavigationPosition) >= 0.04D) {
             lastNavigationPosition = current;
             lastNavigationProgressTick = gameTime;
             return false;
@@ -196,6 +206,33 @@ public class SmartPlayerEntity extends PathfinderMob {
         monitoredNavigationTarget = null;
         lastNavigationPosition = null;
         lastNavigationProgressTick = 0L;
+    }
+
+    public BlockPos getPathfindingGoal() {
+        return pathfindingGoal;
+    }
+
+    public void setPathfindingGoal(BlockPos goal) {
+        BlockPos next = goal == null ? null : goal.immutable();
+        if (pathfindingGoal == null ? next != null : !pathfindingGoal.equals(next)) {
+            pathfindingGoal = next;
+            resetNavigationProgress();
+            resetNavigationWork();
+        }
+    }
+
+    public int incrementNavigationWorkTicks(BlockPos target) {
+        BlockPos next = target == null ? null : target.immutable();
+        if (navigationWorkTarget == null ? next != null : !navigationWorkTarget.equals(next)) {
+            navigationWorkTarget = next;
+            navigationWorkTicks = 0;
+        }
+        return ++navigationWorkTicks;
+    }
+
+    public void resetNavigationWork() {
+        navigationWorkTarget = null;
+        navigationWorkTicks = 0;
     }
 
     public boolean canPickUpLoot() {

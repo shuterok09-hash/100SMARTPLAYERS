@@ -149,7 +149,8 @@ public final class LiveNpcBrain {
             NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
         }
-        if (handleGroundPickup(level, npc, profile, data)) {
+        if (NpcPathfindingEngine.mayCollectItemsNow(profile)
+                && handleGroundPickup(level, npc, profile, data)) {
             NpcTaskPlanner.activate(profile, "pickup", now);
             NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
@@ -158,6 +159,11 @@ public final class LiveNpcBrain {
         int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
         int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
         boolean needsFood = profile.hunger < foodThreshold && profile.totalFood() < foodReserve;
+        // Loaded NPCs bypass the virtual simulation while players are nearby. Give the
+        // live brain the missing first-home objective so they do not gather forever.
+        boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
+                && now >= profile.nextHomeBuildAttempt
+                && NpcHouseBuilder.nextAffordableTier(profile) == 1;
         boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
         boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
@@ -187,6 +193,7 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("construction",
                         atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
+                new NpcTaskPlanner.Candidate("starter_home", needsStarterHome ? 94 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
@@ -209,6 +216,17 @@ public final class LiveNpcBrain {
         if ("construction".equals(selectedTask) && atHomeDimension
                 && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile))) {
             handleConstructionWork(level, npc, profile, data);
+            return;
+        }
+
+        if ("starter_home".equals(selectedTask) && needsStarterHome) {
+            boolean started = NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
+            if (started && NpcHouseBuilder.isConstructing(profile)) {
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            data.changed();
             return;
         }
 
@@ -531,41 +549,28 @@ public final class LiveNpcBrain {
             return;
         }
 
-        Path activePath = npc.getNavigation().getPath();
-        BlockPos approach = activePath != null && !npc.getNavigation().isDone()
-                && isAdjacentApproach(activePath.getTarget(), target)
-                ? activePath.getTarget() : findReachableApproach(level, npc, target, profile);
-        if (approach == null) {
+        NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
+                level, npc, profile, target, 1.0D);
+        if (route == NpcPathfindingEngine.NavigationResult.BLOCKED) {
             npc.rejectTargetLog(target, level.getGameTime() + 200L);
             npc.getNavigation().stop();
+            npc.resetNavigationProgress();
             npc.setTargetLog(null);
             npc.setNextResourceSearch(level.getGameTime() + 10L);
-            profile.lastAction = "looking for an accessible resource";
+            profile.lastAction = "could not find a safe route to the resource; searching another target";
             NpcTaskPlanner.fail(profile, level.getGameTime());
+            data.changed();
             return;
         }
-
-        double approachDistance = npc.distanceToSqr(
-                approach.getX() + 0.5D, approach.getY(), approach.getZ() + 0.5D);
-        double distance = npc.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
-        if (approachDistance > 2.25D || distance > 4.0D) {
-            moveToPositionIfNeeded(npc, approach, 1.0D);
-            if (npc.isNavigationStuck(approach, level.getGameTime())) {
-                npc.rejectTargetLog(target, level.getGameTime() + 200L);
-                npc.getNavigation().stop();
-                npc.setTargetLog(null);
-                npc.setNextResourceSearch(level.getGameTime() + 10L);
-                profile.lastAction = "changed task after a blocked route";
-                NpcTaskPlanner.fail(profile, level.getGameTime());
-                data.changed();
-            } else {
-                NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
-            }
+        if (route != NpcPathfindingEngine.NavigationResult.ARRIVED) {
+            NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
             return;
         }
 
         npc.resetNavigationProgress();
         npc.getNavigation().stop();
+        npc.getLookControl().setLookAt(target.getX() + 0.5D,
+                target.getY() + 0.5D, target.getZ() + 0.5D);
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
         boolean descentBlock = isNetherDescentBlockTarget(level, npc, target, profile);
@@ -1473,6 +1478,13 @@ public final class LiveNpcBrain {
     }
 
     private static void moveToPositionIfNeeded(SmartPlayerEntity npc, BlockPos target, double speed) {
+        if (npc.level() instanceof ServerLevel level) {
+            NpcProfile profile = SmartPlayersSavedData.get(level.getServer()).profile(npc.getUUID().toString());
+            if (profile != null) {
+                NpcPathfindingEngine.navigateToPosition(level, npc, profile, target, speed);
+                return;
+            }
+        }
         Path current = npc.getNavigation().getPath();
         if (npc.getNavigation().isDone() || current == null || !target.equals(current.getTarget())) {
             npc.getNavigation().moveTo(target.getX() + 0.5D, target.getY(),
@@ -1481,6 +1493,13 @@ public final class LiveNpcBrain {
     }
 
     private static void moveToEntityIfNeeded(SmartPlayerEntity npc, ItemEntity target, double speed) {
+        if (npc.level() instanceof ServerLevel level) {
+            NpcProfile profile = SmartPlayersSavedData.get(level.getServer()).profile(npc.getUUID().toString());
+            if (profile != null) {
+                NpcPathfindingEngine.navigateToEntity(level, npc, profile, target, speed);
+                return;
+            }
+        }
         Path current = npc.getNavigation().getPath();
         if (npc.getNavigation().isDone() || current == null
                 || !target.blockPosition().equals(current.getTarget())) {
@@ -1559,13 +1578,10 @@ public final class LiveNpcBrain {
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 int score = NpcItemPickupPolicy.score(itemId, profile);
                 boolean emergencyFood = profile.hunger <= 65 && NpcProfile.isFood(itemId);
+                if (emergencyFood) score += 60;
                 if (score < 24 || (!emergencyFood && !profile.canAddStack(candidate.getItem()))) continue;
                 double itemDistance = npc.distanceToSqr(candidate);
-                if (itemDistance > 2.25D) {
-                    Path path = npc.getNavigation().createPath(candidate, 0);
-                    if (path == null || !path.canReach()) continue;
-                }
-                // Items already within pickup reach do not need an A* route.
+                // The route engine decides whether it can walk, jump, clear or scaffold to this drop.
                 double rank = score * 0.1D - itemDistance;
                 if (rank > bestScore) {
                     best = candidate;
@@ -1578,8 +1594,9 @@ public final class LiveNpcBrain {
 
         if (target == null) return false;
         if (target.distanceToSqr(npc) > 2.25D) {
-            moveToEntityIfNeeded(npc, target, 1.05D);
-            if (npc.isNavigationStuck(target.blockPosition(), now)) {
+            NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToEntity(
+                    level, npc, profile, target, 1.05D);
+            if (route == NpcPathfindingEngine.NavigationResult.BLOCKED) {
                 npc.getNavigation().stop();
                 npc.resetNavigationProgress();
                 npc.setPickupTarget(null);
