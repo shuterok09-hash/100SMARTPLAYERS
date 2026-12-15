@@ -6,14 +6,8 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
-import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
-import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
-import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
-import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
-import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
-import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -55,56 +49,11 @@ public final class LiveNpcBrain {
                 level, npc, profile, data, now);
         if (pickupAction.handled()) return;
 
-        int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
-        int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
-        boolean needsFood = profile.hunger < foodThreshold && profile.totalFood() < foodReserve;
-        // Loaded NPCs bypass the virtual simulation while players are nearby. Give the
-        // live brain the missing first-home objective so they do not gather forever.
-        boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
-                && now >= profile.nextHomeBuildAttempt
-                && NpcHouseBuilder.nextAffordableTier(profile) == 1;
-        boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
-        boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
-                && NpcHouseBuilder.nextAffordableTier(profile) > 0;
-        boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
-                && !profile.virtualHomePending && !NpcSettlementBuilder.nextFacilityId(profile).isBlank();
-        BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
-        boolean needsEnchanting = atHomeDimension && NpcEnchantingProgression.canEnchant(profile, level.registryAccess())
-                && enchantingWork != null && level.hasChunkAt(enchantingWork);
-        BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
-        boolean needsEquipmentWork = atHomeDimension && equipmentWork != null
-                && level.hasChunkAt(equipmentWork) && NpcEquipmentProgression.canProgress(level, profile);
-        BlockPos furnaceWork = NpcFurnaceProcessing.workPosition(level, profile);
-        boolean needsSmelting = atHomeDimension && profile.homeFurnished
-                && furnaceWork != null && level.hasChunkAt(furnaceWork)
-                && NpcFurnaceProcessing.canProgress(level, profile);
-        BlockPos craftingWork = NpcRecipeCrafting.workPosition(profile);
-        boolean needsCrafting = atHomeDimension && craftingWork != null
-                && level.hasChunkAt(craftingWork) && NpcRecipeCrafting.canProgress(level, profile);
-        BlockPos stableWork = NpcStableManager.workPosition(profile);
-        boolean needsStable = atHomeDimension && stableWork != null
-                && level.hasChunkAt(stableWork) && NpcStableManager.canWork(level, profile);
-        boolean inventoryHasRoom = profile.hasInventorySpace();
+        NpcLiveGoalAvailability goals = NpcLiveGoalAvailability.capture(level, profile, now);
+        boolean atHomeDimension = goals.atHomeDimension();
+        boolean inventoryHasRoom = goals.inventoryHasRoom();
         NpcDecisionController.Decision goalDecision = NpcDecisionController.decide(profile, now,
-                new NpcDecisionController.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
-                new NpcDecisionController.Candidate("nether_expedition",
-                        NpcNetherExpedition.needsExecution(level, profile) ? 138 : -1),
-                new NpcDecisionController.Candidate("construction",
-                        atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
-                                || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
-                new NpcDecisionController.Candidate("starter_home", needsStarterHome ? 94 : -1),
-                new NpcDecisionController.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
-                new NpcDecisionController.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
-                new NpcDecisionController.Candidate("smelting", needsSmelting ? 72 : -1),
-                new NpcDecisionController.Candidate("strategic_progression",
-                        NpcStrategicPlanner.liveTaskPriority(level, profile)),
-                new NpcDecisionController.Candidate("crafting", needsCrafting ? 70 : -1),
-                new NpcDecisionController.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
-                new NpcDecisionController.Candidate("enchanting", needsEnchanting ? 52 : -1),
-                new NpcDecisionController.Candidate("facility_build", needsFacility ? 44 : -1),
-                new NpcDecisionController.Candidate("stable", needsStable ? 38 : -1),
-                new NpcDecisionController.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
-                new NpcDecisionController.Candidate("explore", 1));
+                goals.candidates().toArray(new NpcDecisionController.Candidate[0]));
         String selectedTask = goalDecision.taskId();
 
         NpcActionExecutor.Result netherAction = NpcNetherExpeditionActionExecutor.execute(
@@ -118,37 +67,22 @@ public final class LiveNpcBrain {
         }
         NpcActionExecutor.Result constructionProject = NpcActionExecutor.executeConstructionProject(
                 level, npc, profile, data, now, selectedTask,
-                ("starter_home".equals(selectedTask) && needsStarterHome)
-                        || ("house_upgrade".equals(selectedTask) && needsHouseUpgrade)
-                        || ("facility_build".equals(selectedTask) && needsFacility));
+                ("starter_home".equals(selectedTask) && goals.needsStarterHome())
+                        || ("house_upgrade".equals(selectedTask) && goals.needsHouseUpgrade())
+                        || ("facility_build".equals(selectedTask) && goals.needsFacility()));
         if (constructionProject.handled()) return;
 
         NpcActionExecutor.Result furnishingAction = NpcHomeFurnishingActionExecutor.execute(
-                level, npc, profile, data, now, selectedTask, needsFurnishing);
+                level, npc, profile, data, now, selectedTask, goals.needsFurnishing());
         if (furnishingAction.handled()) return;
 
-        BlockPos stationWork = switch (selectedTask) {
-            case "stable" -> stableWork;
-            case "crafting" -> craftingWork;
-            case "smelting" -> furnaceWork;
-            case "equipment_work" -> equipmentWork;
-            case "enchanting" -> enchantingWork;
-            default -> null;
-        };
-        boolean stationEligible = switch (selectedTask) {
-            case "stable" -> needsStable;
-            case "crafting" -> needsCrafting;
-            case "smelting" -> needsSmelting;
-            case "equipment_work" -> needsEquipmentWork;
-            case "enchanting" -> needsEnchanting;
-            default -> false;
-        };
-        NpcActionExecutor.Result stationAction = NpcActionExecutor.executeStationTask(
-                level, npc, profile, data, now, selectedTask, stationWork, stationEligible);
+                NpcActionExecutor.Result stationAction = NpcActionExecutor.executeStationTask(
+                level, npc, profile, data, now, selectedTask,
+                goals.stationWorksite(selectedTask), goals.stationEligible(selectedTask));
         if (stationAction.handled()) return;
 
         NpcActionExecutor.Result foodAction = NpcFoodActionExecutor.execute(
-                level, npc, profile, data, now, selectedTask, needsFood);
+                level, npc, profile, data, now, selectedTask, goals.needsFood());
         if (foodAction.handled()) return;
 
         // Do not break natural blocks when the persistent inventory has no room for drops.
