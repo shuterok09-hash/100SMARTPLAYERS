@@ -88,6 +88,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> TICK =
             TEST_FUNCTIONS.register("simulation_ticks", () -> ModGameTests::verifySimulationTicks);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SIMULATION_SOAK =
+            TEST_FUNCTIONS.register("npc_100_profile_survival_soak", () -> ModGameTests::verifySimulationSoak);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
             TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
 
@@ -154,6 +157,11 @@ public final class ModGameTests {
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
+
+        TestData<Holder<TestEnvironmentDefinition<?>>> simulationSoakData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 2_500, 0, true
+        );
+        registerTest(event, "npc_100_profile_survival_soak", SIMULATION_SOAK, simulationSoakData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
@@ -1414,6 +1422,69 @@ public final class ModGameTests {
     }
 
     private static void require(boolean condition, String message) {
+
+    /**
+     * Exercises the real server tick hook for long enough to cycle the full 100-NPC
+     * offline cursor repeatedly, then checks inventory bounds and a persisted snapshot.
+     */
+    private static void verifySimulationSoak(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        java.util.Map<String, Integer> startingDecisions = new java.util.HashMap<>();
+        data.profiles.forEach((id, profile) -> startingDecisions.put(id, profile.decisions));
+        long startTick = level.getGameTime();
+
+        helper.runAfterDelay(2_400, () -> {
+            SmartPlayersSavedData current = SmartPlayersSavedData.get(level.getServer());
+            require(current.profiles.size() == NpcSimulation.NPC_COUNT,
+                    "long-running simulation changed the 100-NPC population");
+
+            int progressedProfiles = 0;
+            for (NpcProfile profile : current.profiles.values()) {
+                require(profile.hunger >= 0 && profile.hunger <= 100,
+                        "long-running simulation produced invalid hunger for " + profile.name);
+                require(profile.health >= 0 && profile.health <= 20,
+                        "long-running simulation produced invalid health for " + profile.name);
+                require(profile.usedInventorySlots() <= NpcProfile.INVENTORY_SLOTS,
+                        "NPC inventory exceeded 36 slots: " + profile.name);
+                require(profile.totalItems() <= NpcProfile.MAX_INVENTORY_ITEMS,
+                        "NPC inventory exceeded the item capacity: " + profile.name);
+                require(profile.activeTask != null && !profile.activeTask.isBlank(),
+                        "NPC lost its active task state: " + profile.name);
+                if (profile.decisions > startingDecisions.getOrDefault(profile.uuid, 0)
+                        && profile.lastSimTick >= startTick) {
+                    progressedProfiles++;
+                }
+                if (profile.richInventory != null) {
+                    for (var stack : profile.richInventory) {
+                        require(stack != null && stack.isValid(),
+                                "long-running simulation retained an invalid rich stack: " + profile.name);
+                    }
+                }
+            }
+            require(progressedProfiles >= 95,
+                    "fewer than 95 NPC profiles advanced during the 2,400-tick soak: "
+                            + progressedProfiles);
+
+            var encoded = SmartPlayersSavedData.CODEC.encodeStart(NbtOps.INSTANCE, current).result()
+                    .orElseThrow(() -> new IllegalStateException("long-running NPC save encoding failed"));
+            SmartPlayersSavedData restored = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, encoded).result()
+                    .orElseThrow(() -> new IllegalStateException("long-running NPC save decoding failed"));
+            require(restored.profiles.size() == NpcSimulation.NPC_COUNT,
+                    "long-running save/load lost NPC profiles");
+            for (NpcProfile profile : current.profiles.values()) {
+                NpcProfile loaded = restored.profile(profile.uuid);
+                require(loaded != null && loaded.totalItems() == profile.totalItems(),
+                        "long-running save/load changed inventory totals for " + profile.name);
+                require(loaded != null && loaded.usedInventorySlots() <= NpcProfile.INVENTORY_SLOTS,
+                        "long-running save/load produced an invalid inventory for " + profile.name);
+            }
+            require(restored.resourcePools.size() == current.resourcePools.size(),
+                    "long-running save/load lost regional resource pools");
+            helper.succeed();
+        });
+    }
+
         if (!condition) throw new IllegalStateException(message);
     }
 }
