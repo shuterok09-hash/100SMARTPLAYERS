@@ -1023,14 +1023,21 @@ public final class NpcSimulation {
                     }
                 }
             } else {
-                String ore = NpcBiomeResources.oreForBiome(biome, profile.y, random);
-                if (profile.canAddItem(ore, 1)
+                // An unloaded Nether miner is assumed to continue a descending ore route.
+                // This virtual depth is only used for unloaded-region simulation; loaded chunks
+                // still require an actual exposed ancient-debris block and a diamond pickaxe.
+                int virtualMiningY = NpcDimensionPolicy.isNether(profile.dimensionId)
+                        ? 16 : profile.y;
+                String ore = NpcBiomeResources.oreForBiome(biome, virtualMiningY, random);
+                int amount = virtualOreYield(ore, random);
+                if (profile.canAddItem(ore, amount)
                         && NpcResourceLedger.harvest(data, profile, "ore", 1, now)) {
-                    profile.addItem(ore, 1);
+                    profile.addItem(ore, amount);
+                    long reward = oreReward(ore) * amount;
                     profile.coins = SmartPlayersSavedData.saturatingAdd(
-                            profile.coins, oreReward(ore), Long.MAX_VALUE / 2L);
+                            profile.coins, reward, Long.MAX_VALUE / 2L);
                     NpcExperienceProgression.grantForOreDrop(profile, ore, random);
-                    profile.lastAction = "mined " + ore + " in " + biome;
+                    profile.lastAction = "mined " + amount + " " + ore + " in " + biome;
                     NpcToolCrafting.damageTool(profile);
                 } else {
                     profile.lastAction = "scouting for ore in " + biome;
@@ -1193,7 +1200,20 @@ public final class NpcSimulation {
         return best;
     }
 
+    private static int virtualOreYield(String itemId, RandomSource random) {
+        if (itemId == null || random == null) return 0;
+        return switch (itemId) {
+            case "minecraft:gold_nugget" -> 2 + random.nextInt(5);
+            case "minecraft:glowstone_dust" -> 2 + random.nextInt(3);
+            default -> 1;
+        };
+    }
+
     private static int oreReward(String itemId) {
+        if (itemId == null) return 0;
+        if (itemId.contains("ancient_debris") || itemId.contains("netherite_scrap")) return 30;
+        if (itemId.contains("gold_nugget")) return 1;
+        if (itemId.contains("quartz") || itemId.contains("glowstone_dust")) return 2;
         if (itemId.contains("diamond")) return 20;
         if (itemId.contains("emerald")) return 18;
         if (itemId.contains("gold")) return 8;

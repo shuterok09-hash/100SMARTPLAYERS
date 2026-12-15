@@ -12,10 +12,11 @@ class NpcNetherMobDropsTest {
         assertEquals(0, NpcNetherMobDrops.blazeRodsForRoll(1, 0.249F));
         assertEquals(1, NpcNetherMobDrops.blazeRodsForRoll(1, 0.25F));
         assertEquals(2, NpcNetherMobDrops.blazeRodsForRoll(1, 0.75F));
-        assertEquals(0, NpcNetherMobDrops.blazeRodsForRoll(2, 0.124F));
-        assertEquals(3, NpcNetherMobDrops.blazeRodsForRoll(2, 0.875F));
-        assertEquals(0, NpcNetherMobDrops.blazeRodsForRoll(3, 0.08F));
-        assertEquals(4, NpcNetherMobDrops.blazeRodsForRoll(3, 0.92F));
+        assertEquals(0, NpcNetherMobDrops.blazeRodsForRoll(2, 0.16F));
+        assertEquals(1, NpcNetherMobDrops.blazeRodsForRoll(2, 0.17F));
+        assertEquals(3, NpcNetherMobDrops.blazeRodsForRoll(2, 0.84F));
+        assertEquals(0, NpcNetherMobDrops.blazeRodsForRoll(3, 0.12F));
+        assertEquals(4, NpcNetherMobDrops.blazeRodsForRoll(3, 0.88F));
     }
 
     @Test

@@ -56,6 +56,32 @@ class NpcMobCombatSimulatorTest {
     }
 
     @Test
+    void offscreenNetherCombatRewardsHoglinLootAndExperience() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile profile = new NpcProfile("nether-fighter", "Nether Fighter", -1, 0, 64, 0);
+        profile.dimensionId = NpcDimensionPolicy.NETHER;
+        data.profiles.put(profile.uuid, profile);
+
+        long beforeXp = profile.experiencePoints;
+        assertTrue(NpcMobCombatSimulator.resolveEncounter(data, profile, 2_000,
+                "hoglin", 5, true));
+        assertEquals(1, profile.kills);
+        assertTrue(profile.experiencePoints > beforeXp);
+        assertTrue(profile.countItem("minecraft:raw_porkchop") >= 2);
+        assertTrue(profile.countItem("minecraft:raw_porkchop") <= 4);
+    }
+
+    @Test
+    void netherBiomeRaisesOffscreenThreatRate() {
+        NpcProfile overworld = new NpcProfile("overworld", "Overworld", -1, 0, 64, 0);
+        NpcProfile nether = new NpcProfile("nether", "Nether", -1, 0, 64, 0);
+        nether.dimensionId = NpcDimensionPolicy.NETHER;
+        nether.biomeId = "minecraft:basalt_deltas";
+        assertTrue(NpcMobCombatSimulator.encounterChancePerThousand(nether, 6_000L)
+                > NpcMobCombatSimulator.encounterChancePerThousand(overworld, 6_000L));
+    }
+
+    @Test
     void lostEncounterDamagesHealthArmorAndCanTriggerNormalDeathAndRespawn() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
         NpcProfile profile = new NpcProfile("fighter", "Fighter", -1, 0, 64, 0);

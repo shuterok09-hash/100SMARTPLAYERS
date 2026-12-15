@@ -66,9 +66,13 @@ public final class NpcNetherChestExploration {
         if (target == null) return seekNearestStructure(level, npc, profile, now);
 
         if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
-                target.getX(), target.getZ()) || !level.hasChunkAt(target)) {
+                target.getX(), target.getZ())) {
             clearTarget(profile);
             return false;
+        }
+        if (!level.hasChunkAt(target)) {
+            profile.lastAction = "waiting for the claimed Nether chest chunk to load naturally";
+            return true;
         }
 
         if (!(level.getBlockEntity(target) instanceof RandomizableContainer container)

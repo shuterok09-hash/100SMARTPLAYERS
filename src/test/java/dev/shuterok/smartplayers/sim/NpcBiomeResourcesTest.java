@@ -27,6 +27,21 @@ class NpcBiomeResourcesTest {
     }
 
     @Test
+    void netherVirtualMiningOnlyReturnsRealNetherResources() {
+        java.util.Set<String> allowed = java.util.Set.of(
+                "minecraft:ancient_debris", "minecraft:quartz",
+                "minecraft:gold_nugget", "minecraft:glowstone_dust");
+        for (long seed = 0; seed < 200; seed++) {
+            String ore = NpcBiomeResources.oreForBiome(
+                    "minecraft:nether_wastes", 16, RandomSource.create(seed));
+            assertTrue(allowed.contains(ore), ore);
+            String highOre = NpcBiomeResources.oreForBiome(
+                    "minecraft:nether_wastes", 80, RandomSource.create(seed));
+            assertFalse("minecraft:ancient_debris".equals(highOre));
+        }
+    }
+
+    @Test
     void miningOddsUseBiomeAndDepth() {
         String mountainOre = NpcBiomeResources.oreForBiome("minecraft:stony_peaks", -30, RandomSource.create(4L));
         assertTrue(mountainOre.startsWith("minecraft:"));
