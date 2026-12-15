@@ -808,14 +808,18 @@ public final class LiveNpcBrain {
         int heldToolTier = npc.getMainHandItem().isEmpty() ? 0
                 : NpcToolCrafting.tierOf(BuiltInRegistries.ITEM.getKey(
                         npc.getMainHandItem().getItem()).toString());
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+        boolean nether = NpcDimensionPolicy.isNether(level.dimension().identifier().toString());
+        int radius = nether ? 8 : SEARCH_RADIUS;
+        int minDy = nether ? -56 : -8;
+        int maxDy = nether ? 24 : 3;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
                 if (!NpcDimensionPolicy.withinTravelBounds(
                         level.dimension().identifier().toString(), x, z)
                         || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
-                for (int dy = -8; dy <= 3; dy++) {
+                for (int dy = minDy; dy <= maxDy; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
                     String path = BuiltInRegistries.BLOCK.getKey(

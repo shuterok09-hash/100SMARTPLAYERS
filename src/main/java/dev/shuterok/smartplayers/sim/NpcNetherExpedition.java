@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.sim;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -29,6 +30,11 @@ public final class NpcNetherExpedition {
     private static final String IGNITION = "nether_expedition_ignition";
     private static final String RETURN_PORTAL = "nether_return_portal";
     private static final String RETURN_SCAN = "nether_return_portal_next_scan";
+    private static final String STRUCTURE_TARGET = "nether_structure_target";
+    private static final String STRUCTURE_SCAN = "nether_structure_scan_next";
+    private static final int STRUCTURE_SCAN_RADIUS = 16;
+    private static final int STRUCTURE_SCAN_VERTICAL_RADIUS = 24;
+    private static final long STRUCTURE_SCAN_INTERVAL = 1_200L;
     private static final int FRAME_BLOCKS = 10;
     private static final int MIN_FOOD = 6;
     private static final int RETURN_INVENTORY_SLOTS = 30;
@@ -38,6 +44,9 @@ public final class NpcNetherExpedition {
     }
 
     private record PortalFrame(BlockPos base, Direction.Axis axis) {
+    }
+
+    private record StructureTarget(String type, BlockPos position) {
     }
 
     public static boolean needsObsidian(NpcProfile profile) {
@@ -243,7 +252,9 @@ public final class NpcNetherExpedition {
         if (phase.equals("idle") && NpcDimensionPolicy.OVERWORLD.equals(current)
                 && shouldStart(profile)) return true;
         return phase.equals("exploring") && NpcDimensionPolicy.isNether(current)
-                && shouldReturn(level, profile);
+                && (shouldReturn(level, profile)
+                    || !sites(profile).getOrDefault(STRUCTURE_TARGET, "").isBlank()
+                    || level.getGameTime() >= readLong(profile, STRUCTURE_SCAN, 0L));
     }
 
     /**
@@ -264,10 +275,12 @@ public final class NpcNetherExpedition {
         }
 
         if (phase.equals("exploring") && NpcDimensionPolicy.isNether(dimension)) {
-            if (!shouldReturn(level, profile)) return false;
-            setState(profile, "returning");
-            profile.lastAction = "returning to the Overworld portal";
-            return true;
+            if (shouldReturn(level, profile)) {
+                setState(profile, "returning");
+                profile.lastAction = "returning to the Overworld portal";
+                return true;
+            }
+            return tickNetherSurvey(level, npc, profile, now);
         }
 
         if (phase.equals("site_search") || phase.equals("building")) {
@@ -681,10 +694,174 @@ public final class NpcNetherExpedition {
                 * Math.min(4, Math.abs(targetZ - origin.getZ()));
         nextX = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextX);
         nextZ = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextZ);
-        BlockPos probe = new BlockPos(nextX, origin.getY(), nextZ);
-        if (!level.hasChunkAt(probe)) return null;
-        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nextX, nextZ);
-        return new BlockPos(nextX, y, nextZ);
+
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                int x = nextX + dx;
+                int z = nextZ + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)) continue;
+                if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                BlockPos feet = new BlockPos(x, y, z);
+                if (!isSafeNetherStand(level, feet, origin.getY())) continue;
+
+                double horizontal = feet.distToCenterSqr(nextX + 0.5D, feet.getY(), nextZ + 0.5D);
+                double verticalPenalty = Math.abs(feet.getY() - targetY) * 0.15D;
+                double score = horizontal + verticalPenalty;
+                if (score < bestScore) {
+                    best = feet;
+                    bestScore = score;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean isSafeNetherStand(ServerLevel level, BlockPos feet, int currentY) {
+        if (!level.getWorldBorder().isWithinBounds(feet)
+                || feet.getY() <= level.getMinY() || feet.getY() >= level.getMaxY() - 1
+                || Math.abs(feet.getY() - currentY) > 12) return false;
+        BlockPos head = feet.above();
+        BlockPos floor = feet.below();
+        if (!level.hasChunkAt(feet) || !level.hasChunkAt(head) || !level.hasChunkAt(floor)) return false;
+        if (!level.getBlockState(feet).isAir() || !level.getBlockState(head).isAir()
+                || !level.getFluidState(feet).isEmpty()
+                || !level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)
+                || !level.getFluidState(floor).isEmpty()) return false;
+        String floorId = BuiltInRegistries.BLOCK.getKey(level.getBlockState(floor).getBlock()).getPath();
+        if (floorId.equals("magma_block") || floorId.equals("fire") || floorId.equals("soul_fire")) return false;
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos neighbor = feet.relative(direction);
+            if (level.hasChunkAt(neighbor) && level.getBlockState(neighbor).is(Blocks.LAVA)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Bounded local structure survey. Only already-loaded chunks are inspected; unlike
+     * vanilla locate commands this never scans the world generator or force-loads chunks.
+     */
+    public static String structureMarkerType(String blockId) {
+        if (blockId == null || blockId.isBlank()) return "";
+        String path = blockId.substring(blockId.indexOf(':') + 1);
+        if (path.equals("nether_bricks") || path.equals("nether_brick_fence")
+                || path.equals("nether_brick_stairs") || path.equals("nether_brick_slab")
+                || path.equals("nether_brick_wall")) return "fortress";
+        if (path.equals("polished_blackstone_bricks") || path.equals("cracked_polished_blackstone_bricks")
+                || path.equals("chiseled_polished_blackstone") || path.equals("gilded_blackstone")
+                || path.equals("polished_blackstone_brick_stairs")
+                || path.equals("polished_blackstone_brick_slab")) return "bastion";
+        return "";
+    }
+
+    private static boolean tickNetherSurvey(ServerLevel level, SmartPlayerEntity npc,
+                                            NpcProfile profile, long now) {
+        StructureTarget target = decodeStructureTarget(
+                sites(profile).getOrDefault(STRUCTURE_TARGET, ""));
+        if (target != null) {
+            if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
+                    target.position().getX(), target.position().getZ())
+                    || !level.hasChunkAt(target.position())) {
+                sites(profile).remove(STRUCTURE_TARGET);
+                writeLong(profile, STRUCTURE_SCAN, now + 200L);
+                return false;
+            }
+
+            long dx = (long) npc.blockPosition().getX() - target.position().getX();
+            long dz = (long) npc.blockPosition().getZ() - target.position().getZ();
+            if (dx * dx + dz * dz <= 36L) {
+                sites(profile).remove(STRUCTURE_TARGET);
+                writeLong(profile, STRUCTURE_SCAN, now + STRUCTURE_SCAN_INTERVAL);
+                profile.lastAction = "surveyed a Nether " + target.type();
+                return false;
+            }
+
+            BlockPos waypoint = netherWaypoint(level, npc.blockPosition(),
+                    target.position().getX(), target.position().getY(), target.position().getZ());
+            if (waypoint == null || waypoint.equals(npc.blockPosition())) {
+                sites(profile).remove(STRUCTURE_TARGET);
+                writeLong(profile, STRUCTURE_SCAN, now + 200L);
+                profile.lastAction = "Nether structure route is not safe in loaded terrain; resuming local work";
+                return false;
+            }
+            moveTo(npc, waypoint, now, profile, "approaching a Nether " + target.type());
+            return true;
+        }
+
+        if (now < readLong(profile, STRUCTURE_SCAN, 0L)) return false;
+        writeLong(profile, STRUCTURE_SCAN, now + STRUCTURE_SCAN_INTERVAL);
+        StructureTarget found = findNearestNetherStructure(level, npc.blockPosition());
+        if (found == null) return false;
+        sites(profile).put(STRUCTURE_TARGET, found.type() + "|"
+                + found.position().getX() + "|" + found.position().getY() + "|" + found.position().getZ());
+        profile.lastAction = "found a nearby Nether " + found.type() + " block cluster";
+        return true;
+    }
+
+    private static StructureTarget decodeStructureTarget(String encoded) {
+        if (encoded == null || encoded.isBlank()) return null;
+        String[] parts = encoded.split("\\|");
+        if (parts.length != 4 || !(parts[0].equals("fortress") || parts[0].equals("bastion"))) return null;
+        try {
+            return new StructureTarget(parts[0], new BlockPos(Integer.parseInt(parts[1]),
+                    Integer.parseInt(parts[2]), Integer.parseInt(parts[3])));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static StructureTarget findNearestNetherStructure(ServerLevel level, BlockPos origin) {
+        StructureTarget best = null;
+        double bestDistance = Double.MAX_VALUE;
+        int minY = Math.max(level.getMinY() + 1, origin.getY() - STRUCTURE_SCAN_VERTICAL_RADIUS);
+        int maxY = Math.min(level.getMaxY() - 2, origin.getY() + STRUCTURE_SCAN_VERTICAL_RADIUS);
+        for (int dx = -STRUCTURE_SCAN_RADIUS; dx <= STRUCTURE_SCAN_RADIUS; dx += 2) {
+            for (int dz = -STRUCTURE_SCAN_RADIUS; dz <= STRUCTURE_SCAN_RADIUS; dz += 2) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)) continue;
+                for (int y = minY; y <= maxY; y += 2) {
+                    BlockPos candidate = new BlockPos(x, y, z);
+                    if (!level.hasChunkAt(candidate)) continue;
+                    String marker = structureMarkerType(BuiltInRegistries.BLOCK.getKey(
+                            level.getBlockState(candidate).getBlock()).toString());
+                    if (marker.isBlank()) continue;
+                    int cluster = countNearbyStructureMarkers(level, candidate, marker);
+                    int required = "fortress".equals(marker) ? 7 : 9;
+                    if (cluster < required) continue;
+                    double distance = candidate.distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = new StructureTarget(marker, candidate);
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static int countNearbyStructureMarkers(ServerLevel level, BlockPos center, String type) {
+        int count = 0;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    int x = center.getX() + dx;
+                    int y = center.getY() + dy;
+                    int z = center.getZ() + dz;
+                    if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)) continue;
+                    BlockPos position = new BlockPos(x, y, z);
+                    if (!level.hasChunkAt(position)) continue;
+                    String marker = structureMarkerType(BuiltInRegistries.BLOCK.getKey(
+                            level.getBlockState(position).getBlock()).toString());
+                    if (type.equals(marker)) count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static PortalFrame decodeFrame(NpcProfile profile) {

@@ -28,14 +28,73 @@ public final class NpcMobCombatSimulator {
                 level.getSeed() ^ profile.uuid.hashCode() ^ now ^ RANDOM_SALT);
         if (random.nextInt(1_000) >= chance) return;
 
-        String threat = switch (random.nextInt(3)) {
-            case 0 -> "zombie";
-            case 1 -> "skeleton";
-            default -> "spider";
-        };
-        int rawDamage = 2 + random.nextInt(4);
-        boolean wins = random.nextInt(100) < victoryChance(profile);
+        String threat = selectThreat(profile, random);
+        int rawDamage = threatDamage(threat, random);
+        boolean wins = random.nextInt(100) < victoryChance(profile, threat);
         resolveEncounter(data, profile, now, threat, rawDamage, wins);
+    }
+
+    private static String selectThreat(NpcProfile profile, RandomSource random) {
+        if (profile == null || !NpcDimensionPolicy.isNether(profile.dimensionId)) {
+            return switch (random.nextInt(3)) {
+                case 0 -> "zombie";
+                case 1 -> "skeleton";
+                default -> "spider";
+            };
+        }
+        String biome = profile.biomeId == null ? "" : profile.biomeId.toLowerCase(java.util.Locale.ROOT);
+        if (biome.contains("crimson_forest")) {
+            return switch (random.nextInt(4)) {
+                case 0, 1 -> "hoglin";
+                case 2 -> "piglin";
+                default -> "zombified_piglin";
+            };
+        }
+        if (biome.contains("soul_sand_valley")) {
+            return switch (random.nextInt(4)) {
+                case 0, 1 -> "ghast";
+                case 2 -> "wither_skeleton";
+                default -> "skeleton";
+            };
+        }
+        if (biome.contains("basalt_deltas")) {
+            return switch (random.nextInt(4)) {
+                case 0, 1 -> "magma_cube";
+                case 2 -> "ghast";
+                default -> "blaze";
+            };
+        }
+        if (biome.contains("warped_forest")) {
+            return switch (random.nextInt(4)) {
+                case 0 -> "enderman";
+                case 1 -> "hoglin";
+                case 2 -> "piglin";
+                default -> "blaze";
+            };
+        }
+        return switch (random.nextInt(5)) {
+            case 0, 1 -> "piglin";
+            case 2 -> "blaze";
+            case 3 -> "ghast";
+            default -> "wither_skeleton";
+        };
+    }
+
+    private static int threatDamage(String threat, RandomSource random) {
+        return switch (threat) {
+            case "ghast", "blaze" -> 4 + random.nextInt(4);
+            case "hoglin", "wither_skeleton" -> 4 + random.nextInt(3);
+            case "magma_cube" -> 3 + random.nextInt(4);
+            default -> 2 + random.nextInt(4);
+        };
+    }
+
+    public static int victoryChance(NpcProfile profile, String threat) {
+        int chance = victoryChance(profile);
+        if ("ghast".equals(threat) || "blaze".equals(threat)) chance -= 16;
+        else if ("hoglin".equals(threat) || "wither_skeleton".equals(threat)) chance -= 10;
+        else if ("magma_cube".equals(threat)) chance -= 5;
+        return Math.max(5, Math.min(85, chance));
     }
 
     /** Per-thousand chance during each 200-tick check; homes and watchtowers reduce exposure. */
@@ -86,6 +145,7 @@ public final class NpcMobCombatSimulator {
             if ("zombie".equals(attacker) && profile.canAddItem("minecraft:rotten_flesh", 1)) {
                 profile.addItem("minecraft:rotten_flesh", 1);
             }
+            grantVirtualNetherLoot(profile, attacker, now);
             profile.lastAction = "defended against a " + attacker + " while off-screen";
             data.changed();
             return true;
@@ -107,5 +167,35 @@ public final class NpcMobCombatSimulator {
         }
         data.changed();
         return false;
+    }
+    private static void grantVirtualNetherLoot(NpcProfile profile, String threat, long now) {
+        if (profile == null || !NpcDimensionPolicy.isNether(profile.dimensionId)) return;
+        RandomSource random = RandomSource.create(profile.uuid.hashCode() ^ now ^ threat.hashCode());
+        switch (threat) {
+            case "blaze" -> {
+                if (random.nextInt(2) == 0) addLoot(profile, "minecraft:blaze_rod", 1);
+            }
+            case "ghast" -> {
+                addLoot(profile, "minecraft:gunpowder", 1 + random.nextInt(2));
+                if (random.nextInt(3) == 0) addLoot(profile, "minecraft:ghast_tear", 1);
+            }
+            case "hoglin" -> {
+                addLoot(profile, "minecraft:porkchop", 1 + random.nextInt(3));
+                if (random.nextInt(4) == 0) addLoot(profile, "minecraft:leather", 1);
+            }
+            case "piglin", "zombified_piglin" ->
+                    addLoot(profile, "minecraft:gold_nugget", 1 + random.nextInt(2));
+            case "wither_skeleton" -> addLoot(profile, "minecraft:coal", 1 + random.nextInt(2));
+            case "magma_cube" -> addLoot(profile, "minecraft:magma_cream", 1);
+            case "enderman" -> {
+                if (random.nextInt(3) == 0) addLoot(profile, "minecraft:ender_pearl", 1);
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void addLoot(NpcProfile profile, String itemId, int amount) {
+        if (amount > 0 && profile.canAddItem(itemId, amount)) profile.addItem(itemId, amount);
     }
 }

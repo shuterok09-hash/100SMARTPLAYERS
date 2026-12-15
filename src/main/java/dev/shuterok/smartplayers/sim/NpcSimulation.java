@@ -1145,9 +1145,10 @@ public final class NpcSimulation {
             for (int dz = -8; dz <= 8; dz++) {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
-                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
-                int minDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? -48 : -8;
-                int maxDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? 8 : 3;
+                if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                int minDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? -56 : -8;
+                int maxDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? 16 : 3;
                 for (int dy = minDy; dy <= maxDy; dy++) {
                     BlockPos candidate = new BlockPos(x, profile.y + dy, z);
                     if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)
