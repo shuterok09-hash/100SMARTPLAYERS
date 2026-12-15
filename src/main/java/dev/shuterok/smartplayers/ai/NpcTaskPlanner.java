@@ -38,8 +38,14 @@ public final class NpcTaskPlanner {
                 if (candidate == null || candidate.priority() < 0) continue;
                 long retryAt = profile.taskCooldowns.getOrDefault(candidate.id(), 0L);
                 if (retryAt > now) continue;
-                if (candidate.id().equals(profile.activeTask)) current = candidate;
-                if (best == null || candidate.priority() > best.priority()) best = candidate;
+
+                // Evaluate the same candidate against this NPC's current profession,
+                // material reserves and inventory pressure. The existing switch margin
+                // still prevents small score changes from making the NPC oscillate.
+                Candidate evaluated = new Candidate(candidate.id(),
+                        NpcGoalScorer.score(profile, candidate.id(), candidate.priority()));
+                if (evaluated.id().equals(profile.activeTask)) current = evaluated;
+                if (best == null || evaluated.priority() > best.priority()) best = evaluated;
             }
         }
 
