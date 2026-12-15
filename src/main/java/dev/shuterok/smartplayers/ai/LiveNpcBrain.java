@@ -157,13 +157,9 @@ public final class LiveNpcBrain {
                 new NpcDecisionController.Candidate("explore", 1));
         String selectedTask = goalDecision.taskId();
 
-        if ("nether_expedition".equals(selectedTask)
-                && NpcNetherExpedition.needsExecution(level, profile)) {
-            NpcNetherExpedition.tickLive(level, npc, profile, now);
-            data.changed();
-            NpcTaskPlanner.renew(profile, now, 1_200L);
-            return;
-        }
+        NpcActionExecutor.Result netherAction = NpcNetherExpeditionActionExecutor.execute(
+                level, npc, profile, data, now, selectedTask);
+        if (netherAction.handled()) return;
 
         if ("construction".equals(selectedTask) && atHomeDimension
                 && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile))) {
