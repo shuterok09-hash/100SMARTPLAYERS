@@ -75,6 +75,32 @@ class NpcDecisionTraceTest {
     }
 
     @Test
+    void traceSurvivesProfileJsonRoundTripAndLegacyProfilesDefaultSafely() {
+        com.google.gson.Gson gson = new com.google.gson.Gson();
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        NpcDecisionController.Decision decision = NpcDecisionController.decide(profile, 42,
+                new NpcDecisionController.Candidate("resource_gather", 34),
+                new NpcDecisionController.Candidate("explore", 1));
+        NpcDecisionTrace.record(profile, decision, 42);
+
+        NpcProfile restored = gson.fromJson(gson.toJson(profile), NpcProfile.class);
+        assertEquals(profile.lastDecisionTask, restored.lastDecisionTask);
+        assertEquals(profile.lastDecisionScore, restored.lastDecisionScore);
+        assertEquals(profile.lastDecisionReason, restored.lastDecisionReason);
+        assertEquals(profile.lastDecisionRanking, restored.lastDecisionRanking);
+        assertEquals(profile.lastDecisionTick, restored.lastDecisionTick);
+
+        NpcProfile legacy = gson.fromJson(
+                "{\"uuid\":\"legacy\",\"name\":\"Legacy\",\"profession\":\"wanderer\"}",
+                NpcProfile.class);
+        assertEquals("idle", legacy.lastDecisionTask);
+        assertEquals("", legacy.lastDecisionReason);
+        assertEquals("", legacy.lastDecisionRanking);
+        assertEquals(0L, legacy.lastDecisionTick);
+        assertEquals("last decision: not recorded", NpcDecisionTrace.describe(legacy));
+    }
+
+    @Test
     void missingDecisionContextDoesNotMutateProfile() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
 
