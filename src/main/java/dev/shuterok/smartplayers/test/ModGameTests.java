@@ -440,24 +440,47 @@ public final class ModGameTests {
         zombie.discard();
         npc.discard();
 
+        // Hoglins belong in the Nether. GameTest structures are generated far outside the
+        // survival border, so run this sub-scenario in a dedicated, naturally ticking Nether
+        // chunk rather than letting the Overworld border kill/remove the test mob.
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                level.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "Nether was not available for the Hoglin test");
+        BlockPos hoglinOrigin = new BlockPos(800, 65, 800);
+        int hoglinChunkX = hoglinOrigin.getX() >> 4;
+        int hoglinChunkZ = hoglinOrigin.getZ() >> 4;
+        nether.setChunkForced(hoglinChunkX, hoglinChunkZ, true);
+        nether.getChunkAt(hoglinOrigin);
+        for (int dx = -4; dx <= 8; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                nether.setBlock(hoglinOrigin.offset(dx, -1, dz),
+                        Blocks.BLACKSTONE.defaultBlockState(), 3);
+                for (int dy = 0; dy <= 3; dy++) {
+                    nether.setBlock(hoglinOrigin.offset(dx, dy, dz),
+                            Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+
         SmartPlayerEntity hoglinOpponent =
-                ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+                ModEntities.SMART_PLAYER.get().create(nether, EntitySpawnReason.EVENT);
         require(hoglinOpponent != null, "second NPC could not be created for Hoglin combat test");
         hoglinOpponent.initializeProfile("HoglinCombatTest", -1);
-        // Keep this target stable while the vanilla Hoglin Brain performs its own sensor pass.
-        // The engagement controller is tested separately; ordinary nearest-target selection
-        // must not replace the Hoglin under test with another Monster in the arena.
+        // Keep the NPC stationary so only the Hoglin's vanilla Brain is under test.
         hoglinOpponent.setNoAi(true);
-        hoglinOpponent.snapTo(origin.getX() + 20.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
-        require(level.addFreshEntity(hoglinOpponent), "server rejected Hoglin combat NPC");
+        hoglinOpponent.snapTo(hoglinOrigin.getX() + 1.5D, hoglinOrigin.getY(),
+                hoglinOrigin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(nether.addFreshEntity(hoglinOpponent), "server rejected Hoglin combat NPC");
 
         Hoglin hoglin = (Hoglin) BuiltInRegistries.ENTITY_TYPE
                 .getValue(Identifier.parse("minecraft:hoglin"))
-                .create(level, EntitySpawnReason.EVENT);
+                .create(nether, EntitySpawnReason.EVENT);
         require(hoglin != null && hoglin instanceof net.minecraft.world.entity.monster.Enemy,
                 "Hoglin must be a live vanilla Enemy implementation");
-        hoglin.snapTo(origin.getX() + 23.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
-        require(level.addFreshEntity(hoglin), "server rejected hostile Hoglin entity");
+        hoglin.setPersistenceRequired();
+        hoglin.snapTo(hoglinOrigin.getX() + 4.5D, hoglinOrigin.getY(),
+                hoglinOrigin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(nether.addFreshEntity(hoglin), "server rejected hostile Hoglin entity");
         hoglin.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
         require(hoglinOpponent.isAlive() && hoglin.isAlive()
                         && hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).isEmpty(),
@@ -469,7 +492,7 @@ public final class ModGameTests {
                 "NPC did not write the vanilla Hoglin Brain ATTACK_TARGET memory");
         hoglinOpponent.setTarget(hoglin);
         float hoglinHealth = hoglin.getHealth();
-        require(hoglinOpponent.doHurtTarget(level, hoglin),
+        require(hoglinOpponent.doHurtTarget(nether, hoglin),
                 "NPC could not land a real melee hit on the selected Hoglin");
         helper.runAfterDelay(2, () -> {
             require(hoglin.getHealth() < hoglinHealth,
@@ -486,6 +509,7 @@ public final class ModGameTests {
                             + hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null)
                             + ", npcPresent=" + (level.getEntity(hoglinOpponent.getUUID()) == hoglinOpponent));
 
+            nether.setChunkForced(hoglinChunkX, hoglinChunkZ, false);
             SmartPlayerEntity ghastOpponent =
                     ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
             require(ghastOpponent != null, "third NPC could not be created for Ghast test");
