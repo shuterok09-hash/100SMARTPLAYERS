@@ -20,6 +20,7 @@ import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import dev.shuterok.smartplayers.sim.NpcSurvivalNeeds;
+import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -339,6 +340,7 @@ public final class LiveNpcBrain {
         BlockState state = level.getBlockState(target);
         String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         if (level.destroyBlock(target, false)) {
+            NpcResourceLedger.recordPhysicalBlockHarvest(data, profile, blockId, level.getGameTime());
             RandomSource dropRandom = RandomSource.create(
                     level.getSeed() ^ level.getGameTime() ^ target.asLong());
             NpcLootCollection.collectOrDrop(level, target, profile,
