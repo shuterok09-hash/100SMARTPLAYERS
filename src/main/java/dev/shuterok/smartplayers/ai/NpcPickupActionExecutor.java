@@ -195,7 +195,8 @@ public final class NpcPickupActionExecutor {
             ItemStack stack = candidate.getItem();
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             int utility = NpcItemPickupPolicy.score(itemId, profile);
-            boolean emergencyFood = profile.hunger <= 65 && NpcProfile.isFood(itemId);
+            boolean emergencyFood = NpcSurvivalGoalPolicy.needsFood(profile)
+                    && NpcProfile.isFood(itemId);
             if (emergencyFood) utility += 60;
             if (utility < 24 || (!emergencyFood && !profile.canAddStack(stack))) continue;
 
