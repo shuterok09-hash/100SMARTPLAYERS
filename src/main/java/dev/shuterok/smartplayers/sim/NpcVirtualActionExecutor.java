@@ -1,39 +1,21 @@
 package dev.shuterok.smartplayers.sim;
 
-import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.data.NpcProfile;
-import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
-import dev.shuterok.smartplayers.entity.ModEntities;
-import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.ai.NpcDecisionController;
 import dev.shuterok.smartplayers.ai.NpcDecisionTrace;
-import dev.shuterok.smartplayers.ai.NpcSurvivalGoalPolicy;
 import dev.shuterok.smartplayers.ai.NpcVirtualGoalAvailability;
 import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.ai.NpcExplorationPlanner;
-import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.levelgen.Heightmap;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
  
 /**
  * Executes the selected goal for an off-screen NPC.
