@@ -75,6 +75,7 @@ public final class LiveNpcBrain {
                 .map(key -> key.identifier().toString()).orElse(profile.biomeId);
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
+        NpcLootCollection.materializePendingDrops(level, npc.blockPosition(), profile, data);
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         craftFood(profile);
         craftTools(profile);

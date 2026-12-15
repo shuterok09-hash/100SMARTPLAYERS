@@ -552,6 +552,8 @@ public final class NpcSimulation {
         }
 
         long now = level.getGameTime();
+        BlockPos savedPosition = new BlockPos(profile.x, profile.y, profile.z);
+        NpcLootCollection.materializePendingDrops(level, savedPosition, profile, data);
         if (requiresPhysicalPresence) {
             BlockPos physicalPosition = new BlockPos(profile.x, profile.y, profile.z);
             if (level.hasChunkAt(physicalPosition)) {

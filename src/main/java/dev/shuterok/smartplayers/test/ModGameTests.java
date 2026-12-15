@@ -811,7 +811,10 @@ public final class ModGameTests {
                         || item.getItem().is(Items.RAW_IRON))).stream()
                 .mapToLong(item -> item.getItem().getCount()).sum();
         require(dropped == 4L, "full inventory loot was not dropped into the world; expected=4, found="
-                + dropped + ", nearby=" + level.getEntitiesOfClass(ItemEntity.class, bounds).stream()
+                + dropped + ", action=" + profile.lastAction
+                + ", chunkLoaded=" + level.hasChunkAt(dropPosition)
+                + ", border=" + border.getCenterX() + "," + border.getCenterZ() + "/" + border.getSize()
+                + ", nearby=" + level.getEntitiesOfClass(ItemEntity.class, bounds).stream()
                         .map(item -> BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
                                 + "x" + item.getItem().getCount() + "@" + item.position())
                         .toList());
