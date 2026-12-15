@@ -1137,6 +1137,21 @@ public final class ModGameTests {
                         nether, npc, origin, profile) == null,
                 "ancient debris descent must require a diamond-tier pickaxe");
 
+        // A target at Y=12 must remain reachable from the former Y=24 cutoff.
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        BlockPos midDepthOrigin = new BlockPos(0, 24, 8);
+        BlockPos midDepthFloor = midDepthOrigin.below();
+        BlockPos midDepthFeet = midDepthOrigin.east().below();
+        BlockPos midDepthHead = midDepthFeet.above();
+        BlockPos midDepthLanding = midDepthFeet.below();
+        nether.setBlock(midDepthFloor, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(midDepthLanding, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(midDepthFeet, Blocks.NETHERRACK.defaultBlockState(), 3);
+        nether.setBlock(midDepthHead, Blocks.NETHERRACK.defaultBlockState(), 3);
+        require(midDepthHead.equals(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, midDepthOrigin, profile)),
+                "NPC at Y=24 did not continue descending toward real ancient debris at Y=12");
+
         npc.discard();
         helper.succeed();
     }

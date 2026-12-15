@@ -658,6 +658,7 @@ public final class LiveNpcBrain {
         for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(32.0D),
                 candidate -> candidate != npc && candidate.isAlive()
                         && candidate instanceof Enemy
+                        && !(candidate instanceof Monster)
                         && !(candidate instanceof Piglin)
                         && (candidate.getTarget() == null || candidate.getTarget() == npc)
                         && !NpcCombatTaskWatchdog.isRejected(profile,
