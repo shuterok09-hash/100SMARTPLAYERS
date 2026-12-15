@@ -8,7 +8,6 @@ import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
 import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
 import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
-import dev.shuterok.smartplayers.sim.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
