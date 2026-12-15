@@ -87,7 +87,8 @@ public final class NpcStrategicPlanner {
         if (!hasIronArmorGoal(profile)) return false;
         int stillNeeded = NpcArmorCrafting.missingIronIngots(profile)
                 - profile.countItem("minecraft:iron_ingot")
-                - NpcFurnaceProcessing.pendingRawIronCount(level, profile);
+                - NpcFurnaceProcessing.pendingRawIronCount(level, profile)
+                - NpcFurnaceProcessing.pendingFurnaceIronIngotCount(level, profile);
         return stillNeeded > 0;
     }
 
