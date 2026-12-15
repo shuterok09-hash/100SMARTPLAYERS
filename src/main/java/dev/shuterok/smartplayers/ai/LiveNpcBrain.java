@@ -959,6 +959,8 @@ public final class LiveNpcBrain {
         ItemStack dropped = target.getItem();
         String itemId = BuiltInRegistries.ITEM.getKey(dropped.getItem()).toString();
         if (!profile.canAddStack(dropped) && NpcSurvivalNeeds.eatFoodItem(profile, itemId)) {
+            npc.heal(NpcSurvivalNeeds.HEALTH_PER_MEAL);
+            profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
             dropped.shrink(1);
             if (dropped.isEmpty()) target.discard();
             else target.setItem(dropped);

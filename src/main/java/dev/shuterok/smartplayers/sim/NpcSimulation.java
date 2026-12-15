@@ -663,7 +663,10 @@ public final class NpcSimulation {
         if (!food.isBlank() && (canStoreForage || profile.hunger <= 65)
                 && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
             if (canStoreForage) profile.addItem(food, 1);
-            else NpcSurvivalNeeds.eatFoodItem(profile, food);
+            else {
+                NpcSurvivalNeeds.eatFoodItem(profile, food);
+                profile.health = Math.min(20, profile.health + NpcSurvivalNeeds.HEALTH_PER_MEAL);
+            }
             profile.lastAction = canStoreForage
                     ? "foraged " + food + " in " + profile.biomeId
                     : "foraged and immediately ate " + food + " in " + profile.biomeId;
@@ -676,7 +679,10 @@ public final class NpcSimulation {
         if ((!canStoreMeat && profile.hunger > 65)
                 || !NpcResourceLedger.harvest(data, profile, "food", 1, now)) return false;
         if (canStoreMeat) profile.addItem(food, 1);
-        else NpcSurvivalNeeds.eatFoodItem(profile, food);
+        else {
+            NpcSurvivalNeeds.eatFoodItem(profile, food);
+            profile.health = Math.min(20, profile.health + NpcSurvivalNeeds.HEALTH_PER_MEAL);
+        }
         profile.kills++;
         profile.coins = SmartPlayersSavedData.saturatingAdd(profile.coins, 2L, Long.MAX_VALUE / 2L);
         profile.lastAction = canStoreMeat
@@ -1031,6 +1037,22 @@ public final class NpcSimulation {
         }
     }
 
+    private static boolean collectFoodOrEat(ServerLevel level, BlockPos position,
+                                             NpcProfile profile, String itemId, int amount) {
+        if (amount <= 0) return false;
+        int remaining = amount;
+        boolean ate = false;
+        if (!profile.canAddItem(itemId, 1) && profile.hunger <= 65
+                && NpcSurvivalNeeds.eatFoodItem(profile, itemId)) {
+            profile.health = Math.min(20, profile.health + NpcSurvivalNeeds.HEALTH_PER_MEAL);
+            profile.lastAction = "ate " + itemId + " from a nearby harvest";
+            remaining--;
+            ate = true;
+        }
+        if (remaining > 0) NpcLootCollection.collectOrDrop(level, position, profile, itemId, remaining);
+        return ate;
+    }
+
     private static void gatherOfflineFood(ServerLevel level, NpcProfile profile) {
         BlockPos origin = new BlockPos(profile.x, profile.y, profile.z);
         for (int dx = -8; dx <= 8; dx++) {
@@ -1045,25 +1067,29 @@ public final class NpcSimulation {
                             && state.getValue(SweetBerryBushBlock.AGE) >= 2) {
                         int amount = state.getValue(SweetBerryBushBlock.AGE) == 3 ? 2 : 1;
                         level.setBlock(candidate, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
-                        NpcLootCollection.collectOrDrop(level, candidate, profile,
+                        boolean ate = collectFoodOrEat(level, candidate, profile,
                                 "minecraft:sweet_berries", amount);
-                        profile.lastAction = "foraged sweet berries";
+                        if (!ate) profile.lastAction = "foraged sweet berries";
                         return;
                     }
 
                     if (!(state.getBlock() instanceof CropBlock crop)
                             || state.getValue(CropBlock.AGE) < crop.getMaxAge()) continue;
                     String cropId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+                    boolean ateDuringHarvest;
                     switch (cropId) {
-                        case "carrots" -> NpcLootCollection.collectOrDrop(
+                        case "carrots" -> ateDuringHarvest = collectFoodOrEat(
                                 level, candidate, profile, "minecraft:carrot", 2);
-                        case "potatoes" -> NpcLootCollection.collectOrDrop(
+                        case "potatoes" -> ateDuringHarvest = collectFoodOrEat(
                                 level, candidate, profile, "minecraft:potato", 2);
                         case "beetroots" -> {
-                            NpcLootCollection.collectOrDrop(level, candidate, profile, "minecraft:beetroot", 1);
-                            NpcLootCollection.collectOrDrop(level, candidate, profile, "minecraft:beetroot_seeds", 1);
+                            ateDuringHarvest = collectFoodOrEat(
+                                    level, candidate, profile, "minecraft:beetroot", 1);
+                            NpcLootCollection.collectOrDrop(
+                                    level, candidate, profile, "minecraft:beetroot_seeds", 1);
                         }
                         case "wheat" -> {
+                            ateDuringHarvest = false;
                             NpcLootCollection.collectOrDrop(level, candidate, profile, "minecraft:wheat", 1);
                             NpcLootCollection.collectOrDrop(level, candidate, profile, "minecraft:wheat_seeds", 1);
                         }
@@ -1074,7 +1100,7 @@ public final class NpcSimulation {
                     level.setBlock(candidate, Blocks.AIR.defaultBlockState(), 3);
                     NpcFarming.plantAt(level, candidate, profile);
                     if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
-                    else profile.lastAction = "harvested " + cropId;
+                    else if (!ateDuringHarvest) profile.lastAction = "harvested " + cropId;
                     return;
                 }
             }

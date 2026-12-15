@@ -461,6 +461,8 @@ public final class ModGameTests {
             profile.richInventory.clear();
             profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
             profile.hunger = 60;
+            profile.health = 18;
+            npc.setHealth(18.0F);
             ItemEntity emergencyFood = new ItemEntity(level,
                     npc.getX() + 0.1D, npc.getY(), npc.getZ() + 0.1D,
                     new ItemStack(Items.SWEET_BERRIES));
@@ -468,8 +470,12 @@ public final class ModGameTests {
             npc.setTarget(null);
             npc.setPickupTarget(emergencyFood);
             LiveNpcBrain.tick(npc);
-            require(profile.hunger == 72 && (emergencyFood.isRemoved() || emergencyFood.getItem().isEmpty()),
-                    "full-inventory NPC failed to eat a nearby food drop; hunger=" + profile.hunger
+            require(profile.hunger == 72 && profile.health == 20
+                            && npc.getHealth() == 20.0F
+                            && (emergencyFood.isRemoved() || emergencyFood.getItem().isEmpty()),
+                    "full-inventory NPC failed to eat and recover from a nearby food drop; hunger="
+                            + profile.hunger + ", profileHealth=" + profile.health
+                            + ", entityHealth=" + npc.getHealth()
                             + ", itemAlive=" + emergencyFood.isAlive()
                             + ", stack=" + emergencyFood.getItem()
                             + ", action=" + profile.lastAction);
