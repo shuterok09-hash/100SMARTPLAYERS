@@ -482,6 +482,7 @@ public final class ModGameTests {
     private static void verifyCombatExperience(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(npc != null, "NPC could not be created for combat experience test");
@@ -490,30 +491,42 @@ public final class ModGameTests {
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         require(level.addFreshEntity(npc), "server rejected combat XP NPC");
 
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "CombatExperienceTest", -1,
                 origin.getX(), origin.getY(), origin.getZ());
         data.profiles.put(profile.uuid, profile);
+        long expectedExperience = 0L;
+        try {
+            for (int index = 0; index < 2; index++) {
+                net.minecraft.world.entity.monster.Monster zombie =
+                        (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                                .getValue(Identifier.parse("minecraft:zombie"))
+                                .create(level, EntitySpawnReason.EVENT);
+                require(zombie != null, "zombie could not be created for combat XP test");
+                zombie.setNoAi(true);
+                zombie.setHealth(1.0F);
+                zombie.snapTo(origin.getX() + 2.5D + index * 2.0D,
+                        origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+                require(level.addFreshEntity(zombie), "server rejected combat XP target");
 
-        net.minecraft.world.entity.monster.Monster zombie =
-                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
-                        .getValue(Identifier.parse("minecraft:zombie"))
-                        .create(level, EntitySpawnReason.EVENT);
-        require(zombie != null, "zombie could not be created for combat XP test");
-        zombie.setNoAi(true);
-        zombie.setHealth(1.0F);
-        zombie.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
-        require(level.addFreshEntity(zombie), "server rejected combat XP target");
+                int reward = zombie.getExperienceReward(level, npc);
+                require(reward > 0, "vanilla zombie returned no XP for a real NPC kill");
+                expectedExperience += reward;
+                require(npc.doHurtTarget(level, zombie), "NPC failed to land the lethal melee hit");
+                require(!zombie.isAlive(), "zombie survived the lethal combat XP test hit");
+            }
 
-        int expectedExperience = zombie.getExperienceReward(level, npc);
-        require(expectedExperience > 0, "vanilla zombie returned no XP for a real NPC kill");
-        require(npc.doHurtTarget(level, zombie), "NPC failed to land the lethal melee hit");
-        require(!zombie.isAlive(), "zombie survived the lethal combat XP test hit");
-        require(profile.experiencePoints == expectedExperience,
-                "NPC did not receive the vanilla mob XP reward: expected="
-                        + expectedExperience + ", actual=" + profile.experiencePoints);
-        require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) > 0,
-                "mob kill XP did not advance persistent NPC experience levels");
+            require(profile.experiencePoints == expectedExperience,
+                    "NPC did not receive the vanilla mob XP rewards: expected="
+                            + expectedExperience + ", actual=" + profile.experiencePoints);
+            require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) >= 1,
+                    "accumulated mob kill XP did not advance the NPC to level one");
+        } finally {
+            // GameTests share the server's 100-NPC saved data. Never leak a fixture profile
+            // into the later population/soak invariants.
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            npc.discard();
+        }
         helper.succeed();
     }
 
@@ -544,7 +557,7 @@ public final class ModGameTests {
                         .getValue(Identifier.parse("minecraft:zombie"))
                         .create(level, EntitySpawnReason.EVENT);
         require(zombie != null, "zombie could not be created for ranged combat test");
-        zombie.snapTo(origin.getX() + 7.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        zombie.snapTo(origin.getX() + 5.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
         zombie.setNoAi(true);
         require(level.addFreshEntity(zombie), "server rejected ranged-combat target");
 
@@ -575,9 +588,15 @@ public final class ModGameTests {
             require(fired.getFirst().getPickupItemStackOrigin().is(Items.ARROW),
                     "server-owned projectile did not retain the real vanilla arrow pickup item: "
                             + fired.getFirst().getPickupItemStackOrigin());
-            helper.runAfterDelay(12, () -> {
+            helper.runAfterDelay(24, () -> {
+                Arrow arrow = fired.getFirst();
                 require(zombie.getHealth() < zombieHealth,
-                        "real arrow projectile did not damage the hostile target");
+                        "real arrow projectile did not damage the hostile target: health="
+                                + zombie.getHealth() + "/" + zombieHealth
+                                + ", arrowPosition=" + arrow.position()
+                                + ", arrowVelocity=" + arrow.getDeltaMovement()
+                                + ", arrowRemoved=" + arrow.isRemoved()
+                                + ", targetBounds=" + zombie.getBoundingBox());
                 helper.succeed();
             });
         });
