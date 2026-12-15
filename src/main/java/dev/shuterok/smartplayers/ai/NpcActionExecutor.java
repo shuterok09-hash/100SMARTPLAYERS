@@ -5,7 +5,6 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
 import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
-import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
 import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
 import dev.shuterok.smartplayers.ai.NpcStableManager;
