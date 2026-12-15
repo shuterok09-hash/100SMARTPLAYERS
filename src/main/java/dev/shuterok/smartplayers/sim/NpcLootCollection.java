@@ -38,13 +38,43 @@ public final class NpcLootCollection {
         int stackLimit = Math.max(1, new ItemStack(item).getMaxStackSize());
         while (remaining > 0) {
             int count = Math.min(stackLimit, remaining);
-            ItemEntity drop = new ItemEntity(level,
-                    position.getX() + 0.5D, position.getY() + 0.5D, position.getZ() + 0.5D,
-                    new ItemStack(item, count));
-            level.addFreshEntity(drop);
+            ItemStack overflow = new ItemStack(item, count);
+            if (!spawnOverflowStack(level, position, overflow)) {
+                // A failed world insertion must not silently erase the last real copy.
+                // Keep it in the profile's delayed-death payload until a safe drop location
+                // becomes available; materializePendingDeathLoot already handles this queue.
+                profile.pendingDeathInventory.merge(itemId, count, Integer::sum);
+                profile.pendingDeathDrops = true;
+            }
             remaining -= count;
         }
         return stored;
+    }
+
+    private static boolean spawnOverflowStack(ServerLevel level, BlockPos position, ItemStack stack) {
+        if (level == null || position == null || stack == null || stack.isEmpty()) return false;
+        // Try the block center first (the normal drop point), then a few nearby sub-block
+        // offsets. All candidates remain in the naturally loaded chunk and within the
+        // originating block's footprint, so no chunk ticket or terrain mutation is needed.
+        double[][] offsets = {
+                {0.50D, 0.50D, 0.50D},
+                {0.35D, 0.65D, 0.50D},
+                {0.65D, 0.65D, 0.50D},
+                {0.50D, 0.75D, 0.35D},
+                {0.50D, 0.75D, 0.65D}
+        };
+        for (double[] offset : offsets) {
+            double x = position.getX() + offset[0];
+            double y = position.getY() + offset[1];
+            double z = position.getZ() + offset[2];
+            BlockPos candidate = BlockPos.containing(x, y, z);
+            if (!level.hasChunkAt(candidate)
+                    || !level.getWorldBorder().isWithinBounds(candidate)) continue;
+            ItemEntity drop = new ItemEntity(level, x, y, z, stack.copy());
+            drop.setDefaultPickUpDelay();
+            if (level.addFreshEntity(drop)) return true;
+        }
+        return false;
     }
 
     public static int collectOrDrop(ServerLevel level, BlockPos position, NpcProfile profile,

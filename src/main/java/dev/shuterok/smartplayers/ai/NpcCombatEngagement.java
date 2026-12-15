@@ -7,9 +7,17 @@ import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.hoglin.Hoglin;
+import net.minecraft.server.level.ServerLevel;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.WeakHashMap;
 
 /** Makes a hostile mob retaliate when an NPC deliberately engages it. */
 public final class NpcCombatEngagement {
+    // Weak entity keys survive Brain target clearing but are released as Hoglins unload/die.
+    private static final Map<Hoglin, UUID> HOG_LIN_TARGETS = new WeakHashMap<>();
+
     private NpcCombatEngagement() {
     }
 
@@ -27,14 +35,33 @@ public final class NpcCombatEngagement {
      * an otherwise valid SmartPlayerEntity target before the NPC's slower scheduled brain runs.
      */
     public static void retainHoglinBrainTarget(Hoglin hoglin) {
-        if (hoglin == null || !hoglin.isAlive()) return;
-        LivingEntity mobTarget = hoglin.getTarget();
-        if (!(mobTarget instanceof SmartPlayerEntity npc) || !npc.isAlive()) return;
+        if (hoglin == null || !hoglin.isAlive()
+                || !(hoglin.level() instanceof ServerLevel level)) return;
+
+        UUID targetId = HOG_LIN_TARGETS.get(hoglin);
+        if (targetId == null && hoglin.getTarget() instanceof SmartPlayerEntity currentNpc) {
+            targetId = currentNpc.getUUID();
+            HOG_LIN_TARGETS.put(hoglin, targetId);
+        }
+        if (targetId == null) return;
+
+        if (!(level.getEntity(targetId) instanceof SmartPlayerEntity npc)
+                || !npc.isAlive() || npc.getTarget() != hoglin) {
+            HOG_LIN_TARGETS.remove(hoglin);
+            return;
+        }
+
         LivingEntity brainTarget = hoglin.getBrain()
                 .getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null);
-        if (brainTarget == null || !brainTarget.isAlive()) {
-            hoglin.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, npc);
+        if (brainTarget != null && brainTarget.isAlive() && brainTarget != npc) {
+            HOG_LIN_TARGETS.remove(hoglin);
+            return;
         }
+
+        // HoglinAi may clear the memory each sensor pass because SmartPlayerEntity is
+        // not a vanilla Player/Piglin. Reapply the explicit combat pair after every tick.
+        hoglin.setTarget(npc);
+        hoglin.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, npc);
     }
 
     /** Claims vanilla hostile Enemy implementations, including Brain-driven Hoglins. */
@@ -56,9 +83,11 @@ public final class NpcCombatEngagement {
             // restores this explicit NPC engagement after the vanilla sensor pass.
             hoglin.setTarget(npc);
             hoglin.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, npc);
-            return hoglin.getTarget() == npc
+            boolean engaged = hoglin.getTarget() == npc
                     && hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
                         .filter(target -> target == npc).isPresent();
+            if (engaged) HOG_LIN_TARGETS.put(hoglin, npc.getUUID());
+            return engaged;
         }
 
         LivingEntity currentTarget = enemy.getTarget();

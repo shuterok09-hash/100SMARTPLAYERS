@@ -638,7 +638,7 @@ public final class NpcNetherExpedition {
     /** During a Nether expedition, barter by dropping a real gold item beside a real Piglin. */
     public static void maintainPiglinBarter(ServerLevel level, SmartPlayerEntity npc,
                                             NpcProfile profile, long now) {
-        if (level == null || npc == null || profile == null
+        if (level == null || npc == null || profile == null || npc.level() != level
                 || !NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
                 || !state(profile).equals("exploring")
                 || profile.countItem("minecraft:gold_ingot") <= 0) return;
@@ -661,7 +661,7 @@ public final class NpcNetherExpedition {
 
         var piglins = level.getEntitiesOfClass(
                 net.minecraft.world.entity.monster.piglin.Piglin.class,
-                npc.getBoundingBox().inflate(12.0D),
+                barterSearchBounds(npc),
                 piglin -> piglin.isAlive() && !piglin.isBaby());
         if (piglins.isEmpty()) {
             profile.lastAction = "barter deferred: no adult Piglin is present in the loaded area";
@@ -693,6 +693,13 @@ public final class NpcNetherExpedition {
         writeLong(profile, "nether_last_barter", now);
         sites(profile).put(BARTER_ITEM, gold.getUUID().toString());
         profile.lastAction = "offered a real gold ingot to a Piglin for vanilla bartering";
+    }
+
+    /** Search volume based on the entity's authoritative coordinates, not cached bounds. */
+    public static AABB barterSearchBounds(SmartPlayerEntity npc) {
+        if (npc == null) return new AABB(0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D);
+        return new AABB(npc.getX() - 12.0D, npc.getY() - 6.0D, npc.getZ() - 12.0D,
+                npc.getX() + 12.0D, npc.getY() + 6.0D, npc.getZ() + 12.0D);
     }
 
     /** Excludes an NPC's own active barter offer from ordinary ground-item pickup. */
