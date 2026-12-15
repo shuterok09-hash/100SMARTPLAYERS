@@ -728,7 +728,11 @@ public final class ModGameTests {
         BlockPos templateOrigin = helper.absolutePos(BlockPos.ZERO);
         int floorY = Math.min(level.getMaxY() - 16,
                 Math.max(level.getMinY() + 80, templateOrigin.getY() + 64));
-        BlockPos origin = new BlockPos(templateOrigin.getX() + 2, floorY, templateOrigin.getZ() + 2);
+        // Keep every fixture block inside the already-loaded GameTest chunk. The live
+        // AI deliberately never loads chunks just to find a resource.
+        int chunkBaseX = Math.floorDiv(templateOrigin.getX(), 16) * 16;
+        int chunkBaseZ = Math.floorDiv(templateOrigin.getZ(), 16) * 16;
+        BlockPos origin = new BlockPos(chunkBaseX + 3, floorY, chunkBaseZ + 4);
 
         WorldBorder border = level.getWorldBorder();
         double oldCenterX = border.getCenterX();
@@ -771,24 +775,33 @@ public final class ModGameTests {
 
         border.setCenter(origin.getX(), origin.getZ());
         border.setSize(64.0D);
-        require(level.addFreshEntity(npc), "server rejected strategic-retarget NPC");
+        try {
+            require(level.addFreshEntity(npc), "server rejected strategic-retarget NPC");
 
-        LiveNpcBrain.tick(npc);
+            LiveNpcBrain.tick(npc);
 
-        require(NpcStrategicPlanner.hasIronArmorGoal(profile),
-                "test NPC did not activate its persistent iron-armor goal");
-        require("minecraft:wooden_pickaxe".equals(profile.equippedTool),
-                "strategic crafting refused to spend the two logs reserved for a future house upgrade; tool="
-                        + profile.equippedTool + ", action=" + profile.lastAction);
-        require(stoneTarget.equals(npc.getTargetLog()),
-                "NPC discarded the obsolete tree target but did not immediately select stone; target="
-                        + npc.getTargetLog() + ", searchAt=" + npc.getNextResourceSearch()
-                        + ", now=" + level.getGameTime() + ", action=" + profile.lastAction);
-        require(level.getBlockState(oldTreeTarget).is(Blocks.OAK_LOG),
-                "NPC mined the now-unneeded tree instead of following the next dependency");
+            require(NpcStrategicPlanner.hasIronArmorGoal(profile),
+                    "test NPC did not activate its persistent iron-armor goal");
+            require("minecraft:wooden_pickaxe".equals(profile.equippedTool),
+                    "strategic crafting refused to spend the two logs reserved for a future house upgrade; tool="
+                            + profile.equippedTool + ", action=" + profile.lastAction);
+            require(stoneTarget.equals(npc.getTargetLog()),
+                    "NPC discarded the obsolete tree target but did not immediately select stone; target="
+                            + npc.getTargetLog() + ", searchAt=" + npc.getNextResourceSearch()
+                            + ", now=" + level.getGameTime() + ", action=" + profile.lastAction);
+            require(level.getBlockState(oldTreeTarget).is(Blocks.OAK_LOG),
+                    "NPC mined the now-unneeded tree instead of following the next dependency");
+        } catch (RuntimeException | Error failure) {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+            data.changed();
+            throw failure;
+        }
+
         double initialDistance = npc.distanceToSqr(stoneTarget.getX() + 0.5D,
                 stoneTarget.getY() + 0.5D, stoneTarget.getZ() + 0.5D);
-
         helper.runAfterDelay(20, () -> {
             try {
                 require(stoneTarget.equals(npc.getTargetLog()),
