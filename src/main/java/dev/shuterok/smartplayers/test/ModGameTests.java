@@ -1023,7 +1023,7 @@ public final class ModGameTests {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
-        BlockPos origin = new BlockPos(920, floorY, 920);
+        BlockPos origin = new BlockPos(960, floorY, 960);
         level.getChunkAt(origin);
 
         for (int dx = -2; dx <= 10; dx++) {
