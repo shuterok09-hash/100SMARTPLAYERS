@@ -157,6 +157,19 @@ public final class NpcFurnaceProcessing {
         return "";
     }
 
+    /**
+     * Lets an NPC with stored raw iron gather real coal when its home furnace cannot
+     * smelt the iron needed for a diamond-mining pickaxe. Already loaded fuel is respected.
+     */
+    public static boolean needsCoalForStoredIron(ServerLevel level, NpcProfile profile) {
+        AbstractFurnaceBlockEntity furnace = furnace(level, profile);
+        if (furnace == null || profile == null) return false;
+        boolean rawIronPending = profile.countItem("minecraft:raw_iron") > 0
+                || furnace.getItem(INPUT_SLOT).is(Items.RAW_IRON);
+        if (!rawIronPending || profile.countItem("minecraft:iron_ingot") >= 3) return false;
+        return furnace.getItem(FUEL_SLOT).isEmpty() && !hasFuel(profile);
+    }
+
     private static boolean hasFuel(NpcProfile profile) {
         return !nextFuel(profile).isBlank();
     }
