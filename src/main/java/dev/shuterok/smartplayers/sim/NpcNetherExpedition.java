@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -431,11 +432,14 @@ public final class NpcNetherExpedition {
         long last = readLong(profile, "nether_last_barter", 0L);
         String outstandingId = sites(profile).getOrDefault(BARTER_ITEM, "");
         if (!outstandingId.isBlank()) {
-            ItemEntity outstanding = level.getEntitiesOfClass(ItemEntity.class,
-                    npc.getBoundingBox().inflate(24.0D),
-                    item -> item.isAlive() && outstandingId.equals(item.getUUID().toString()))
-                    .stream().findFirst().orElse(null);
-            if (outstanding != null || now - last < 2_400L) return;
+            boolean stillExists = false;
+            try {
+                var outstanding = level.getEntity(java.util.UUID.fromString(outstandingId));
+                stillExists = outstanding instanceof ItemEntity item && item.isAlive();
+            } catch (IllegalArgumentException ignored) {
+                sites(profile).remove(BARTER_ITEM);
+            }
+            if (stillExists || now - last < 2_400L) return;
             sites(profile).remove(BARTER_ITEM);
         }
         if (now - last < 200L) return;
@@ -513,11 +517,18 @@ public final class NpcNetherExpedition {
 
     private static boolean walkIntoPortal(SmartPlayerEntity npc, BlockPos portal, long now,
                                           NpcProfile profile) {
-        if (npc.distanceToSqr(portal.getX() + 0.5D, portal.getY() + 0.5D,
-                portal.getZ() + 0.5D) <= 1.0D) {
-            npc.getNavigation().stop();
-            profile.lastAction = "crossing the active Nether portal";
-            return true;
+        if (npc.level() instanceof ServerLevel level) {
+            var portalBounds = new net.minecraft.world.phys.AABB(
+                    portal.getX(), portal.getY(), portal.getZ(),
+                    portal.getX() + 1.0D, portal.getY() + 1.0D, portal.getZ() + 1.0D);
+            // Do not stop merely because the entity is one block away. Vanilla changes
+            // dimensions only after its bounding box actually intersects a portal block.
+            if (level.getBlockState(npc.blockPosition()).is(Blocks.NETHER_PORTAL)
+                    || npc.getBoundingBox().intersects(portalBounds)) {
+                npc.getNavigation().stop();
+                profile.lastAction = "inside the active Nether portal; waiting for vanilla transfer";
+                return true;
+            }
         }
         moveTo(npc, portal, now, profile, "walking through the active portal");
         return true;
@@ -576,7 +587,8 @@ public final class NpcNetherExpedition {
                         || !"minecraft:flint_and_steel".equals(stored.itemId)) continue;
                 ItemStack stack = stored.toItemStack(level.registryAccess());
                 if (stack.isEmpty()) continue;
-                int damage = stack.getDamageValue() + 1;
+                int damage = stack.getDamageValue()
+                        + Math.max(0, EnchantmentHelper.processDurabilityChange(level, stack, 1));
                 if (damage >= stack.getMaxDamage()) {
                     profile.richInventory.remove(index);
                 } else {
