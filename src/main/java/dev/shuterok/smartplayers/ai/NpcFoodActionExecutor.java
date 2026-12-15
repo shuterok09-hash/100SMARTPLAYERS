@@ -76,7 +76,8 @@ public final class NpcFoodActionExecutor {
         NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
                 level, npc, profile, source, contract.speed());
         if (route == NpcPathfindingEngine.NavigationResult.BLOCKED
-                || npc.isNavigationStuck(source, now)) {
+                || (route != NpcPathfindingEngine.NavigationResult.ARRIVED
+                    && npc.isNavigationStuck(source, now))) {
             npc.rejectTargetLog(source, now + REJECTED_SOURCE_COOLDOWN);
             npc.setPathfindingGoal(null);
             npc.getNavigation().stop();
