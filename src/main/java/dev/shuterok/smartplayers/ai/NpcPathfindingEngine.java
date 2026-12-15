@@ -70,7 +70,7 @@ public final class NpcPathfindingEngine {
 
     private static final int SEARCH_HORIZONTAL = 12;
     private static final int SEARCH_VERTICAL = 5;
-    private static final int MAX_EXPANSIONS = 720;
+    private static final int MAX_EXPANSIONS = 1_440;
     private static final int MAX_SEARCHES_PER_SERVER_TICK = 12;
     private static final int NAVIGATION_BREAK_WORK_TICKS = 3;
     private static long budgetTick = Long.MIN_VALUE;
@@ -111,8 +111,7 @@ public final class NpcPathfindingEngine {
             npc.getNavigation().stop();
             npc.setPathfindingGoal(target);
         }
-        if (npc.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D,
-                target.getZ() + 0.5D) <= 6.25D) {
+        if (isAtBlockWorksite(level, npc, target)) {
             npc.getNavigation().stop();
             npc.getLookControl().setLookAt(target.getX() + 0.5D, target.getY() + 0.5D,
                     target.getZ() + 0.5D);
@@ -164,8 +163,13 @@ public final class NpcPathfindingEngine {
                 || Math.abs(target.getZ() - npc.blockPosition().getZ()) > SEARCH_HORIZONTAL
                 || Math.abs(target.getY() - npc.blockPosition().getY()) > SEARCH_VERTICAL) {
             Path existing = npc.getNavigation().getPath();
-            if (existing != null && !npc.getNavigation().isDone()
-                    && !npc.isNavigationStuck(existing.getTarget(), level.getGameTime())) {
+            if (existing != null && !npc.getNavigation().isDone()) {
+                // A long-range vanilla path that keeps moving but never approaches its
+                // destination must be abandoned, not blindly re-issued forever.
+                if (npc.isNavigationStuck(target, level.getGameTime())) {
+                    npc.getNavigation().stop();
+                    return NavigationResult.BLOCKED;
+                }
                 return NavigationResult.MOVING;
             }
             boolean started = npc.getNavigation().moveTo(
@@ -189,8 +193,11 @@ public final class NpcPathfindingEngine {
         Path active = npc.getNavigation().getPath();
         if (active != null && !npc.getNavigation().isDone()) {
             if (!npc.isNavigationStuck(active.getTarget(), now)) return NavigationResult.MOVING;
+            // Do not retry the same waypoint indefinitely. The caller can blacklist this
+            // resource or choose another exploration destination instead of oscillating.
             npc.getNavigation().stop();
-            npc.resetNavigationProgress();
+            npc.resetNavigationWork();
+            return NavigationResult.BLOCKED;
         }
 
         if (!takeSearchBudget(now)) return NavigationResult.DEFERRED;
@@ -315,25 +322,52 @@ public final class NpcPathfindingEngine {
             for (int dy = -2; dy <= 2; dy++) {
                 for (int dz = -3; dz <= 3; dz++) {
                     BlockPos candidate = target.offset(dx, dy, dz);
-                    if (!level.hasChunkAt(candidate) || !isStandable(level, candidate)) continue;
+                    if (!level.hasChunkAt(candidate)) continue;
                     boolean acceptable;
                     if (mode == GoalMode.BLOCK) {
-                        acceptable = Math.abs(dy) <= 1
-                                && candidate.distToCenterSqr(target.getX() + 0.5D,
-                                target.getY() + 0.5D, target.getZ() + 0.5D) <= 6.25D;
-                    } else if (mode == GoalMode.ENTITY && entityPosition != null) {
-                        acceptable = new Vec3(candidate.getX() + 0.5D,
-                                candidate.getY() + 0.35D, candidate.getZ() + 0.5D)
-                                .distanceToSqr(entityPosition) <= 3.25D;
+                        // A harvesting goal must be an actual side approach (or a position
+                        // on top of the block), not merely somewhere within 2.5 blocks.
+                        // The final feet/head cells may be natural leaves/overgrowth: A*
+                        // can reach them by clearing those cells before standing there.
+                        boolean sideApproach = Math.abs(dx) + Math.abs(dz) == 1
+                                && Math.abs(dy) <= 1;
+                        boolean topApproach = dx == 0 && dz == 0 && dy == 1;
+                        acceptable = (sideApproach || topApproach)
+                                && canBecomeStandable(level, candidate, target);
                     } else {
-                        acceptable = candidate.distToCenterSqr(target.getX() + 0.5D,
-                                target.getY(), target.getZ() + 0.5D) <= 2.25D;
+                        if (!isStandable(level, candidate)) continue;
+                        if (mode == GoalMode.ENTITY && entityPosition != null) {
+                            acceptable = new Vec3(candidate.getX() + 0.5D,
+                                    candidate.getY() + 0.35D, candidate.getZ() + 0.5D)
+                                    .distanceToSqr(entityPosition) <= 3.25D;
+                        } else {
+                            acceptable = candidate.distToCenterSqr(target.getX() + 0.5D,
+                                    target.getY(), target.getZ() + 0.5D) <= 2.25D;
+                        }
                     }
                     if (acceptable) goals.add(candidate.immutable());
                 }
             }
         }
         return goals;
+    }
+
+    private static boolean isAtBlockWorksite(ServerLevel level, SmartPlayerEntity npc, BlockPos target) {
+        BlockPos feet = npc.blockPosition();
+        int dx = feet.getX() - target.getX();
+        int dy = feet.getY() - target.getY();
+        int dz = feet.getZ() - target.getZ();
+        boolean sideApproach = Math.abs(dx) + Math.abs(dz) == 1 && Math.abs(dy) <= 1;
+        boolean topApproach = dx == 0 && dz == 0 && dy == 1;
+        return (sideApproach || topApproach) && canBecomeStandable(level, feet, target);
+    }
+
+    private static boolean canBecomeStandable(ServerLevel level, BlockPos feet, BlockPos target) {
+        if (feet.equals(target) || feet.above().equals(target)
+                || !isSafeFloor(level, feet.below())) return false;
+        boolean feetClear = isClearCell(level, feet) || canBreakForNavigation(level, feet);
+        boolean headClear = isClearCell(level, feet.above()) || canBreakForNavigation(level, feet.above());
+        return feetClear && headClear;
     }
 
     private static List<RouteStep> transitions(ServerLevel level, SmartPlayerEntity npc,
