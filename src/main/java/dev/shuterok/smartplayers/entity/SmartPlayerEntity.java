@@ -20,6 +20,10 @@ import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -31,12 +35,13 @@ public class SmartPlayerEntity extends PathfinderMob {
     private long nextResourceSearch;
     private boolean smartPlayersEquipmentInitialized;
     private long nextAmbientAction;
-    private BlockPos rejectedTargetLog;
-    private long rejectedTargetLogUntil;
+    // Keep several failed resource anchors at once. A single rejected position lets
+    // two unreachable trees alternate forever as each rejection overwrites the last.
+    private final Map<BlockPos, Long> rejectedTargetLogs = new LinkedHashMap<>();
     private ItemEntity pickupTarget;
     private long nextItemPickupSearch;
     private BlockPos monitoredNavigationTarget;
-    private Vec3 lastNavigationPosition;
+    private double bestNavigationTargetDistance = Double.POSITIVE_INFINITY;
     private long lastNavigationProgressTick;
     private BlockPos pathfindingGoal;
     private BlockPos navigationWorkTarget;
@@ -161,13 +166,22 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     public boolean isRejectedTargetLog(BlockPos position, long gameTime) {
-        return rejectedTargetLog != null && rejectedTargetLog.equals(position)
-                && gameTime < rejectedTargetLogUntil;
+        if (position == null || rejectedTargetLogs.isEmpty()) return false;
+        rejectedTargetLogs.entrySet().removeIf(entry -> entry.getValue() <= gameTime);
+        return rejectedTargetLogs.containsKey(position);
     }
 
     public void rejectTargetLog(BlockPos position, long retryAt) {
-        this.rejectedTargetLog = position == null ? null : position.immutable();
-        this.rejectedTargetLogUntil = Math.max(0L, retryAt);
+        if (position == null) return;
+        rejectedTargetLogs.put(position.immutable(), Math.max(0L, retryAt));
+        // Bound transient per-entity memory while remembering enough failed candidates
+        // to prevent repeatedly cycling between a handful of blocked trees.
+        while (rejectedTargetLogs.size() > 32) {
+            Iterator<BlockPos> oldest = rejectedTargetLogs.keySet().iterator();
+            if (!oldest.hasNext()) break;
+            oldest.next();
+            oldest.remove();
+        }
     }
 
     public ItemEntity getPickupTarget() {
@@ -193,28 +207,30 @@ public class SmartPlayerEntity extends PathfinderMob {
             return false;
         }
         BlockPos watched = target.immutable();
+        Vec3 targetCenter = new Vec3(watched.getX() + 0.5D,
+                watched.getY() + 0.5D, watched.getZ() + 0.5D);
+        double currentDistance = Math.sqrt(position().distanceToSqr(targetCenter));
         if (monitoredNavigationTarget == null || !monitoredNavigationTarget.equals(watched)) {
             monitoredNavigationTarget = watched;
-            lastNavigationPosition = position();
+            bestNavigationTargetDistance = currentDistance;
             lastNavigationProgressTick = gameTime;
             return false;
         }
 
-        // Navigation recovery must observe sub-block movement too. Integer block
-        // positions can stay unchanged while a mob is actively steering around an
-        // obstacle, which otherwise produces a false stuck timeout.
-        Vec3 current = position();
-        if (lastNavigationPosition == null || current.distanceToSqr(lastNavigationPosition) >= 0.04D) {
-            lastNavigationPosition = current;
+        // Movement by itself is not progress: mobs can oscillate or walk circles while
+        // staying the same distance from their waypoint. Refresh the watchdog only when
+        // the distance to the actual waypoint meaningfully decreases.
+        if (currentDistance + 0.02D < bestNavigationTargetDistance) {
+            bestNavigationTargetDistance = currentDistance;
             lastNavigationProgressTick = gameTime;
             return false;
         }
-        return gameTime - lastNavigationProgressTick >= 100L;
+        return gameTime - lastNavigationProgressTick >= 60L;
     }
 
     public void resetNavigationProgress() {
         monitoredNavigationTarget = null;
-        lastNavigationPosition = null;
+        bestNavigationTargetDistance = Double.POSITIVE_INFINITY;
         lastNavigationProgressTick = 0L;
     }
 
