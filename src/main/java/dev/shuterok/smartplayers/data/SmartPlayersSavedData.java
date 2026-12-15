@@ -840,6 +840,15 @@ public final class SmartPlayersSavedData extends SavedData {
             profile.health = clamp(profile.health, 0, 20);
             profile.hunger = clamp(profile.hunger, 0, 100);
             profile.coins = Math.max(0L, Math.min(profile.coins, Long.MAX_VALUE / 2L));
+            if (profile.economicGoal == null || profile.economicGoal.isBlank()) {
+                profile.economicGoal = "survival_reserve";
+            }
+            if (profile.economicGoal.length() > 64) profile.economicGoal = "survival_reserve";
+            profile.economicGoalTargetCoins = Math.max(0L,
+                    Math.min(profile.economicGoalTargetCoins, 1_000_000_000L));
+            profile.economicReserveCoins = Math.max(5L,
+                    Math.min(profile.economicReserveCoins, 1_000_000_000L));
+            profile.economicPlanUpdatedTick = Math.max(0L, profile.economicPlanUpdatedTick);
         }
 
         mailboxMessages.entrySet().removeIf(entry -> entry.getKey() == null || entry.getKey().isBlank()
@@ -881,6 +890,14 @@ public final class SmartPlayersSavedData extends SavedData {
             else clan.npcMembers.clear();
             if (clan.playerMembers == null) clan.playerMembers = new LinkedHashSet<>();
             else clan.playerMembers.clear();
+            if (clan.sharedInventory == null) clan.sharedInventory = new LinkedHashMap<>();
+            clan.sharedInventory.entrySet().removeIf(item -> item.getKey() == null || item.getKey().isBlank()
+                    || item.getValue() == null || item.getValue() <= 0);
+            clan.sharedInventory.replaceAll((item, count) -> Math.min(64 * 36, count));
+            if (clan.tradeRelations == null) clan.tradeRelations = new LinkedHashMap<>();
+            clan.tradeRelations.entrySet().removeIf(relation -> relation.getKey() == null
+                    || relation.getKey().isBlank() || relation.getValue() == null);
+            clan.tradeRelations.replaceAll((partner, relation) -> clamp(relation, 0, 100));
             clan.territoryRadius = clan.territoryRadius <= 0
                     ? 96 : clamp(clan.territoryRadius, 16, 512);
             clan.treasury = Math.max(0L, Math.min(clan.treasury, Long.MAX_VALUE / 2L));
