@@ -538,10 +538,15 @@ public final class NpcSettlementBuilder {
             }
             case "enchanting_hall" -> {
                 level.setBlock(base.offset(0, 1, 0), Blocks.ENCHANTING_TABLE.defaultBlockState(), 3);
-                for (BlockPos shelf : List.of(base.offset(-2, 1, 0), base.offset(2, 1, 0),
+                for (BlockPos shelf : List.of(
+                        base.offset(-2, 1, 0), base.offset(2, 1, 0),
                         base.offset(0, 1, -2), base.offset(0, 1, 2),
                         base.offset(-2, 1, -2), base.offset(2, 1, -2),
-                        base.offset(-2, 1, 2), base.offset(2, 1, 2))) {
+                        base.offset(-2, 1, 2), base.offset(2, 1, 2),
+                        base.offset(-2, 1, -1), base.offset(-2, 1, 1),
+                        base.offset(2, 1, -1), base.offset(2, 1, 1),
+                        base.offset(-1, 1, -2), base.offset(1, 1, -2),
+                        base.offset(-1, 1, 2))) {
                     level.setBlock(shelf, Blocks.BOOKSHELF.defaultBlockState(), 3);
                 }
             }
