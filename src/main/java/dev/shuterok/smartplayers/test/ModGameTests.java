@@ -7,6 +7,7 @@ import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.ai.NpcResourceTargetPlanner;
 import dev.shuterok.smartplayers.ai.NpcFoodActionExecutor;
+import dev.shuterok.smartplayers.ai.NpcPickupActionExecutor;
 import dev.shuterok.smartplayers.ai.NpcActionExecutor;
 import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
@@ -144,6 +145,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_food_selects_reachable_source",
                     () -> ModGameTests::verifyFoodSelectsReachableSource);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PICKUP_ROUTE_SELECTION =
+            TEST_FUNCTIONS.register("npc_pickup_skips_unreachable_drop",
+                    () -> ModGameTests::verifyPickupSkipsUnreachableDrop);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_PROGRESS =
             TEST_FUNCTIONS.register("npc_navigation_requires_approach_progress",
                     () -> ModGameTests::verifyNavigationProgressRequiresApproach);
@@ -266,6 +271,7 @@ public final class ModGameTests {
         );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
+        registerTest(event, "npc_pickup_skips_unreachable_drop", PICKUP_ROUTE_SELECTION, data);
         registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
         registerTest(event, "npc_food_selects_reachable_source", FOOD_ROUTE_SELECTION, data);
         registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
@@ -1633,6 +1639,114 @@ public final class ModGameTests {
             data.changed();
             helper.succeed();
         });
+    }
+
+    /**
+     * A high-value drop inside a bedrock cage must not monopolize pickup search.
+     * The executor should remember it and choose a farther reachable high-value drop.
+     */
+    private static void verifyPickupSkipsUnreachableDrop(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(940, floorY, 940);
+        level.getChunkAt(origin);
+
+        for (int dx = -2; dx <= 7; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos blockedItemCell = origin.offset(3, 1, 0);
+        for (int dx = 2; dx <= 4; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(origin.offset(dx, 1, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 2, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        UUID uuid = new UUID(UUID.randomUUID().getMostSignificantBits(),
+                Math.floorMod(1L - (level.getGameTime() + 1L), 10L));
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Pickup Route Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "wanderer";
+        profile.hunger = 100;
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create pickup route NPC");
+            return;
+        }
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        ItemEntity blockedDiamond = new ItemEntity(level,
+                blockedItemCell.getX() + 0.5D, blockedItemCell.getY() + 0.1D,
+                blockedItemCell.getZ() + 0.5D, new ItemStack(Items.DIAMOND_BLOCK));
+        ItemEntity reachableDiamond = new ItemEntity(level,
+                origin.getX() + 7.5D, floorY + 1.1D, origin.getZ() + 0.5D,
+                new ItemStack(Items.DIAMOND));
+        try {
+            require(level.addFreshEntity(npc), "server rejected pickup route NPC");
+            require(level.addFreshEntity(blockedDiamond), "server rejected blocked diamond drop");
+            require(level.addFreshEntity(reachableDiamond), "server rejected reachable diamond drop");
+            helper.runAfterDelay(1, () -> {
+                try {
+                    NpcPathfindingEngine.RoutePreviewResult blockedPreview =
+                            NpcPathfindingEngine.previewEntityRouteResult(
+                                    level, npc, profile, blockedDiamond);
+                    require(!blockedPreview.deferred() && !blockedPreview.reachable(),
+                            "bedrock cage unexpectedly exposes a reachable item pickup position: "
+                                    + blockedPreview + ", item=" + blockedDiamond.position());
+                    NpcPathfindingEngine.RoutePreviewResult reachablePreview =
+                            NpcPathfindingEngine.previewEntityRouteResult(
+                                    level, npc, profile, reachableDiamond);
+                    require(reachablePreview.reachable(),
+                            "open diamond drop should have a reachable A* pickup position: "
+                                    + reachablePreview + ", npc=" + npc.blockPosition()
+                                    + ", item=" + reachableDiamond.position());
+
+                    NpcActionExecutor.Result result = NpcPickupActionExecutor.execute(
+                            level, npc, profile, data, level.getGameTime());
+                    require(result.handled(),
+                            "pickup executor did not claim a reachable drop: " + result.reason()
+                                    + ", lastAction=" + profile.lastAction);
+                    require(npc.getPickupTarget() == reachableDiamond,
+                            "pickup planner did not skip the unreachable nearer diamond block; target="
+                                    + npc.getPickupTarget() + ", blocked=" + blockedDiamond.position()
+                                    + ", reachable=" + reachableDiamond.position()
+                                    + ", reason=" + profile.lastAction);
+                    require(npc.isRejectedPickupTarget(blockedDiamond, level.getGameTime()),
+                            "unreachable dropped item was not stored in UUID retry memory");
+                    require(result.contract() != null
+                                    && reachableDiamond.blockPosition().equals(result.contract().worksite()),
+                            "pickup executor did not return a contract for the reachable drop: "
+                                    + result.contract());
+                } finally {
+                    npc.discard();
+                    blockedDiamond.discard();
+                    reachableDiamond.discard();
+                    data.profiles.remove(profile.uuid);
+                    data.changed();
+                }
+                helper.succeed();
+            });
+        } catch (RuntimeException exception) {
+            npc.discard();
+            blockedDiamond.discard();
+            reachableDiamond.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            throw exception;
+        }
     }
 
     private static void verifyLootOverflow(GameTestHelper helper) {
