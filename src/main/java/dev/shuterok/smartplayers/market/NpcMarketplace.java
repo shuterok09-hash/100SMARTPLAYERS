@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.market;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.data.AuctionListing;
+import dev.shuterok.smartplayers.data.NpcClan;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
@@ -96,7 +97,7 @@ public final class NpcMarketplace {
             long unitPrice = NpcMarketEconomy.referencePrice(data, itemId, basePrice(itemId), now);
             long price = Math.max(1L, unitPrice * listingCount);
             long fee = NpcMarketEconomy.listingFee(price);
-            if (profile.coins < fee || !profile.canAddItem(itemId, 0)) continue;
+            if (profile.coins < fee) continue;
             long id = data.createListing(profile.uuid, profile.name, serialized, price,
                     now, NpcMarketEconomy.LISTING_LIFETIME_TICKS, profile.clanId, fee);
             if (id < 0L || !profile.takeItem(itemId, listingCount)) {
