@@ -176,7 +176,10 @@ public final class NpcFurnaceProcessing {
         boolean needsMiningIron = dev.shuterok.smartplayers.sim.NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
                 && profile.countItem("minecraft:iron_ingot") < 3;
         if (!needsArmorIron && !needsMiningIron) return false;
-        return furnace == null || furnace.getItem(FUEL_SLOT).isEmpty() && !hasFuel(profile);
+        // A live NPC must have an actual built furnace before mining fuel for it.
+        // Virtual/off-screen planning passes a null level and burns its persisted fuel counter.
+        if (level != null && furnace == null) return false;
+        return level == null || (furnace.getItem(FUEL_SLOT).isEmpty() && !hasFuel(profile));
     }
 
     /** Raw iron in the personal inventory plus any stack already loaded into the real furnace. */
