@@ -224,15 +224,41 @@ public final class NpcSimulation {
                     player.blockPosition().distSqr(pos) <= 64.0D * 64.0D);
             if (!nearPlayer) continue;
 
-            SmartPlayerEntity entity = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-            if (entity == null) continue;
-            entity.setUUID(npcUuid);
-            entity.initializeProfile(profile.name, profile.groupId);
-            entity.snapTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
-            entity.setHealth(Math.max(1.0F, Math.min(20.0F, profile.health)));
-            LiveNpcBrain.restoreEquipment(entity, profile);
-            level.addFreshEntity(entity);
+            spawnNpcAt(level, profile, npcUuid, pos);
         }
+    }
+
+    /**
+     * Materializes a living NPC profile in an already-loaded safe position.
+     * Returns null when the profile is dead, its chunk is unavailable, or its UUID is already present.
+     */
+    public static SmartPlayerEntity materializeNpcEntity(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || !profile.alive || profile.uuid == null) return null;
+        UUID npcUuid;
+        try {
+            npcUuid = UUID.fromString(profile.uuid);
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+        if (level.getEntity(npcUuid) != null) return null;
+        BlockPos pos = findSafeSpawnPosition(level, profile.x, profile.y, profile.z);
+        return pos == null ? null : spawnNpcAt(level, profile, npcUuid, pos);
+    }
+
+    private static SmartPlayerEntity spawnNpcAt(ServerLevel level, NpcProfile profile,
+                                                 UUID npcUuid, BlockPos pos) {
+        if (level.getEntity(npcUuid) != null) return null;
+        SmartPlayerEntity entity = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (entity == null) return null;
+        profile.x = pos.getX();
+        profile.y = pos.getY();
+        profile.z = pos.getZ();
+        entity.setUUID(npcUuid);
+        entity.initializeProfile(profile.name, profile.groupId);
+        entity.snapTo(profile.x + 0.5D, profile.y, profile.z + 0.5D, 0.0F, 0.0F);
+        entity.setHealth(Math.max(1.0F, Math.min(20.0F, profile.health)));
+        LiveNpcBrain.restoreEquipment(entity, profile);
+        return level.addFreshEntity(entity) ? entity : null;
     }
 
     /** Finds a safe spawn only in chunks which are already naturally loaded. */
@@ -265,8 +291,9 @@ public final class NpcSimulation {
         return null;
     }
 
-    private static void materializePendingDeathLoot(ServerLevel level, SmartPlayersSavedData data,
-                                                      NpcProfile profile) {
+    public static void materializePendingDeathLoot(ServerLevel level, SmartPlayersSavedData data,
+                                                     NpcProfile profile) {
+        if (level == null || data == null || profile == null || !profile.pendingDeathDrops) return;
         BlockPos savedPosition = new BlockPos(profile.deathX, profile.deathY, profile.deathZ);
         // Keep the old-life drop queue independent from the respawned NPC's new inventory.
         if (!level.hasChunkAt(savedPosition)) return;
