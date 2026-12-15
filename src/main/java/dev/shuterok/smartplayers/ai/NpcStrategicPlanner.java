@@ -53,6 +53,30 @@ public final class NpcStrategicPlanner {
                 && profile.countItem("minecraft:cobblestone") < 3;
     }
 
+    /** Logs/planks/sticks needed to make the mining pickaxe for the current stage. */
+    public static boolean needsWoodForPickaxe(NpcProfile profile) {
+        if (!hasIronArmorGoal(profile) || NpcToolCrafting.hasPickaxeAtTier(profile, 2)) return false;
+        int planks = 0;
+        if (profile.inventory != null) {
+            for (var entry : profile.inventory.entrySet()) {
+                if (entry.getKey() != null && entry.getKey().endsWith("_planks")
+                        && entry.getValue() != null) planks += Math.max(0, entry.getValue());
+            }
+        }
+        if (profile.richInventory != null) {
+            for (var stored : profile.richInventory) {
+                if (stored != null && stored.isValid() && stored.itemId.endsWith("_planks")) {
+                    planks += stored.count;
+                }
+            }
+        }
+        int sticks = profile.countItem("minecraft:stick");
+        int availableWood = planks + profile.totalLogs() * 4;
+        if (!NpcToolCrafting.hasPickaxeAtTier(profile, 1)) return availableWood < 5;
+        return profile.countItem("minecraft:cobblestone") >= 3 && sticks < 2
+                && availableWood < (2 - sticks) * 2;
+    }
+
     /** True while the planned armor set still needs more raw iron or ingots. */
     public static boolean needsIronOre(ServerLevel level, NpcProfile profile) {
         if (!hasIronArmorGoal(profile)) return false;
@@ -82,10 +106,9 @@ public final class NpcStrategicPlanner {
     /** Priority is high enough to finish the committed material chain, but below survival. */
     public static int liveTaskPriority(ServerLevel level, NpcProfile profile) {
         if (!hasIronArmorGoal(profile)) return -1;
-        boolean needsAnyMiningTool = !NpcToolCrafting.hasPickaxeAtTier(profile, 1)
-                || needsIronOre(level, profile)
-                || (needsCobblestone(profile)
-                    && !NpcToolCrafting.hasPickaxeAtTier(profile, 1));
+        boolean needsAnyMiningTool = needsWoodForPickaxe(profile)
+                || !NpcToolCrafting.hasPickaxeAtTier(profile, 1)
+                || needsIronOre(level, profile);
         if (needsAnyMiningTool || needsCobblestone(profile)
                 || needsIronOre(level, profile)
                 || NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)) {
@@ -107,6 +130,15 @@ public final class NpcStrategicPlanner {
     public static boolean progressVirtual(SmartPlayersSavedData data, NpcProfile profile,
                                           RandomSource random, long now) {
         if (data == null || profile == null || random == null || !hasIronArmorGoal(profile)) return false;
+
+        if (needsWoodForPickaxe(profile)) {
+            String log = NpcBiomeResources.logForBiome(profile.biomeId);
+            if (log.isBlank() || !profile.canAddItem(log, 2)
+                    || !NpcResourceLedger.harvest(data, profile, "wood", 2, now)) return false;
+            profile.addItem(log, 2);
+            profile.lastAction = "gathered logs to craft the required mining pickaxe";
+            return true;
+        }
 
         if (needsCobblestone(profile)) {
             if (!NpcToolCrafting.isPickaxe(profile.equippedTool)
