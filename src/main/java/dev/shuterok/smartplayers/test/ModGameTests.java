@@ -786,7 +786,7 @@ public final class ModGameTests {
         profile.addItem("minecraft:raw_iron", 2);
         profile.addItem("minecraft:ancient_debris", 1);
         profile.addItem("minecraft:coal", 1);
-        require(dev.shuter.smartplayers.sim.NpcLootTable.dropsForBlock(
+        require(dev.shuterok.smartplayers.sim.NpcLootTable.dropsForBlock(
                         "minecraft:ancient_debris", RandomSource.create(1L))
                         .getOrDefault("minecraft:ancient_debris", 0) == 1,
                 "mining ancient debris must yield the actual ancient debris block item");
