@@ -47,7 +47,6 @@ import net.minecraft.world.level.pathfinder.Path;
 
 public final class LiveNpcBrain {
     private static final int CHOP_TICKS = 6;
-    private static final long HUNGER_INTERVAL = 1200L;
 
     private LiveNpcBrain() {
     }
@@ -67,31 +66,9 @@ public final class LiveNpcBrain {
                 .map(key -> key.identifier().toString()).orElse(profile.biomeId);
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
-        NpcLootCollection.materializePendingDrops(level, npc.blockPosition(), profile, data);
-        if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         long now = level.getGameTime();
-        NpcStrategicPlanner.refresh(profile, now);
-        craftFood(profile);
-        craftTools(profile);
-        equipTool(npc, profile);
-        NpcArmorCrafting.craftBestArmor(profile);
-        NpcStrategicPlanner.refresh(profile, now);
-        equipArmor(npc, profile);
-        npc.setSmartPlayersEquipmentInitialized(true);
-        boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
-                level.dimension().identifier().toString());
-        if (atHomeDimension) {
-            NpcFarming.plantNearby(level, npc.blockPosition(), profile);
-            NpcFarming.createFarmPlot(level, profile);
-        }
-        if (atHomeDimension && "farmer".equals(profile.profession)) {
-            BlockPos farmCenter = NpcFarming.farmCenter(profile);
-            if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
-            NpcFarming.workFarm(level, profile);
-        }
-        maintainHunger(level, npc, profile);
-        NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
-        NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
+        boolean atHomeDimension = NpcLiveMaintenanceService.prepare(
+                level, npc, profile, data, now);
         NpcActionExecutor.Result combatAction = NpcCombatActionExecutor.execute(
                 level, npc, profile, data, now);
         if (combatAction.handled()) return;
@@ -225,22 +202,7 @@ public final class LiveNpcBrain {
      * combat evaluator decides whether to fight or retreat before a target is assigned.
      */
 
-    private static void maintainHunger(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
-        long now = level.getGameTime();
-        NpcSurvivalNeeds.advanceHunger(profile, now);
 
-        String eaten = NpcSurvivalNeeds.consumeFood(profile);
-        if (!eaten.isBlank()) {
-            npc.heal(NpcSurvivalNeeds.HEALTH_PER_MEAL);
-            profile.lastAction = "ate " + eaten;
-        }
-
-        int starvationDamage = NpcSurvivalNeeds.advanceStarvation(profile, now);
-        if (starvationDamage > 0) {
-            npc.hurtServer(level, level.damageSources().starve(), (float) starvationDamage);
-        }
-        profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
-    }
 
     static void craftTools(NpcProfile profile) {
         NpcToolCrafting.craftBestTool(profile);
@@ -348,7 +310,7 @@ public final class LiveNpcBrain {
                 ((ServerLevel) npc.level()).registryAccess()));
     }
 
-    private static void equipArmor(SmartPlayerEntity npc, NpcProfile profile) {
+    static void equipArmor(SmartPlayerEntity npc, NpcProfile profile) {
         equipArmorSlot(npc, profile, EquipmentSlot.HEAD, "helmet");
         equipArmorSlot(npc, profile, EquipmentSlot.CHEST, "chestplate");
         equipArmorSlot(npc, profile, EquipmentSlot.LEGS, "leggings");
@@ -405,9 +367,7 @@ public final class LiveNpcBrain {
      * already-loaded chunks and only while a diamond-tier pickaxe can mine it.
      */
 
-    private static void craftFood(NpcProfile profile) {
-        if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
-    }
+
 
     private static void wanderNearby(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
         NpcExplorationPlanner.tickLive(level, npc, profile);
