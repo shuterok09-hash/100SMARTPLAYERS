@@ -682,7 +682,9 @@ public final class NpcNetherExpedition {
         double dropZ = piglin.getZ() + dropDirection.getStepZ() * 0.85D;
         ItemEntity gold = new ItemEntity(level, dropX, piglin.getY() + 0.1D,
                 dropZ, new ItemStack(Items.GOLD_INGOT));
-        gold.setDefaultPickUpDelay();
+        // This is a deliberate barter offer, not an ordinary loot drop. Make the real
+        // ItemEntity immediately eligible for the Piglin's vanilla pickup behavior.
+        gold.setNoPickUpDelay();
         if (!level.addFreshEntity(gold)) {
             profile.addItem("minecraft:gold_ingot", 1);
             profile.lastAction = "barter deferred: the Nether rejected the gold offer entity";
