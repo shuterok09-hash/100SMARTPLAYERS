@@ -130,6 +130,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_navigation_clears_natural_obstacle",
                     () -> ModGameTests::verifyNavigationClearsNaturalObstacle);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RAISED_TREE_APPROACH =
+            TEST_FUNCTIONS.register("npc_raised_tree_approach",
+                    () -> ModGameTests::verifyRaisedTreeApproach);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_PROGRESS =
             TEST_FUNCTIONS.register("npc_navigation_requires_approach_progress",
                     () -> ModGameTests::verifyNavigationProgressRequiresApproach);
@@ -823,6 +827,76 @@ public final class ModGameTests {
             }
             helper.succeed();
         });
+    }
+
+    /**
+     * Verifies that resource discovery commits to a real tree worksite when its trunk
+     * is two blocks above the NPC's starting level and the route requires two successive
+     * one-block climbs. This guards against selecting elevated logs by straight-line distance.
+     */
+    private static void verifyRaisedTreeApproach(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(500, floorY, 500);
+        level.getChunkAt(origin);
+
+        // A bounded flat floor gives the NPC a valid start and clear adjacent approaches.
+        for (int dx = -3; dx <= 7; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        // Two real one-block risers form a traversable route to the elevated worksite.
+        level.setBlock(origin.offset(1, 1, 0), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(origin.offset(2, 2, 0), Blocks.STONE.defaultBlockState(), 3);
+        BlockPos trunk = origin.offset(3, 3, 0);
+        level.setBlock(trunk, Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(trunk.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(trunk.above(2), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Raised Tree Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "lumberjack";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.hunger = 100;
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create raised-tree NPC");
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected raised-tree NPC");
+
+        try {
+            NpcPathfindingEngine.RouteStep preview =
+                    NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk);
+            require(preview != null,
+                    "A* could not find a worksite for a trunk two blocks above the NPC's starting level");
+
+            NpcResourceTargetPlanner.Selection selection = NpcResourceTargetPlanner.select(
+                    level, npc, profile, data, level.getGameTime(), "resource_gather");
+            require(!selection.handled(),
+                    "resource planner unexpectedly deferred a valid elevated tree: " + selection.reason());
+            require(trunk.equals(selection.target()),
+                    "resource planner did not select the reachable elevated trunk; target="
+                            + selection.target() + ", expected=" + trunk
+                            + ", reason=" + selection.reason());
+            require(level.getBlockState(trunk).is(Blocks.OAK_LOG),
+                    "preview or selection changed the tree before the harvesting action began");
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+        }
+        helper.succeed();
     }
 
     private static void verifyNavigationProgressRequiresApproach(GameTestHelper helper) {
