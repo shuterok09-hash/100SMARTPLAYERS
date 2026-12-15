@@ -191,13 +191,16 @@ public final class NpcPathfindingEngine {
         }
 
         Path active = npc.getNavigation().getPath();
-        if (active != null && !npc.getNavigation().isDone()) {
-            if (!npc.isNavigationStuck(active.getTarget(), now)) return NavigationResult.MOVING;
-            // Do not retry the same waypoint indefinitely. The caller can blacklist this
-            // resource or choose another exploration destination instead of oscillating.
+        // Watch the real objective on every brain call, including ticks where vanilla
+        // navigation reports its short path as done. Otherwise a failed moveTo can
+        // cause the same first step to be planned and issued forever without a watchdog.
+        if (npc.isNavigationStuck(target, now)) {
             npc.getNavigation().stop();
             npc.resetNavigationWork();
             return NavigationResult.BLOCKED;
+        }
+        if (active != null && !npc.getNavigation().isDone()) {
+            return NavigationResult.MOVING;
         }
 
         if (!takeSearchBudget(now)) return NavigationResult.DEFERRED;
