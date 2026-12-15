@@ -291,12 +291,14 @@ class NpcToolCraftingTest {
         builder.structureSites.put("smithy", "built|40|64|20");
         builder.addItem("minecraft:bookshelf", 15);
         builder.addItem("minecraft:book", 1);
-        builder.addItem("minecraft:diamond", 5);
+        builder.addItem("minecraft:diamond", 4);
         builder.addItem("minecraft:stick", 2);
 
         assertEquals(5, NpcRecipeCrafting.requiredDiamondsForEnchantingTable(builder));
-        assertFalse(NpcRecipeCrafting.needsDiamonds(builder));
+        assertTrue(NpcRecipeCrafting.needsDiamonds(builder));
         assertTrue(NpcRecipeCrafting.needsObsidian(builder));
+        builder.addItem("minecraft:diamond", 1);
+        assertFalse(NpcRecipeCrafting.needsDiamonds(builder));
 
         assertTrue(NpcToolCrafting.preparePickaxe(builder, 4));
         assertEquals("minecraft:diamond_pickaxe", builder.equippedTool);
