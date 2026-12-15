@@ -1,9 +1,15 @@
 package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 
 import java.util.Map;
 
@@ -53,19 +59,26 @@ public final class NpcMobCombatSimulator {
         if ("blaze".equals(threat) || "ghast".equals(threat)) combatChance -= 8;
         if ("hoglin".equals(threat) && profile.health >= 16) combatChance += 4;
         boolean wins = random.nextInt(100) < Math.max(5, Math.min(85, combatChance));
-        resolveEncounter(data, profile, now, threat, rawDamage, wins, random);
+        resolveEncounter(data, profile, now, threat, rawDamage, wins,
+                random, lootingLevel(level, profile));
     }
 
     /** Per-thousand chance during each 200-tick check; homes and watchtowers reduce exposure. */
     public static int encounterChancePerThousand(NpcProfile profile, long timeOfDay) {
         if (profile == null) return 0;
-        boolean night = timeOfDay >= 13_000L && timeOfDay <= 23_000L;
-        int chance = night ? 2 : 1;
+        boolean nether = NpcDimensionPolicy.isNether(profile.dimensionId);
+        boolean night = !nether && timeOfDay >= 13_000L && timeOfDay <= 23_000L;
+        int chance = nether ? 2 : night ? 2 : 1;
         if (profile.y <= 45) chance += 2;
 
         String biome = profile.biomeId == null ? "" : profile.biomeId.toLowerCase(java.util.Locale.ROOT);
         if (biome.contains("dark_forest") || biome.contains("swamp") || biome.contains("badlands")) {
             chance++;
+        }
+        if (nether) {
+            if (biome.contains("basalt_deltas")) chance += 3;
+            else if (biome.contains("soul_sand_valley")) chance += 2;
+            else chance++;
         }
         if (profile.hunger <= 20) chance++;
 
@@ -90,7 +103,23 @@ public final class NpcMobCombatSimulator {
         return Math.max(8, Math.min(85, chance));
     }
 
-    /** Applies a deterministic encounter result; exposed for regression tests. */    private static int vanillaExperienceReward(String threat) {
+    private static int lootingLevel(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || profile.equippedTool == null
+                || profile.equippedTool.isBlank()) return 0;
+        try {
+            var tool = new NpcStoredStack(profile.equippedTool, 1,
+                    profile.equippedToolData, profile.equippedToolDamage)
+                    .toItemStack(level.registryAccess());
+            if (tool.isEmpty()) return 0;
+            Holder<Enchantment> looting = level.registryAccess()
+                    .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.LOOTING);
+            return Math.max(0, EnchantmentHelper.getEnchantmentsForCrafting(tool).getLevel(looting));
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
+    private static int vanillaExperienceReward(String threat) {
         return switch (threat == null ? "" : threat) {
             case "blaze" -> 10;
             case "ghast", "hoglin", "wither_skeleton", "zombified_piglin",
@@ -104,12 +133,12 @@ public final class NpcMobCombatSimulator {
     public static boolean resolveEncounter(SmartPlayersSavedData data, NpcProfile profile, long now,
                                             String threat, int rawDamage, boolean npcWins) {
         return resolveEncounter(data, profile, now, threat, rawDamage, npcWins,
-                RandomSource.create(now ^ (profile == null ? 0L : profile.uuid.hashCode())));
+                RandomSource.create(now ^ (profile == null ? 0L : profile.uuid.hashCode())), 0);
     }
 
     private static boolean resolveEncounter(SmartPlayersSavedData data, NpcProfile profile, long now,
                                              String threat, int rawDamage, boolean npcWins,
-                                             RandomSource random) {
+                                             RandomSource random, int lootingLevel) {
         if (data == null || profile == null || !profile.alive || random == null) return false;
         String attacker = threat == null || threat.isBlank() ? "hostile mob" : threat;
 
@@ -127,9 +156,8 @@ public final class NpcMobCombatSimulator {
                     || "spider".equals(attacker)) {
                 int experience = vanillaExperienceReward(attacker);
                 NpcExperienceProgression.grant(profile, experience);
-                Map<String, Integer> drops = nether
-                        ? NpcNetherMobDrops.rollVirtualDrops(attacker, 0, random)
-                        : NpcNetherMobDrops.rollVirtualDrops(attacker, 0, random);
+                Map<String, Integer> drops =
+                        NpcNetherMobDrops.rollVirtualDrops(attacker, lootingLevel, random);
                 for (var entry : drops.entrySet()) {
                     if (profile.canAddItem(entry.getKey(), entry.getValue())) {
                         profile.addItem(entry.getKey(), entry.getValue());

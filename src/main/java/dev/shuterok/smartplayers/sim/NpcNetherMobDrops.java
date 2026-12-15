@@ -36,6 +36,11 @@ public final class NpcNetherMobDrops {
                     drops.put("minecraft:gold_ingot", 1);
                 }
             }
+            case "hoglin" -> {
+                // Hoglin leather is gated by killed_by_player in the vanilla loot table.
+                int leather = random.nextInt(2) + random.nextInt(looting + 1);
+                if (leather > 0) drops.put("minecraft:leather", leather);
+            }
             default -> { }
         }
         return Map.copyOf(drops);
@@ -48,10 +53,7 @@ public final class NpcNetherMobDrops {
         if (entityPath == null || random == null) return Map.of();
         Map<String, Integer> drops = new LinkedHashMap<>();
         switch (entityPath) {
-            case "hoglin" -> {
-                drops.put("minecraft:raw_porkchop", 2 + random.nextInt(3));
-                if (random.nextBoolean()) drops.put("minecraft:leather", 1);
-            }
+            case "hoglin" -> drops.put("minecraft:raw_porkchop", 2 + random.nextInt(3));
             case "ghast" -> {
                 if (random.nextBoolean()) drops.put("minecraft:ghast_tear", 1);
                 int powder = random.nextInt(3);
@@ -89,15 +91,12 @@ public final class NpcNetherMobDrops {
     public static int blazeRodsForRoll(int lootingLevel, float roll) {
         int looting = Math.max(0, Math.min(3, lootingLevel));
         float value = Math.max(0.0F, Math.min(0.99999994F, roll));
-        return switch (looting) {
-            case 0 -> value < 0.5F ? 1 : 0;
-            case 1 -> value < 0.25F ? 0 : value < 0.75F ? 1 : 2;
-            case 2 -> value < 0.125F ? 0 : value < 0.5F ? 1 : value < 0.875F ? 2 : 3;
-            default -> value < (1.0F / 12.0F) ? 0
-                    : value < (1.0F / 3.0F) ? 1
-                    : value < (2.0F / 3.0F) ? 2
-                    : value < (11.0F / 12.0F) ? 3 : 4;
-        };
+        int bonusOutcomes = looting + 1;
+        int outcome = Math.min(2 * bonusOutcomes - 1,
+                (int) (value * 2 * bonusOutcomes));
+        int baseDrop = outcome / bonusOutcomes;
+        int lootingBonus = outcome % bonusOutcomes;
+        return baseDrop + lootingBonus;
     }
 
     /** Vanilla 2.5% rare-player-drop chance plus one percentage point per Looting level. */

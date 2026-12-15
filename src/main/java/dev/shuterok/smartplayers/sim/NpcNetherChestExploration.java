@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -27,11 +28,15 @@ import java.util.Map;
  */
 public final class NpcNetherChestExploration {
     private static final String TARGET = "nether_loot_chest_target";
+    private static final String CLAIM = "nether_loot_chest_claim";
     private static final String NEXT_SCAN = "nether_loot_chest_next_scan";
     private static final String STRUCTURE_TARGET = "nether_structure_target";
     private static final String STRUCTURE_KIND = "nether_structure_kind";
     private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
     private static final String STRUCTURE_BLOCKED_SINCE = "nether_structure_blocked_since";
+    private static final String STRUCTURE_ARRIVED = "nether_structure_arrived";
+    private static final int RECENTLY_VISITED_LIMIT = 6;
+    private static final long VISITED_STRUCTURE_TTL = 72_000L;
     private static final int SEARCH_RADIUS = 16;
     private static final int VERTICAL_RADIUS = 28;
     private static final long SEARCH_INTERVAL = 100L;
@@ -54,6 +59,7 @@ public final class NpcNetherChestExploration {
             writeLong(profile, NEXT_SCAN, now + SEARCH_INTERVAL);
             if (target != null) {
                 writePosition(profile, TARGET, target);
+                writePosition(profile, CLAIM, target);
                 profile.lastAction = "located an unopened fortress or bastion chest";
             }
         }
@@ -72,8 +78,9 @@ public final class NpcNetherChestExploration {
         }
 
         if (!isNetherStructureLootTable(container)) {
-            // A saved target may have already had its loot table unpacked before a restart.
-            if (container.getLootTable() != null || container.isEmpty()) {
+            // A null loot table is accepted only for a chest this NPC claimed while its
+            // vanilla Nether structure loot table was still present before the restart.
+            if (container.getLootTable() != null || !matchesClaim(profile, target) || container.isEmpty()) {
                 clearTarget(profile);
                 return false;
             }
@@ -131,8 +138,9 @@ public final class NpcNetherChestExploration {
             if (moved == 0) profile.lastAction = "searched an empty Nether structure chest";
         }
         // Keep ownership of the task only while there is loot to collect.
-        // A full NPC inventory leaves the remaining items safely in the chest.
-        return moved > 0;
+        // Keep the chest target while a full inventory prevents collection. The remaining
+        // real loot stays in the container and is retried after the NPC makes room.
+        return !container.isEmpty();
     }
 
     private record StructureTarget(BlockPos position, String kind) {
@@ -143,7 +151,7 @@ public final class NpcNetherChestExploration {
         BlockPos destination = readPosition(profile, STRUCTURE_TARGET);
         String kind = sites(profile).getOrDefault(STRUCTURE_KIND, "Nether structure");
         if (destination == null && now >= readLong(profile, STRUCTURE_NEXT_SCAN, 0L)) {
-            StructureTarget found = findNearestNetherStructure(level, npc.blockPosition());
+            StructureTarget found = findNearestNetherStructure(level, npc.blockPosition(), profile, now);
             writeLong(profile, STRUCTURE_NEXT_SCAN, now + STRUCTURE_SEARCH_INTERVAL);
             if (found != null) {
                 destination = found.position();
@@ -163,10 +171,23 @@ public final class NpcNetherChestExploration {
         long dx = (long) destination.getX() - npc.blockPosition().getX();
         long dz = (long) destination.getZ() - npc.blockPosition().getZ();
         if (dx * dx + dz * dz <= 10L * 10L) {
+            long arrivedAt = readLong(profile, STRUCTURE_ARRIVED, -1L);
+            if (arrivedAt < 0L) {
+                writeLong(profile, STRUCTURE_ARRIVED, now);
+                profile.lastAction = "reached the located " + kind + "; searching its loaded rooms for loot";
+                return true;
+            }
+            // Remain in the structure's naturally loaded area while periodic chest scans
+            // examine accessible rooms. Mark it visited only after a full search window.
+            if (now - arrivedAt < 2_400L) {
+                profile.lastAction = "searching loaded rooms and corridors in the " + kind;
+                return true;
+            }
+            markStructureVisited(profile, destination, now);
             clearStructureTarget(profile);
-            writeLong(profile, NEXT_SCAN, now);
-            profile.lastAction = "reached the located " + kind + "; searching its loaded rooms for loot";
-            return true;
+            writeLong(profile, STRUCTURE_NEXT_SCAN, now);
+            profile.lastAction = "finished searching the loaded area of the " + kind;
+            return false;
         }
 
         BlockPos waypoint = findSafeWaypoint(level, npc, dx, dz);
@@ -209,9 +230,8 @@ public final class NpcNetherChestExploration {
      * The search radius is derived from the remaining Nether map radius, not from an unbounded
      * locate request. A returned location is checked again against the hard coordinate limits.
      */
-    private static StructureTarget findNearestNetherStructure(ServerLevel level, BlockPos origin) {
-        int radius = boundedStructureSearchRadius(origin);
-        if (radius <= 0) return null;
+    private static StructureTarget findNearestNetherStructure(ServerLevel level, BlockPos origin,
+                                                                   NpcProfile profile, long now) {
         try {
             var structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
             HolderSet<Structure> fortress = HolderSet.direct(
@@ -219,29 +239,72 @@ public final class NpcNetherChestExploration {
             HolderSet<Structure> bastion = HolderSet.direct(
                     structures.getOrThrow(BuiltinStructures.BASTION_REMNANT));
 
-            BlockPos fortressPosition = level.findNearestMapStructure(fortress, origin, radius, false);
-            BlockPos bastionPosition = level.findNearestMapStructure(bastion, origin, radius, false);
+            // Several bounded search origins let the NPC move past previously visited sites.
+            int[][] offsets = {
+                    {0, 0}, {64, 0}, {-64, 0}, {0, 64}, {0, -64},
+                    {48, 48}, {-48, 48}, {48, -48}, {-48, -48}
+            };
             StructureTarget best = null;
             double bestDistance = Double.MAX_VALUE;
-            if (isBoundedNetherPosition(fortressPosition)) {
-                double distance = fortressPosition.distToCenterSqr(
-                        origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
-                best = new StructureTarget(new BlockPos(fortressPosition.getX(), origin.getY(),
-                        fortressPosition.getZ()), "Nether fortress");
-                bestDistance = distance;
-            }
-            if (isBoundedNetherPosition(bastionPosition)) {
-                double distance = bastionPosition.distToCenterSqr(
-                        origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
-                if (distance < bestDistance) {
-                    best = new StructureTarget(new BlockPos(bastionPosition.getX(), origin.getY(),
-                            bastionPosition.getZ()), "bastion remnant");
+            for (int[] offset : offsets) {
+                int searchX = Math.max(-NpcDimensionPolicy.NETHER_RETURN_RADIUS,
+                        Math.min(NpcDimensionPolicy.NETHER_RETURN_RADIUS, origin.getX() + offset[0]));
+                int searchZ = Math.max(-NpcDimensionPolicy.NETHER_RETURN_RADIUS,
+                        Math.min(NpcDimensionPolicy.NETHER_RETURN_RADIUS, origin.getZ() + offset[1]));
+                BlockPos searchOrigin = new BlockPos(searchX, origin.getY(), searchZ);
+                int radius = boundedStructureSearchRadius(searchOrigin);
+                if (radius <= 0) continue;
+
+                BlockPos fortressPosition = level.findNearestMapStructure(
+                        fortress, searchOrigin, radius, false);
+                BlockPos bastionPosition = level.findNearestMapStructure(
+                        bastion, searchOrigin, radius, false);
+                StructureTarget[] candidates = {
+                        fortressPosition == null ? null : new StructureTarget(fortressPosition, "Nether fortress"),
+                        bastionPosition == null ? null : new StructureTarget(bastionPosition, "bastion remnant")
+                };
+                for (StructureTarget candidate : candidates) {
+                    if (candidate == null || !isBoundedNetherPosition(candidate.position())
+                            || wasRecentlyVisited(profile, candidate.position(), now)) continue;
+                    double distance = candidate.position().distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = new StructureTarget(new BlockPos(candidate.position().getX(), origin.getY(),
+                                candidate.position().getZ()), candidate.kind());
+                        bestDistance = distance;
+                    }
                 }
             }
             return best;
         } catch (RuntimeException exception) {
             return null;
         }
+    }
+
+    private static boolean wasRecentlyVisited(NpcProfile profile, BlockPos candidate, long now) {
+        if (profile == null || candidate == null) return false;
+        for (int i = 0; i < RECENTLY_VISITED_LIMIT; i++) {
+            BlockPos visited = readPosition(profile, "nether_structure_visited_" + i);
+            long visitedAt = readLong(profile, "nether_structure_visited_tick_" + i, -1L);
+            if (visited == null || visitedAt < 0L || now < visitedAt
+                    || now - visitedAt > VISITED_STRUCTURE_TTL) continue;
+            long dx = (long) candidate.getX() - visited.getX();
+            long dz = (long) candidate.getZ() - visited.getZ();
+            if (dx * dx + dz * dz <= 48L * 48L) return true;
+        }
+        return false;
+    }
+
+    private static void markStructureVisited(NpcProfile profile, BlockPos position, long now) {
+        if (profile == null || position == null) return;
+        for (int i = RECENTLY_VISITED_LIMIT - 1; i > 0; i--) {
+            String previous = sites(profile).get("nether_structure_visited_" + (i - 1));
+            String previousTick = sites(profile).get("nether_structure_visited_tick_" + (i - 1));
+            if (previous != null) sites(profile).put("nether_structure_visited_" + i, previous);
+            if (previousTick != null) sites(profile).put("nether_structure_visited_tick_" + i, previousTick);
+        }
+        writePosition(profile, "nether_structure_visited_0", position);
+        writeLong(profile, "nether_structure_visited_tick_0", now);
     }
 
     public static int boundedStructureSearchRadius(BlockPos origin) {
@@ -329,6 +392,8 @@ public final class NpcNetherChestExploration {
     private static void clearStructureTarget(NpcProfile profile) {
         sites(profile).remove(STRUCTURE_TARGET);
         sites(profile).remove(STRUCTURE_KIND);
+        sites(profile).remove(STRUCTURE_ARRIVED);
+        sites(profile).remove(STRUCTURE_BLOCKED_SINCE);
     }
 
     private static int transferContents(Container container, NpcProfile profile, ServerLevel level) {
@@ -455,7 +520,13 @@ public final class NpcNetherChestExploration {
         }
     }
 
+    private static boolean matchesClaim(NpcProfile profile, BlockPos target) {
+        BlockPos claim = readPosition(profile, CLAIM);
+        return claim != null && target != null && claim.equals(target);
+    }
+
     private static void clearTarget(NpcProfile profile) {
         sites(profile).remove(TARGET);
+        sites(profile).remove(CLAIM);
     }
 }

@@ -140,7 +140,6 @@ public final class NpcBiomeResources {
             if (roll < 46) return "minecraft:quartz";
             if (roll < 76) return "minecraft:gold_nugget";
             if (roll < 90) return "minecraft:glowstone_dust";
-            if (roll < 96) return "minecraft:nether_brick";
             return "minecraft:quartz";
         }
         if (biome.contains("badlands") && roll < 28) return "minecraft:raw_gold";
