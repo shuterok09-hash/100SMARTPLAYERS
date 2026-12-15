@@ -31,7 +31,34 @@ public final class NpcRecipeCrafting {
     }
 
     public static BlockPos workPosition(NpcProfile profile) {
-        return NpcHomeFurnishing.craftingWorkPosition(profile);
+        BlockPos table = craftingTablePosition(profile);
+        return table == null ? null : table.offset(0, 0, 1);
+    }
+
+    private static BlockPos craftingTablePosition(NpcProfile profile) {
+        if (profile == null) return null;
+        if (profile.homeFurnished && profile.structureSites != null
+                && profile.structureSites.getOrDefault("home_crafting_table", "").startsWith("built|")) {
+            return NpcHomeFurnishing.craftingTablePosition(profile);
+        }
+        if ("lumberjack".equals(profile.profession)
+                && NpcSettlementBuilder.hasBuiltFacility(profile, "sawmill")) {
+            BlockPos base = NpcSettlementBuilder.facilityPosition(profile, "sawmill");
+            return base == null ? null : base.offset(1, 1, -1);
+        }
+        if (NpcSettlementBuilder.hasBuiltFacility(profile, "workshop")) {
+            BlockPos base = NpcSettlementBuilder.facilityPosition(profile, "workshop");
+            return base == null ? null : base.offset(-1, 1, -1);
+        }
+        if (NpcSettlementBuilder.hasBuiltFacility(profile, "sawmill")) {
+            BlockPos base = NpcSettlementBuilder.facilityPosition(profile, "sawmill");
+            return base == null ? null : base.offset(1, 1, -1);
+        }
+        return null;
+    }
+
+    private static boolean hasSawmill(NpcProfile profile) {
+        return NpcSettlementBuilder.hasBuiltFacility(profile, "sawmill");
     }
 
     public static boolean canProgress(ServerLevel level, NpcProfile profile) {
@@ -72,11 +99,38 @@ public final class NpcRecipeCrafting {
         }
 
         String outputId = BuiltInRegistries.ITEM.getKey(craft.output().getItem()).toString();
-        profile.lastAction = "crafted " + outputId + " from a vanilla recipe at the home crafting table";
+        String workplace = NpcSettlementBuilder.hasBuiltFacility(profile, "sawmill")
+                && hasSawmill(profile) ? "sawmill"
+                : NpcSettlementBuilder.hasBuiltFacility(profile, "workshop") ? "workshop"
+                : "home crafting table";
+        profile.lastAction = "crafted " + outputId
+                + " from a vanilla recipe at the real " + workplace;
         return true;
     }
 
     private static CraftResult findNextRecipe(ServerLevel level, NpcProfile profile) {
+        // The sawmill processes real logs with the loaded vanilla crafting recipe. It does
+        // not mint planks: one actual log is consumed and the recipe manager returns output.
+        if (hasSawmill(profile)) {
+            for (String itemId : profile.itemIds()) {
+                String path = itemId.substring(itemId.indexOf(':') + 1);
+                String expectedOutputPath;
+                if (path.endsWith("_log")) expectedOutputPath = path.substring(0, path.length() - 4) + "_planks";
+                else if (path.endsWith("_stem")) expectedOutputPath = path.substring(0, path.length() - 5) + "_planks";
+                else if (path.endsWith("_hyphae")) expectedOutputPath = path.substring(0, path.length() - 7) + "_planks";
+                else continue;
+                if (profile.countItem(itemId) <= 0) continue;
+                var logItem = BuiltInRegistries.ITEM.getValue(
+                        net.minecraft.resources.Identifier.parse(itemId));
+                if (logItem == Items.AIR) continue;
+                List<ItemStack> grid = emptyGrid();
+                grid.set(0, new ItemStack(logItem));
+                CraftResult result = recipe(level, grid);
+                if (result != null && expectedOutputPath.equals(
+                        BuiltInRegistries.ITEM.getKey(result.output().getItem()).getPath())) return result;
+            }
+        }
+
         // Bow: three strings and three sticks in the vanilla shaped recipe.
         if (profile.countItem("minecraft:bow") == 0
                 && profile.countItem("minecraft:string") >= 3
@@ -183,13 +237,11 @@ public final class NpcRecipeCrafting {
     }
 
     public static boolean hasRealCraftingTable(ServerLevel level, NpcProfile profile) {
-        if (level == null || profile == null || !profile.homeFurnished
+        if (level == null || profile == null || !profile.homeBuilt
                 || !NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                     level.dimension().identifier().toString())) return false;
-        String record = profile.structureSites == null ? ""
-                : profile.structureSites.getOrDefault("home_crafting_table", "");
-        BlockPos pos = NpcHomeFurnishing.craftingTablePosition(profile);
-        return record.startsWith("built|") && pos != null && level.hasChunkAt(pos)
+        BlockPos pos = craftingTablePosition(profile);
+        return pos != null && level.hasChunkAt(pos)
                 && level.getBlockState(pos).is(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE);
     }
 }

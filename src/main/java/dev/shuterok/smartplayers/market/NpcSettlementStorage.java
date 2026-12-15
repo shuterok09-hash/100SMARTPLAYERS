@@ -86,6 +86,20 @@ public final class NpcSettlementStorage {
                 BlockPos home = new BlockPos(owner.homeX, owner.homeY, owner.homeZ);
                 addContainer(level, result, home.offset(1, 1, -1));
             }
+
+            // Profession facilities are real working storage, not decorative barrels.
+            for (String facility : List.of("sawmill", "stable", "farmstead")) {
+                if (!NpcSettlementBuilder.hasBuiltFacility(owner, facility)) continue;
+                BlockPos base = NpcSettlementBuilder.facilityPosition(owner, facility);
+                if (base != null) addContainer(level, result, base.offset(1, 1, -1));
+            }
+            if (NpcSettlementBuilder.hasBuiltFacility(owner, "market")) {
+                BlockPos base = NpcSettlementBuilder.facilityPosition(owner, "market");
+                if (base != null) {
+                    addContainer(level, result, base.offset(-1, 1, -1));
+                    addContainer(level, result, base.offset(1, 1, -1));
+                }
+            }
         }
         return new ArrayList<>(result.values());
     }

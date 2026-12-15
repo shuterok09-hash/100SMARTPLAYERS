@@ -37,7 +37,15 @@ public final class NpcMarketEconomy {
             created.lastUpdatedTick = Math.max(0L, now);
             return created;
         });
+        long previousTick = stat.lastUpdatedTick;
+        long previousSupply = stat.supplyUnits;
+        long previousDemand = stat.demandUnits;
+        long previousTrades = stat.tradedUnits;
         decay(stat, now);
+        if (previousTick != stat.lastUpdatedTick || previousSupply != stat.supplyUnits
+                || previousDemand != stat.demandUnits || previousTrades != stat.tradedUnits) {
+            data.changed();
+        }
         return stat;
     }
 
@@ -152,7 +160,17 @@ public final class NpcMarketEconomy {
             NpcProfile npcSeller = data.profile(listing.sellerUuid);
             boolean delivered;
             if (npcSeller != null) {
-                delivered = npcSeller.addStack(stack, registries) == stack.getCount();
+                String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                boolean canReceive = stack.isComponentsPatchEmpty() && !stack.isDamageableItem()
+                        ? npcSeller.inventoryRoomForItem(itemId) >= stack.getCount()
+                        : stack.getCount() == 1 && npcSeller.canAddStack(stack, registries);
+                if (!canReceive) {
+                    delivered = false;
+                } else {
+                    int accepted = npcSeller.addStack(stack, registries);
+                    delivered = accepted == stack.getCount();
+                    if (!delivered && accepted > 0) npcSeller.takeItem(itemId, accepted);
+                }
                 if (delivered) {
                     npcSeller.lastAction = "received an expired auction lot back into inventory";
                     data.addMailboxMessage(npcSeller.uuid, "Истёк срок лота #" + listing.id

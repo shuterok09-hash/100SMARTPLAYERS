@@ -508,6 +508,7 @@ public final class NpcSettlementBuilder {
                 level.setBlock(base.offset(-1, 1, -1), Blocks.BLAST_FURNACE.defaultBlockState(), 3);
                 level.setBlock(base.offset(1, 1, -1), Blocks.ANVIL.defaultBlockState(), 3);
                 level.setBlock(base.offset(0, 1, -1), Blocks.GRINDSTONE.defaultBlockState(), 3);
+                level.setBlock(base.offset(0, 1, -2), Blocks.SMITHING_TABLE.defaultBlockState(), 3);
             }
             case "workshop" -> {
                 level.setBlock(base.offset(-1, 1, -1), Blocks.CRAFTING_TABLE.defaultBlockState(), 3);

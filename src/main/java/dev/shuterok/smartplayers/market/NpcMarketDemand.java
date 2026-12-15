@@ -16,7 +16,8 @@ public final class NpcMarketDemand {
 
     public static void updateFinancialPlan(NpcProfile profile, long now) {
         if (profile == null || now < 0L || now < profile.economicPlanUpdatedTick
-                || now - profile.economicPlanUpdatedTick < 24_000L) return;
+                || (profile.economicPlanUpdatedTick > 0L
+                    && now - profile.economicPlanUpdatedTick < 24_000L)) return;
 
         String goal;
         long target;
@@ -40,7 +41,7 @@ public final class NpcMarketDemand {
             } else if (needsGearProgression(profile)) {
                 goal = "equipment_progression";
                 target = 20L;
-            } else if (profile.profession.equals("miner") || profile.profession.equals("hunter")) {
+            } else if ("miner".equals(profile.profession) || "hunter".equals(profile.profession)) {
                 goal = "nether_expedition";
                 target = 18L;
             } else {

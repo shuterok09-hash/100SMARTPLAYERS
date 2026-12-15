@@ -168,7 +168,7 @@ public final class LiveNpcBrain {
         BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
         boolean needsEquipmentWork = atHomeDimension && equipmentWork != null
                 && level.hasChunkAt(equipmentWork) && NpcEquipmentProgression.canProgress(level, profile);
-        BlockPos furnaceWork = NpcHomeFurnishing.furnaceWorkPosition(profile);
+        BlockPos furnaceWork = NpcFurnaceProcessing.workPosition(level, profile);
         boolean needsSmelting = atHomeDimension && profile.homeFurnished
                 && furnaceWork != null && level.hasChunkAt(furnaceWork)
                 && NpcFurnaceProcessing.canProgress(level, profile);
@@ -636,6 +636,7 @@ public final class LiveNpcBrain {
 
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
+        if (NpcWatchtowerDefense.acquireThreat(level, npc, profile)) return true;
         int foodReserve = "hunter".equals(profile.profession) ? 8 : 2;
         boolean shouldHunt = profile.totalFood() < foodReserve
                 && ("hunter".equals(profile.profession) || profile.hunger <= 65);
