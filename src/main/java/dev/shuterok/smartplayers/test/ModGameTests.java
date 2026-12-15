@@ -1220,12 +1220,12 @@ public final class ModGameTests {
         // Production expedition code never requests this chunk load.
         nether.setChunkForced(0, 0, true);
         nether.getChunkAt(floor);
-        var mobGriefingRule = nether.getGameRules().getRule(
-                net.minecraft.world.level.GameRules.RULE_MOBGRIEFING);
-        boolean previousMobGriefing = mobGriefingRule.get();
+        var mobGriefingRules = nether.getGameRules();
+        boolean previousMobGriefing = mobGriefingRules.get(
+                net.minecraft.world.rule.GameRules.MOB_GRIEFING);
         // Vanilla Piglins do not pick up dropped barter gold when mobGriefing is disabled.
         // Set the rule only for this fixture; production barter follows the real world rule.
-        mobGriefingRule.set(true, nether.getServer());
+        mobGriefingRules.set(net.minecraft.world.rule.GameRules.MOB_GRIEFING, true, nether.getServer());
         for (int dx = -4; dx <= 6; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 nether.setBlock(floor.offset(dx, 0, dz), Blocks.BLACKSTONE.defaultBlockState(), 3);
@@ -1304,8 +1304,8 @@ public final class ModGameTests {
                                     + ", offeredItemAlive=" + offeredGold.getFirst().isAlive()
                                     + ", offeredItem=" + offeredGold.getFirst().getItem()
                                     + ", piglinTicks=" + piglin.tickCount
-                                    + ", mobGriefing=" + nether.getGameRules().getRule(
-                                        net.minecraft.world.level.GameRules.RULE_MOBGRIEFING).get()
+                                    + ", mobGriefing=" + nether.getGameRules().get(
+                                        net.minecraft.world.rule.GameRules.MOB_GRIEFING)
                                     + ", itemPosition=" + offeredGold.getFirst().position()
                                     + ", piglinPosition=" + piglin.position());
 
@@ -1329,7 +1329,8 @@ public final class ModGameTests {
                                         + ", originalGoldAlive=" + offeredGold.getFirst().isAlive());
                         npc.discard();
                         piglin.discard();
-                        mobGriefingRule.set(previousMobGriefing, nether.getServer());
+                        mobGriefingRules.set(net.minecraft.world.rule.GameRules.MOB_GRIEFING,
+                                previousMobGriefing, nether.getServer());
                         nether.setChunkForced(0, 0, false);
                         helper.succeed();
                     });
