@@ -1437,7 +1437,10 @@ public final class ModGameTests {
      */
     private static void verifyDeathRespawnRecovery(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        SmartPlayersSavedData liveData = SmartPlayersSavedData.get(level.getServer());
+        // Keep this scenario isolated from the server's live 100-NPC population: the
+        // normal tick loop must not independently flush the same death queue while the
+        // test is simulating a save/restore boundary.
+        SmartPlayersSavedData liveData = new SmartPlayersSavedData();
         BlockPos floor = helper.absolutePos(BlockPos.ZERO);
         level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
 
