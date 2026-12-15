@@ -3,7 +3,7 @@ package dev.shuterok.smartplayers.test;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
-import dev.shuter.smartplayers.event.CommonEvents;
+import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.ai.NpcRangedCombat;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
