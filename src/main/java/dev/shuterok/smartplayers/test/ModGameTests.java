@@ -16,6 +16,7 @@ import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
+import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.ModEntities;
@@ -104,6 +105,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_ENCHANTING =
             TEST_FUNCTIONS.register("npc_enchanting_progression", () -> ModGameTests::verifyEnchantingProgression);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_EQUIPMENT =
+            TEST_FUNCTIONS.register("npc_equipment_anvil_smithing", () -> ModGameTests::verifyEquipmentProgression);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
             TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
 
@@ -174,6 +178,7 @@ public final class ModGameTests {
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
+        registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
@@ -665,6 +670,77 @@ public final class ModGameTests {
                 "enchanting did not consume the three lapis required for the top table slot");
         require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) == 27,
                 "enchanting did not consume three XP levels");
+        helper.succeed();
+    }
+
+    private static void verifyEquipmentProgression(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+        level.setBlock(base.offset(1, 1, -1), Blocks.ANVIL.defaultBlockState(), 3);
+        level.setBlock(base.offset(0, 1, -2), Blocks.SMITHING_TABLE.defaultBlockState(), 3);
+
+        NpcProfile profile = new NpcProfile("equipment-test", "Smith", -1,
+                base.getX(), base.getY(), base.getZ());
+        profile.profession = "miner";
+        profile.structureSites.put("smithy",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.experiencePoints = dev.shuterok.smartplayers.sim.NpcExperienceProgression.pointsForLevel(30);
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        ItemStack wornPickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        wornPickaxe.setDamageValue(300);
+        profile.equippedToolDamage = 300;
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(
+                wornPickaxe, level.registryAccess());
+        profile.addItem("minecraft:netherite_upgrade_smithing_template", 1);
+        profile.addItem("minecraft:netherite_ingot", 1);
+
+        require(NpcEquipmentProgression.canProgress(level, profile),
+                "NPC with a real smithy and smithing template was not eligible");
+        require(NpcEquipmentProgression.workAtFacility(level, profile),
+                "real smithing-table upgrade did not run");
+        require("minecraft:netherite_pickaxe".equals(profile.equippedTool),
+                "smithing did not upgrade the diamond pickaxe to netherite");
+        ItemStack netherite = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        require(!netherite.isEmpty() && netherite.getDamageValue() > 0
+                        && netherite.getDamageValue() < 300,
+                "smithing did not preserve proportional equipment wear");
+        require(profile.countItem("minecraft:netherite_upgrade_smithing_template") == 0
+                        && profile.countItem("minecraft:netherite_ingot") == 0,
+                "smithing did not consume the actual template and netherite ingot");
+
+        boolean storedApplicableBook = false;
+        for (long seed = 0; seed < 128 && !storedApplicableBook; seed++) {
+            ItemStack book = net.minecraft.world.item.enchantment.EnchantmentHelper.enchantItem(
+                    RandomSource.create(seed), new ItemStack(Items.BOOK), 30,
+                    level.registryAccess(), java.util.Optional.empty());
+            if (book.isEmpty() || !book.is(Items.ENCHANTED_BOOK)
+                    || !net.minecraft.world.item.enchantment.EnchantmentHelper.hasAnyEnchantments(book)) continue;
+            if (profile.addStack(book) != 1) break;
+            storedApplicableBook = NpcEquipmentProgression.canProgress(level, profile);
+            if (!storedApplicableBook) {
+                for (int i = 0; i < profile.richInventory.size(); i++) {
+                    if ("minecraft:enchanted_book".equals(profile.richInventory.get(i).itemId)) {
+                        profile.richInventory.remove(i);
+                        break;
+                    }
+                }
+            }
+        }
+        require(storedApplicableBook,
+                "vanilla table did not produce an enchanted book applicable to the equipped pickaxe");
+        require(NpcEquipmentProgression.workAtFacility(level, profile),
+                "real anvil did not apply an enchanted book");
+        ItemStack enchanted = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        require(net.minecraft.world.item.enchantment.EnchantmentHelper.hasAnyEnchantments(enchanted),
+                "anvil book application lost enchantment components");
+        require(profile.richInventory.stream().noneMatch(stack ->
+                        "minecraft:enchanted_book".equals(stack.itemId)),
+                "anvil did not consume the used enchanted book");
+
         helper.succeed();
     }
 
