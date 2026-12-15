@@ -27,7 +27,9 @@ public final class NpcGoalScorer {
     }
 
     public static int score(NpcProfile profile, String taskId, int basePriority) {
-        if (profile == null) return basePriority;
+        if (basePriority < 0 || profile == null || taskId == null || taskId.isBlank()) {
+            return basePriority;
+        }
         return evaluate(NpcDecisionContext.capture(profile, 0L), taskId, basePriority).score();
     }
 
