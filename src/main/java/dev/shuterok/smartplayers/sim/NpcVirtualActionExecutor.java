@@ -100,32 +100,6 @@ public final class NpcVirtualActionExecutor {
             NpcFarming.createFarmPlot(level, profile);
         }
 
-        boolean furnishingAction = false;
-        if ("home_furnishing".equals(selectedTask)
-                && profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished) {
-            furnishingAction = NpcHomeFurnishing.prepareNextItem(profile);
-            BlockPos home = new BlockPos(profile.homeX, profile.homeY, profile.homeZ);
-            if (!furnishingAction && chunkLoaded && level.hasChunkAt(home)
-                    && current.distSqr(home) <= 64.0D
-                    && NpcHomeFurnishing.hasPreparedFurniture(profile)) {
-                furnishingAction = NpcHomeFurnishing.placeNext(level, profile);
-            }
-        }
-
-        boolean shelterAction = false;
-        if ("house_upgrade".equals(selectedTask) && profile.homeFurnished && !profile.virtualHomePending
-                && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
-            shelterAction = chunkLoaded
-                    ? NpcHouseBuilder.buildNextLive(level, current, profile)
-                    : NpcHouseBuilder.planNextVirtual(profile);
-        }
-        boolean facilityAction = false;
-        if ("facility_build".equals(selectedTask) && !shelterAction
-                && profile.homeBuilt && profile.homeFurnished && !profile.virtualHomePending) {
-            facilityAction = chunkLoaded
-                    ? NpcSettlementBuilder.buildNextLive(level, current, profile)
-                    : NpcSettlementBuilder.planNextVirtual(profile);
-        }
         if (starterHomeAction) {
             NpcTaskPlanner.renew(profile, now, 1_200L);
             data.changed();
