@@ -1213,7 +1213,7 @@ public final class ModGameTests {
                 overworld.getServer(), NpcDimensionPolicy.NETHER);
         require(nether != null, "vanilla Nether server level was not available");
 
-        BlockPos floor = new BlockPos(0, 63, 0);
+        BlockPos floor = new BlockPos(0, 64, 0);
         // This fixture intentionally operates at Nether spawn rather than the remote
         // Overworld GameTest marker. Load the one test chunk explicitly so vanilla
         // EntityManager keeps the Piglin and NPC registered during subsequent ticks.
@@ -1229,6 +1229,12 @@ public final class ModGameTests {
         for (int dx = -4; dx <= 6; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 nether.setBlock(floor.offset(dx, 0, dz), Blocks.BLACKSTONE.defaultBlockState(), 3);
+                // Nether spawn can contain natural ceiling/terrain blocks at this Y.
+                // Clear four blocks of headroom so both mobs and the offered item share
+                // the same floor height instead of being shifted apart by collision.
+                for (int dy = 1; dy <= 4; dy++) {
+                    nether.setBlock(floor.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                }
             }
         }
 
@@ -1237,7 +1243,7 @@ public final class ModGameTests {
         require(npc != null, "NPC could not be created for Piglin barter test");
         npc.initializeProfile("PiglinBarterTest", -1);
         npc.setNoAi(true);
-        npc.snapTo(0.5D, 64.0D, 0.5D, 0.0F, 0.0F);
+        npc.snapTo(0.5D, 65.0D, 0.5D, 0.0F, 0.0F);
         require(nether.addFreshEntity(npc), "Nether rejected Piglin barter NPC");
 
         // addFreshEntity schedules entity-manager registration for the next world tick.
@@ -1258,7 +1264,7 @@ public final class ModGameTests {
                     "barter test requires a real adult vanilla Piglin");
             piglin.setPersistenceRequired();
             piglin.setCanPickUpLoot(true);
-            piglin.snapTo(2.5D, 64.0D, 0.5D, 180.0F, 0.0F);
+            piglin.snapTo(2.5D, 65.0D, 0.5D, 180.0F, 0.0F);
             require(nether.addFreshEntity(piglin), "Nether rejected adult Piglin");
 
             helper.runAfterDelay(1, () -> {
@@ -1273,7 +1279,7 @@ public final class ModGameTests {
                                 + ", lookupCount=" + visiblePiglins.size());
 
                 NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "PiglinBarterTest", -1,
-                        0, 64, 0);
+                        0, 65, 0);
                 profile.dimensionId = NpcDimensionPolicy.NETHER;
                 profile.structureSites.put("nether_expedition_state", "exploring");
                 profile.addItem("minecraft:gold_ingot", 1);
