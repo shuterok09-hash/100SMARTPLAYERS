@@ -838,7 +838,7 @@ public final class ModGameTests {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
-        BlockPos origin = new BlockPos(500, floorY, 500);
+        BlockPos origin = new BlockPos(900, floorY, 900);
         level.getChunkAt(origin);
 
         // A bounded flat floor gives the NPC a valid start and clear adjacent approaches.
@@ -851,7 +851,9 @@ public final class ModGameTests {
         // Two real one-block risers form a traversable route to the elevated worksite.
         level.setBlock(origin.offset(1, 1, 0), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(origin.offset(2, 2, 0), Blocks.STONE.defaultBlockState(), 3);
-        BlockPos trunk = origin.offset(3, 3, 0);
+        BlockPos trunkBase = origin.offset(3, 2, 0);
+        level.setBlock(trunkBase, Blocks.DIRT.defaultBlockState(), 3);
+        BlockPos trunk = trunkBase.above();
         level.setBlock(trunk, Blocks.OAK_LOG.defaultBlockState(), 3);
         level.setBlock(trunk.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
         level.setBlock(trunk.above(2), Blocks.OAK_LEAVES.defaultBlockState(), 3);
