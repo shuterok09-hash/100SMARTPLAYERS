@@ -53,6 +53,8 @@ jobs:
           set -euo pipefail
           JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"
           test -n "$JAR"
+          git tag -f nightly "$GITHUB_SHA"
+          git push origin refs/tags/nightly --force
           if gh release view nightly >/dev/null 2>&1; then
             gh release upload nightly "$JAR" --clobber
             gh release edit nightly --title "100 Smart Players — Minecraft 26.4 (nightly)" --notes "Automatically rebuilt from main. This is a development build, not a feature-complete stable release."
