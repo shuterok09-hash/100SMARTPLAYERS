@@ -725,14 +725,12 @@ public final class ModGameTests {
     private static void verifyStrategicResourceRetarget(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        BlockPos templateOrigin = helper.absolutePos(BlockPos.ZERO);
-        int floorY = Math.min(level.getMaxY() - 16,
-                Math.max(level.getMinY() + 80, templateOrigin.getY() + 64));
-        // Keep every fixture block inside the already-loaded GameTest chunk. The live
-        // AI deliberately never loads chunks just to find a resource.
-        int chunkBaseX = Math.floorDiv(templateOrigin.getX(), 16) * 16;
-        int chunkBaseZ = Math.floorDiv(templateOrigin.getZ(), 16) * 16;
-        BlockPos origin = new BlockPos(chunkBaseX + 3, floorY, chunkBaseZ + 4);
+        // GameTest structures are placed millions of blocks away to isolate fixtures,
+        // beyond this mod's intentionally bounded 2000x2000 world. Run the actual NPC
+        // scenario in a deliberately loaded spawn-region chunk inside the playable map.
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 64));
+        BlockPos origin = new BlockPos(32, floorY, 32);
+        level.getChunkAt(origin);
 
         WorldBorder border = level.getWorldBorder();
         double oldCenterX = border.getCenterX();
