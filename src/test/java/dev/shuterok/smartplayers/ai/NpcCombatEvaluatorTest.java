@@ -13,10 +13,17 @@ class NpcCombatEvaluatorTest {
     }
 
     @Test
-    void immediatelyAdjacentRiverMobIsStillConsidered() {
-        assertEquals(NpcCombatEvaluator.Decision.FIGHT,
+    void evenAnAdjacentPassiveRiverMobDoesNotInterruptWork() {
+        assertEquals(NpcCombatEvaluator.Decision.IGNORE,
                 NpcCombatEvaluator.assess(60.0D, 40.0D, 1.0D,
                         false, 2.0D, true, false));
+    }
+
+    @Test
+    void directAttackFromWaterStillReceivesACombatDecision() {
+        assertEquals(NpcCombatEvaluator.Decision.FIGHT,
+                NpcCombatEvaluator.assess(60.0D, 40.0D, 1.0D,
+                        true, 2.0D, true, false));
     }
 
     @Test
