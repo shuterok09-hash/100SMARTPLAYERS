@@ -57,8 +57,4 @@ public final class LiveNpcBrain {
         return NpcResourceTargetPlanner.findSafeNetherDescentPosition(level, npc, origin, profile);
     }
 
-    private static void wanderNearby(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
-        NpcExplorationPlanner.tickLive(level, npc, profile);
-    }
-
 }
