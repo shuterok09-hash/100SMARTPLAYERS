@@ -7,7 +7,9 @@ import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
 import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
 import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
 import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
-import dev.shuterok.smartplayers.ai.NpcStableManager;
+import dev.shuterok.smartplayers.sim.NpcConstructionManager;
+import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 
@@ -144,6 +146,74 @@ public final class NpcActionExecutor {
 
         NpcTaskPlanner.renew(profile, now, DEFAULT_ACTION_TIMEOUT);
         return new Result(Status.PROGRESSED, contract, goalId + " made progress; more work remains");
+    }
+
+    /**
+     * Execute one bounded construction step for an active house or settlement project.
+     * The builder owns blueprint rules; this executor owns travel and progress feedback.
+     */
+    public static Result executeConstructionTask(
+            ServerLevel level,
+            SmartPlayerEntity npc,
+            NpcProfile profile,
+            SmartPlayersSavedData data,
+            long now
+    ) {
+        if (level == null || npc == null || profile == null || data == null) {
+            return new Result(Status.FAILED, null, "construction action context is incomplete");
+        }
+
+        boolean house = NpcHouseBuilder.isConstructing(profile);
+        boolean settlement = NpcSettlementBuilder.isConstructing(profile);
+        if (!house && !settlement) return Result.notHandled();
+
+        BlockPos worksite = house
+                ? NpcHouseBuilder.workPosition(profile)
+                : NpcSettlementBuilder.workPosition(profile);
+        ActionContract contract = contractFor(profile, now,
+                house ? "house_construction" : "settlement_construction", worksite);
+        if (contract == null || !level.hasChunkAt(contract.worksite())) {
+            fail(profile, data, now, "construction worksite is unavailable");
+            return new Result(Status.FAILED, contract, "construction worksite is unavailable");
+        }
+
+        double distance = npc.distanceToSqr(
+                contract.worksite().getX() + 0.5D,
+                contract.worksite().getY(),
+                contract.worksite().getZ() + 0.5D);
+        if (distance > contract.arrivalDistanceSquared()) {
+            NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToPosition(
+                    level, npc, profile, contract.worksite(), contract.speed());
+            if (route == NpcPathfindingEngine.NavigationResult.BLOCKED
+                    || npc.isNavigationStuck(contract.worksite(), now)) {
+                npc.getNavigation().stop();
+                npc.resetNavigationProgress();
+                fail(profile, data, now, "finding another approach to the construction site");
+                return new Result(Status.FAILED, contract, "construction worksite is unreachable");
+            }
+            NpcTaskPlanner.renew(profile, now, DEFAULT_ACTION_TIMEOUT);
+            return new Result(Status.RUNNING, contract, "travelling to construction worksite");
+        }
+
+        npc.getNavigation().stop();
+        npc.resetNavigationProgress();
+        int previousProgress = NpcConstructionManager.progress(profile);
+        int previousClearingProgress = profile.constructionClearingProgress;
+        String previousPhase = NpcConstructionManager.phase(profile);
+        if (house) {
+            NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        } else {
+            NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
+        }
+
+        boolean progressed = previousProgress != NpcConstructionManager.progress(profile)
+                || previousClearingProgress != profile.constructionClearingProgress
+                || !previousPhase.equals(NpcConstructionManager.phase(profile));
+        if (progressed) NpcTaskPlanner.renew(profile, now, DEFAULT_ACTION_TIMEOUT);
+        data.changed();
+        return new Result(progressed ? Status.PROGRESSED : Status.RUNNING,
+                contract, progressed ? "construction advanced one bounded step"
+                        : "construction is waiting for its next safe step");
     }
 
     private static ActionContract contractFor(NpcProfile profile, long now, String goalId, BlockPos worksite) {
