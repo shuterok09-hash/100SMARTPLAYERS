@@ -79,7 +79,9 @@ public class SmartPlayerEntity extends PathfinderMob {
         this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
 
         this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
-        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Monster.class, true));
+        // Hostile acquisition is owned by LiveNpcBrain so threat evaluation, cooldowns
+        // and the current survival task cannot be bypassed by vanilla nearest-target AI.
+
     }
 
     @Override
