@@ -806,15 +806,24 @@ public final class ModGameTests {
         net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
                 dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
                 dropPosition.getX() + 0.9D, dropPosition.getY() + 0.9D, dropPosition.getZ() + 0.9D);
-        long dropped = level.getEntitiesOfClass(ItemEntity.class, bounds,
-                item -> item.isAlive() && (item.getItem().is(Items.DIAMOND)
-                        || item.getItem().is(Items.RAW_IRON))).stream()
+        long dropped = level.getAllEntities().stream()
+                .filter(ItemEntity.class::isInstance)
+                .map(ItemEntity.class::cast)
+                .filter(item -> item.isAlive()
+                        && item.getX() >= bounds.minX && item.getX() <= bounds.maxX
+                        && item.getY() >= bounds.minY && item.getY() <= bounds.maxY
+                        && item.getZ() >= bounds.minZ && item.getZ() <= bounds.maxZ
+                        && (item.getItem().is(Items.DIAMOND) || item.getItem().is(Items.RAW_IRON)))
                 .mapToLong(item -> item.getItem().getCount()).sum();
         require(dropped == 4L, "full inventory loot was not dropped into the world; expected=4, found="
                 + dropped + ", action=" + profile.lastAction
                 + ", chunkLoaded=" + level.hasChunkAt(dropPosition)
                 + ", border=" + border.getCenterX() + "," + border.getCenterZ() + "/" + border.getSize()
-                + ", nearby=" + level.getEntitiesOfClass(ItemEntity.class, bounds).stream()
+                + ", nearby=" + level.getAllEntities().stream()
+                        .filter(ItemEntity.class::isInstance).map(ItemEntity.class::cast)
+                        .filter(item -> item.getX() >= bounds.minX - 2 && item.getX() <= bounds.maxX + 2
+                                && item.getY() >= bounds.minY - 2 && item.getY() <= bounds.maxY + 2
+                                && item.getZ() >= bounds.minZ - 2 && item.getZ() <= bounds.maxZ + 2)
                         .map(item -> BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
                                 + "x" + item.getItem().getCount() + "@" + item.position())
                         .toList());
@@ -839,14 +848,30 @@ public final class ModGameTests {
         require(farmer.countItem("minecraft:wheat") == 0
                         && farmer.countItem("minecraft:wheat_seeds") == 0,
                 "full-inventory farmer silently retained or lost farm drops");
-        long farmDrops = level.getEntitiesOfClass(ItemEntity.class,
-                new net.minecraft.world.phys.AABB(
-                        farmCenter.getX() - 2.0D, farmCenter.getY() - 2.0D, farmCenter.getZ() - 2.0D,
-                        farmCenter.getX() + 3.0D, farmCenter.getY() + 3.0D, farmCenter.getZ() + 3.0D),
-                item -> item.isAlive() && (item.getItem().is(Items.WHEAT)
-                        || item.getItem().is(Items.WHEAT_SEEDS))).stream()
+        double farmMinX = farmCenter.getX() - 2.0D;
+        double farmMinY = farmCenter.getY() - 2.0D;
+        double farmMinZ = farmCenter.getZ() - 2.0D;
+        double farmMaxX = farmCenter.getX() + 3.0D;
+        double farmMaxY = farmCenter.getY() + 3.0D;
+        double farmMaxZ = farmCenter.getZ() + 3.0D;
+        List<ItemEntity> nearbyFarmItems = level.getAllEntities().stream()
+                .filter(ItemEntity.class::isInstance).map(ItemEntity.class::cast)
+                .filter(item -> item.isAlive()
+                        && item.getX() >= farmMinX && item.getX() <= farmMaxX
+                        && item.getY() >= farmMinY && item.getY() <= farmMaxY
+                        && item.getZ() >= farmMinZ && item.getZ() <= farmMaxZ)
+                .toList();
+        long farmDrops = nearbyFarmItems.stream()
+                .filter(item -> item.getItem().is(Items.WHEAT) || item.getItem().is(Items.WHEAT_SEEDS))
                 .mapToLong(item -> item.getItem().getCount()).sum();
-        require(farmDrops >= 2L, "farm overflow was not dropped as real wheat and seed items");
+        require(farmDrops >= 2L, "farm overflow was not dropped as real wheat and seed items; found="
+                + farmDrops + ", action=" + farmer.lastAction + ", chunkLoaded=" + level.hasChunkAt(farmCenter)
+                + ", border=" + border.getCenterX() + "," + border.getCenterZ() + "/" + border.getSize()
+                + ", pending=" + farmer.structureSites.entrySet().stream()
+                    .filter(entry -> entry.getKey().startsWith("pending_world_drop:")).toList()
+                + ", nearby=" + nearbyFarmItems.stream().map(item ->
+                    BuiltInRegistries.ITEM.getKey(item.getItem().getItem()) + "x" + item.getItem().getCount()
+                    + "@" + item.position()).toList());
             helper.succeed();
         } finally {
             border.setCenter(oldCenterX, oldCenterZ);
