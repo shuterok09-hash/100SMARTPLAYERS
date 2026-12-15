@@ -60,6 +60,8 @@ public final class LiveNpcBrain {
         profile.x = npc.blockPosition().getX();
         profile.y = npc.blockPosition().getY();
         profile.z = npc.blockPosition().getZ();
+        profile.biomeId = level.getBiome(npc.blockPosition()).unwrapKey()
+                .map(key -> key.identifier().toString()).orElse(profile.biomeId);
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
@@ -767,6 +769,7 @@ public final class LiveNpcBrain {
             if (age < 2) return;
             int amount = age == 3 ? 2 : 1;
             level.setBlock(position, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
+            NpcResourceLedger.recordPhysicalHarvest(data, profile, "food", 1, level.getGameTime());
             NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:sweet_berries", amount);
             profile.lastAction = "foraged sweet berries";
             data.changed();
@@ -777,6 +780,7 @@ public final class LiveNpcBrain {
                 || state.getValue(CropBlock.AGE) < crop.getMaxAge()) return;
 
         String cropId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        NpcResourceLedger.recordPhysicalHarvest(data, profile, "food", 1, level.getGameTime());
         switch (cropId) {
             case "carrots" -> NpcLootCollection.collectOrDrop(
                     level, position, profile, "minecraft:carrot", 2);
