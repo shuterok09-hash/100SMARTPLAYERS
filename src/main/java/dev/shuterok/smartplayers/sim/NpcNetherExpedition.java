@@ -365,6 +365,8 @@ public final class NpcNetherExpedition {
             if (NpcDimensionPolicy.OVERWORLD.equals(dimension)) {
                 setState(profile, "idle");
                 removeFrame(profile);
+                sites(profile).remove(STRUCTURE_TARGET);
+                writeLong(profile, STRUCTURE_SCAN, level.getGameTime() + STRUCTURE_SCAN_INTERVAL);
                 profile.lastAction = "returned to the Overworld with Nether resources";
                 return true;
             }
@@ -464,6 +466,8 @@ public final class NpcNetherExpedition {
     private static void beginExploration(ServerLevel level, SmartPlayerEntity npc,
                                          NpcProfile profile, long now) {
         setState(profile, "exploring");
+        sites(profile).remove(STRUCTURE_TARGET);
+        writeLong(profile, STRUCTURE_SCAN, now);
         writeLong(profile, STARTED, now);
         BlockPos portal = findNearestPortal(level, npc.blockPosition(), 8);
         if (portal != null) writePosition(profile, RETURN_PORTAL, portal);
@@ -704,16 +708,31 @@ public final class NpcNetherExpedition {
                 if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)) continue;
                 if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
 
-                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-                BlockPos feet = new BlockPos(x, y, z);
-                if (!isSafeNetherStand(level, feet, origin.getY())) continue;
-
-                double horizontal = feet.distToCenterSqr(nextX + 0.5D, feet.getY(), nextZ + 0.5D);
-                double verticalPenalty = Math.abs(feet.getY() - targetY) * 0.15D;
-                double score = horizontal + verticalPenalty;
-                if (score < bestScore) {
-                    best = feet;
-                    bestScore = score;
+                        int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                for (int candidateY = Math.max(level.getMinY() + 1, origin.getY() - 8);
+                     candidateY <= Math.min(level.getMaxY() - 2, origin.getY() + 8); candidateY++) {
+                    BlockPos feet = new BlockPos(x, candidateY, z);
+                    if (!isSafeNetherStand(level, feet, origin.getY())) continue;
+                    double horizontal = feet.distToCenterSqr(nextX + 0.5D, feet.getY(), nextZ + 0.5D);
+                    double verticalPenalty = Math.abs(feet.getY() - targetY) * 0.15D;
+                    double score = horizontal + verticalPenalty;
+                    if (score < bestScore) {
+                        best = feet;
+                        bestScore = score;
+                    }
+                }
+                if (Math.abs(surfaceY - origin.getY()) <= 12) {
+                    BlockPos surfaceFeet = new BlockPos(x, surfaceY, z);
+                    if (isSafeNetherStand(level, surfaceFeet, origin.getY())) {
+                        double horizontal = surfaceFeet.distToCenterSqr(
+                                nextX + 0.5D, surfaceFeet.getY(), nextZ + 0.5D);
+                        double verticalPenalty = Math.abs(surfaceFeet.getY() - targetY) * 0.15D;
+                        double score = horizontal + verticalPenalty;
+                        if (score < bestScore) {
+                            best = surfaceFeet;
+                            bestScore = score;
+                        }
+                    }
                 }
             }
         }

@@ -108,6 +108,10 @@ public final class NpcMobCombatSimulator {
         if (biome.contains("dark_forest") || biome.contains("swamp") || biome.contains("badlands")) {
             chance++;
         }
+        if (NpcDimensionPolicy.isNether(profile.dimensionId)) {
+            chance += 2;
+            if (biome.contains("soul_sand_valley") || biome.contains("basalt_deltas")) chance++;
+        }
         if (profile.hunger <= 20) chance++;
 
         if (profile.homeBuilt && profile.homeFurnished && !profile.virtualHomePending) {
@@ -168,6 +172,7 @@ public final class NpcMobCombatSimulator {
         data.changed();
         return false;
     }
+
     private static void grantVirtualNetherLoot(NpcProfile profile, String threat, long now) {
         if (profile == null || !NpcDimensionPolicy.isNether(profile.dimensionId)) return;
         RandomSource random = RandomSource.create(profile.uuid.hashCode() ^ now ^ threat.hashCode());
