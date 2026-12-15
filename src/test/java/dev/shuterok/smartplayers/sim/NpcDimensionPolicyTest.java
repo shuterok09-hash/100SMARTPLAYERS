@@ -17,6 +17,23 @@ class NpcDimensionPolicyTest {
     }
 
     @Test
+    void theEndRemainsOutsideNpcTravelAndMapBoundaryPolicies() {
+        assertFalse(NpcDimensionPolicy.isTravelBoundaryDimension("minecraft:the_end"));
+        assertTrue(NpcDimensionPolicy.isTravelBoundaryDimension(NpcDimensionPolicy.OVERWORLD));
+        assertTrue(NpcDimensionPolicy.isTravelBoundaryDimension(NpcDimensionPolicy.NETHER));
+        assertTrue(WorldBoundaryWalls.buildsPhysicalBoundaryWalls(NpcDimensionPolicy.OVERWORLD));
+        assertFalse(WorldBoundaryWalls.buildsPhysicalBoundaryWalls(NpcDimensionPolicy.NETHER));
+        assertFalse(WorldBoundaryWalls.buildsPhysicalBoundaryWalls("minecraft:the_end"));
+        assertEquals(2_000.0D,
+                WorldBoundaryWalls.worldBorderSizeForDimension(NpcDimensionPolicy.OVERWORLD));
+        assertEquals(242.0D,
+                WorldBoundaryWalls.worldBorderSizeForDimension(NpcDimensionPolicy.NETHER));
+        assertEquals(WorldBoundaryWalls.VANILLA_END_WORLD_BORDER_SIZE,
+                WorldBoundaryWalls.worldBorderSizeForDimension("minecraft:the_end"));
+        assertTrue(Double.isNaN(WorldBoundaryWalls.worldBorderSizeForDimension("example:custom")));
+    }
+
+    @Test
     void netherMovementCannotLoseTheVanillaScaledReturnRoute() {
         assertEquals(-120, NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, -10_000));
         assertEquals(120, NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, 10_000));

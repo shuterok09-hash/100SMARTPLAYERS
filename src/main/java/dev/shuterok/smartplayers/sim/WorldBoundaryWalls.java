@@ -20,6 +20,8 @@ import java.util.Set;
  */
 public final class WorldBoundaryWalls {
     public static final int WORLD_SIZE = 2000;
+    public static final int NETHER_WORLD_SIZE = NpcDimensionPolicy.NETHER_RETURN_RADIUS * 2 + 2;
+    public static final double VANILLA_END_WORLD_BORDER_SIZE = 59_999_968.0D;
     public static final int MIN_WALL_BLOCK = -1000;
     public static final int MAX_WALL_BLOCK = 999;
     public static final int MIN_TRAVEL_BLOCK = -999;
@@ -61,18 +63,42 @@ public final class WorldBoundaryWalls {
 
     private WorldBoundaryWalls() {}
 
-    /** Apply the same centered 2000 x 2000 hard border in every server dimension. */
+    /**
+     * The Overworld keeps the exact 2000x2000 map. The Nether is bounded to the
+     * coordinate envelope required for safe 8:1 portal return. The End receives
+     * only its ordinary vanilla border size; physical map walls are Overworld-only.
+     */
+    public static double worldBorderSizeForDimension(String dimensionId) {
+        if (NpcDimensionPolicy.OVERWORLD.equals(dimensionId)) return WORLD_SIZE;
+        if (NpcDimensionPolicy.NETHER.equals(dimensionId)) return NETHER_WORLD_SIZE;
+        if ("minecraft:the_end".equals(dimensionId)) return VANILLA_END_WORLD_BORDER_SIZE;
+        return Double.NaN;
+    }
+
+    public static boolean buildsPhysicalBoundaryWalls(String dimensionId) {
+        return NpcDimensionPolicy.OVERWORLD.equals(dimensionId);
+    }
+
     public static void configureWorldBorders(Iterable<ServerLevel> dimensions) {
         for (ServerLevel level : dimensions) {
+            String dimensionId = level.dimension().identifier().toString();
+            double borderSize = worldBorderSizeForDimension(dimensionId);
+            if (Double.isNaN(borderSize)) continue;
             level.getWorldBorder().setCenter(0.0D, 0.0D);
-            level.getWorldBorder().setSize(WORLD_SIZE);
+            level.getWorldBorder().setSize(borderSize);
         }
     }
 
-    /** Called by ChunkEvent.Load; only the four perimeter chunk strips enqueue work. */
+    /** Only Overworld perimeter chunks receive physical bedrock wall work. */
     public static void onChunkLoad(ServerLevel level, ChunkPos chunkPos) {
+        if (!isOverworld(level)) return;
         clearLegacyInnerWalls(level, chunkPos);
         scheduleBoundaryChunk(level, chunkPos);
+    }
+
+    private static boolean isOverworld(ServerLevel level) {
+        return level != null && buildsPhysicalBoundaryWalls(
+                level.dimension().identifier().toString());
     }
 
     /**
@@ -81,7 +107,7 @@ public final class WorldBoundaryWalls {
      * terrain on either side rather than leaving a vertical void through hills.
      */
     public static void clearLegacyInnerWalls(ServerLevel level, ChunkPos chunkPos) {
-        if (level == null || chunkPos == null) return;
+        if (!isOverworld(level) || chunkPos == null) return;
         boolean oldXEdge = chunkPos.x() == LEGACY_MIN_WALL_CHUNK
                 || chunkPos.x() == LEGACY_MAX_WALL_CHUNK;
         boolean oldZEdge = chunkPos.z() == LEGACY_MIN_WALL_CHUNK
@@ -152,7 +178,7 @@ public final class WorldBoundaryWalls {
 
     /** Public to let GameTests exercise the exact production wall queue. */
     public static void scheduleBoundaryChunk(ServerLevel level, ChunkPos chunkPos) {
-        if (level == null || chunkPos == null) return;
+        if (!isOverworld(level) || chunkPos == null) return;
         boolean xEdge = chunkPos.x() == MIN_WALL_CHUNK || chunkPos.x() == MAX_WALL_CHUNK;
         boolean zEdge = chunkPos.z() == MIN_WALL_CHUNK || chunkPos.z() == MAX_WALL_CHUNK;
         if (!xEdge && !zEdge) return;
@@ -169,6 +195,10 @@ public final class WorldBoundaryWalls {
             if (job == null) break;
 
             ServerLevel level = job.level;
+            if (!isOverworld(level)) {
+                SCHEDULED.remove(job.key());
+                continue;
+            }
             int minY = level.getMinY();
             int maxY = level.getMaxY();
             BlockPos loadedProbe = new BlockPos(job.chunkPos.getMinBlockX(), minY,
@@ -192,7 +222,7 @@ public final class WorldBoundaryWalls {
      * but completes one already-loaded perimeter chunk synchronously.
      */
     public static void buildBoundaryChunkNowForTesting(ServerLevel level, ChunkPos chunkPos) {
-        if (level == null || chunkPos == null) return;
+        if (!isOverworld(level) || chunkPos == null) return;
         boolean xEdge = chunkPos.x() == MIN_WALL_CHUNK || chunkPos.x() == MAX_WALL_CHUNK;
         boolean zEdge = chunkPos.z() == MIN_WALL_CHUNK || chunkPos.z() == MAX_WALL_CHUNK;
         if (!xEdge && !zEdge) return;
