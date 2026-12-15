@@ -68,6 +68,8 @@ public final class NpcSettlementBuilder {
         List<String> order = new ArrayList<>();
         order.add(primaryFacilityId(profile));
         order.add("warehouse");
+        // Every profession needs a genuine anvil and smithing station for durable gear progression.
+        order.add("smithy");
         // Enchanting is a shared late-game progression goal for every profession.
         order.add("enchanting_hall");
         if ("hunter".equals(profile.profession)) order.add("watchtower");

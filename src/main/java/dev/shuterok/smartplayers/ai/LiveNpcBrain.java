@@ -13,6 +13,7 @@ import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
+import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
 import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcItemPickupPolicy;
@@ -138,6 +139,9 @@ public final class LiveNpcBrain {
         BlockPos enchantingWork = NpcEnchantingProgression.workPosition(profile);
         boolean needsEnchanting = atHomeDimension && NpcEnchantingProgression.canEnchant(profile)
                 && enchantingWork != null && level.hasChunkAt(enchantingWork);
+        BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
+        boolean needsEquipmentWork = atHomeDimension && equipmentWork != null
+                && level.hasChunkAt(equipmentWork) && NpcEquipmentProgression.canProgress(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
@@ -146,6 +150,7 @@ public final class LiveNpcBrain {
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
+                new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
                 new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
@@ -218,6 +223,32 @@ public final class LiveNpcBrain {
                 handleConstructionWork(level, npc, profile, data);
                 return;
             }
+        }
+
+        if ("equipment_work".equals(selectedTask) && needsEquipmentWork) {
+            double distance = npc.distanceToSqr(
+                    equipmentWork.getX() + 0.5D, equipmentWork.getY(), equipmentWork.getZ() + 0.5D);
+            if (distance > 4.0D) {
+                moveToPositionIfNeeded(npc, equipmentWork, 1.0D);
+                if (npc.isNavigationStuck(equipmentWork, now)) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    NpcTaskPlanner.fail(profile, now);
+                    profile.lastAction = "could not reach the smithy";
+                } else {
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                }
+                return;
+            }
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            if (NpcEquipmentProgression.workAtFacility(level, profile)) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
         }
 
         if ("enchanting".equals(selectedTask) && needsEnchanting) {

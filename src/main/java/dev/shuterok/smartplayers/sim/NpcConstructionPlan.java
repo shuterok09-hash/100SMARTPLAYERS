@@ -164,6 +164,7 @@ final class NpcConstructionPlan {
                 put(blocks, base.offset(-1, 1, -1), Blocks.BLAST_FURNACE.defaultBlockState());
                 put(blocks, base.offset(1, 1, -1), Blocks.ANVIL.defaultBlockState());
                 put(blocks, base.offset(0, 1, -1), Blocks.GRINDSTONE.defaultBlockState());
+                put(blocks, base.offset(0, 1, -2), Blocks.SMITHING_TABLE.defaultBlockState());
             }
             case "workshop" -> {
                 put(blocks, base.offset(-1, 1, -1), Blocks.CRAFTING_TABLE.defaultBlockState());
