@@ -3,6 +3,8 @@ package dev.shuterok.smartplayers.sim;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
@@ -10,7 +12,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -276,6 +280,38 @@ public final class NpcArmorCrafting {
             }
         }
         return brokeAny;
+    }
+
+    /**
+     * Enchantment protection points for abstract encounters. This mirrors vanilla's EEPF
+     * weights: Protection 1, specialized Protection 2, capped at 20 points (80%).
+     */
+    public static int protectionEnchantmentPoints(NpcProfile profile, ServerLevel level,
+                                                  String damageKind) {
+        if (profile == null || level == null) return 0;
+        int points = 0;
+        for (String slot : new String[]{"helmet", "chestplate", "leggings", "boots"}) {
+            ItemStack stack = equippedStack(profile, slot, level.registryAccess());
+            if (stack.isEmpty()) continue;
+            try {
+                var enchants = EnchantmentHelper.getEnchantmentsForCrafting(stack);
+                points += enchants.getLevel(level.registryAccess()
+                        .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PROTECTION));
+                if ("fire".equals(damageKind)) {
+                    points += 2 * enchants.getLevel(level.registryAccess()
+                            .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.FIRE_PROTECTION));
+                } else if ("blast".equals(damageKind)) {
+                    points += 2 * enchants.getLevel(level.registryAccess()
+                            .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.BLAST_PROTECTION));
+                } else if ("projectile".equals(damageKind)) {
+                    points += 2 * enchants.getLevel(level.registryAccess()
+                            .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PROJECTILE_PROTECTION));
+                }
+            } catch (RuntimeException ignored) {
+                // Older saves can contain payloads whose registry entry no longer exists.
+            }
+        }
+        return Math.max(0, Math.min(20, points));
     }
 
     /** Effective armor formula used by the off-screen combat simulator. */

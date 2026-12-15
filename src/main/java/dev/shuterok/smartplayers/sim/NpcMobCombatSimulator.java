@@ -55,12 +55,12 @@ public final class NpcMobCombatSimulator {
             case "magma_cube" -> 2 + random.nextInt(4);
             default -> 2 + random.nextInt(4);
         };
-        int combatChance = victoryChance(profile);
+        int combatChance = victoryChance(profile) + combatEnchantmentBonus(level, profile, threat);
         if ("blaze".equals(threat) || "ghast".equals(threat)) combatChance -= 8;
         if ("hoglin".equals(threat) && profile.health >= 16) combatChance += 4;
         boolean wins = random.nextInt(100) < Math.max(5, Math.min(85, combatChance));
         resolveEncounter(data, profile, now, threat, rawDamage, wins,
-                random, lootingLevel(level, profile));
+                random, lootingLevel(level, profile), level);
     }
 
     /** Per-thousand chance during each 200-tick check; homes and watchtowers reduce exposure. */
@@ -103,6 +103,30 @@ public final class NpcMobCombatSimulator {
         return Math.max(8, Math.min(85, chance));
     }
 
+    private static int combatEnchantmentBonus(ServerLevel level, NpcProfile profile, String threat) {
+        if (level == null || profile == null || profile.equippedTool == null
+                || profile.equippedTool.isBlank()) return 0;
+        try {
+            var tool = new NpcStoredStack(profile.equippedTool, 1,
+                    profile.equippedToolData, profile.equippedToolDamage)
+                    .toItemStack(level.registryAccess());
+            if (tool.isEmpty()) return 0;
+            var registry = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+            var enchantments = EnchantmentHelper.getEnchantmentsForCrafting(tool);
+            int sharpness = enchantments.getLevel(registry.getOrThrow(Enchantments.SHARPNESS));
+            int smite = enchantments.getLevel(registry.getOrThrow(Enchantments.SMITE));
+            int bane = enchantments.getLevel(registry.getOrThrow(Enchantments.BANE_OF_ARTHROPODS));
+            int fireAspect = enchantments.getLevel(registry.getOrThrow(Enchantments.FIRE_ASPECT));
+            int bonus = sharpness * 4 + fireAspect * 2;
+            if ("wither_skeleton".equals(threat) || "zombified_piglin".equals(threat)
+                    || "skeleton".equals(threat) || "zombie".equals(threat)) bonus += smite * 7;
+            if ("spider".equals(threat) || "cave_spider".equals(threat)) bonus += bane * 7;
+            return bonus;
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
     private static int lootingLevel(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null || profile.equippedTool == null
                 || profile.equippedTool.isBlank()) return 0;
@@ -133,19 +157,21 @@ public final class NpcMobCombatSimulator {
     public static boolean resolveEncounter(SmartPlayersSavedData data, NpcProfile profile, long now,
                                             String threat, int rawDamage, boolean npcWins) {
         return resolveEncounter(data, profile, now, threat, rawDamage, npcWins,
-                RandomSource.create(now ^ (profile == null ? 0L : profile.uuid.hashCode())), 0);
+                RandomSource.create(now ^ (profile == null ? 0L : profile.uuid.hashCode())), 0, null);
     }
 
     private static boolean resolveEncounter(SmartPlayersSavedData data, NpcProfile profile, long now,
                                              String threat, int rawDamage, boolean npcWins,
-                                             RandomSource random, int lootingLevel) {
+                                             RandomSource random, int lootingLevel, ServerLevel level) {
         if (data == null || profile == null || !profile.alive || random == null) return false;
         String attacker = threat == null || threat.isBlank() ? "hostile mob" : threat;
 
         if (npcWins) {
             profile.kills++;
-            if (profile.equippedTool != null && profile.equippedTool.endsWith("_sword")) {
-                NpcToolCrafting.damageTool(profile);
+            if (profile.equippedTool != null && (profile.equippedTool.endsWith("_sword")
+                    || profile.equippedTool.endsWith("_axe"))) {
+                if (level != null) NpcToolCrafting.damageTool(profile, level);
+                else NpcToolCrafting.damageTool(profile);
             }
             String biome = profile.biomeId == null ? "" : profile.biomeId.toLowerCase(java.util.Locale.ROOT);
             boolean nether = NpcDimensionPolicy.isNether(profile.dimensionId)
@@ -170,13 +196,27 @@ public final class NpcMobCombatSimulator {
         }
 
         int damage = Math.max(1, rawDamage);
-        double protection = NpcArmorCrafting.effectiveArmorPoints(profile, damage);
-        damage = Math.max(1, (int) Math.ceil(damage * (1.0D - protection / 25.0D)));
+        double armor = NpcArmorCrafting.effectiveArmorPoints(profile, damage);
+        damage = Math.max(1, (int) Math.ceil(damage * (1.0D - armor / 25.0D)));
+        if (level != null) {
+            String damageKind = switch (attacker) {
+                case "blaze" -> "fire";
+                case "ghast" -> "blast";
+                default -> "generic";
+            };
+            int enchantProtection = NpcArmorCrafting.protectionEnchantmentPoints(
+                    profile, level, damageKind);
+            damage = Math.max(1, (int) Math.ceil(damage
+                    * (1.0D - enchantProtection * 0.04D)));
+        }
         if (profile.hunger <= 20) damage++;
         profile.health = Math.max(0, profile.health - damage);
-        NpcArmorCrafting.damageAllPieces(profile);
-        if (profile.equippedTool != null && profile.equippedTool.endsWith("_sword")) {
-            NpcToolCrafting.damageTool(profile);
+        if (level != null) NpcArmorCrafting.damageAllPieces(profile, level);
+        else NpcArmorCrafting.damageAllPieces(profile);
+        if (profile.equippedTool != null && (profile.equippedTool.endsWith("_sword")
+                || profile.equippedTool.endsWith("_axe"))) {
+            if (level != null) NpcToolCrafting.damageTool(profile, level);
+            else NpcToolCrafting.damageTool(profile);
         }
         profile.lastAction = "wounded by a " + attacker + " while off-screen";
         if (profile.health == 0) {

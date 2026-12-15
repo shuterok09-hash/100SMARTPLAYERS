@@ -42,9 +42,9 @@ public final class NpcCombatSimulator {
                 double effectiveArmor = NpcArmorCrafting.effectiveArmorPoints(victim, rawDamage);
                 int damage = Math.max(1, (int) Math.ceil(rawDamage * (1.0D - effectiveArmor / 25.0D)));
                 victim.health = Math.max(0, victim.health - damage);
-                NpcArmorCrafting.damageAllPieces(victim);
+                NpcArmorCrafting.damageAllPieces(victim, level);
                 if (attacker.equippedTool != null && attacker.equippedTool.endsWith("_sword")) {
-                    NpcToolCrafting.damageTool(attacker);
+                    NpcToolCrafting.damageTool(attacker, level);
                 }
                 attacker.lastAction = "fighting " + victim.name;
                 victim.lastAction = "under attack by " + attacker.name;
