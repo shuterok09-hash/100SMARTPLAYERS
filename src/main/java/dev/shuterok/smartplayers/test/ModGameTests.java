@@ -851,6 +851,10 @@ public final class ModGameTests {
         // Two one-block risers form a traversable route to a trunk two blocks above the NPC.
         level.setBlock(origin.offset(1, 1, 0), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(origin.offset(2, 2, 0), Blocks.STONE.defaultBlockState(), 3);
+        // Foliage occupies the head cell of the only supported final side approach.
+        // The pathfinder must clear this natural obstacle before the NPC can stand and chop.
+        BlockPos overhangingLeaves = origin.offset(2, 4, 0);
+        level.setBlock(overhangingLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
         BlockPos trunkBase = origin.offset(3, 2, 0);
         level.setBlock(trunkBase, Blocks.DIRT.defaultBlockState(), 3);
         BlockPos trunk = trunkBase.above();
@@ -910,6 +914,9 @@ public final class ModGameTests {
                                     + profile.lastAction + ", position=" + npc.blockPosition());
                     require(!level.getBlockState(trunk).is(Blocks.OAK_LOG),
                             "NPC did not break the selected elevated trunk; lastAction="
+                                    + profile.lastAction + ", position=" + npc.blockPosition());
+                    require(!level.getBlockState(overhangingLeaves).is(Blocks.OAK_LEAVES),
+                            "NPC did not clear the overhanging foliage at its final approach; lastAction="
                                     + profile.lastAction + ", position=" + npc.blockPosition());
 
                     // Also verify a direct one-block height difference after the live harvest.
