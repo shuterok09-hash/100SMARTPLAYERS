@@ -772,8 +772,20 @@ public final class ModGameTests {
 
         NpcPathfindingEngine.RouteStep first =
                 NpcPathfindingEngine.previewNextStep(level, npc, profile, log);
+        require(NpcPathfindingEngine.canBreakForNavigation(level, lowerLeaves)
+                        && NpcPathfindingEngine.canBreakForNavigation(level, upperLeaves),
+                "natural leaf fixture was not eligible for safe route clearing; lower="
+                        + level.getBlockState(lowerLeaves) + ", upper="
+                        + level.getBlockState(upperLeaves));
         require(first != null && first.action() == NpcPathfindingEngine.Action.BREAK,
-                "A* did not plan to clear the natural leaf obstruction; step=" + first);
+                "A* did not plan to clear the natural leaf obstruction; step=" + first
+                        + ", npc=" + npc.blockPosition() + ", target=" + log
+                        + ", startFloor=" + level.getBlockState(npcFloor)
+                        + ", targetFloor=" + level.getBlockState(log.below())
+                        + ", startChunkLoaded=" + level.hasChunkAt(npc.blockPosition())
+                        + ", targetChunkLoaded=" + level.hasChunkAt(log)
+                        + ", targetAdjacentStandable=" + level.getBlockState(log.west())
+                        + ", wall=" + level.getBlockState(origin.offset(2, 1, 1)));
 
         for (int attempt = 0; attempt < 8
                 && (!level.getBlockState(lowerLeaves).isAir()
@@ -816,7 +828,14 @@ public final class ModGameTests {
         require(level.addFreshEntity(npc), "server rejected scaffold-test NPC");
 
         require(NpcPathfindingEngine.placeSupportForTesting(level, npc, profile, support),
-                "NPC did not place a support block from its inventory");
+                "NPC did not place a support block from its inventory; npc=" + npc.blockPosition()
+                        + ", support=" + support + ", below=" + level.getBlockState(support.below())
+                        + ", supportState=" + level.getBlockState(support)
+                        + ", itemCount=" + profile.countItem("minecraft:cobblestone")
+                        + ", positionLoaded=" + level.hasChunkAt(support)
+                        + ", belowLoaded=" + level.hasChunkAt(support.below())
+                        + ", borderContains=" + level.getWorldBorder().isWithinBounds(support)
+                        + ", supportFluid=" + level.getFluidState(support));
         require(level.getBlockState(support).is(Blocks.COBBLESTONE),
                 "scaffold block was not placed at the requested supported position");
         require(profile.countItem("minecraft:cobblestone") == 1,
