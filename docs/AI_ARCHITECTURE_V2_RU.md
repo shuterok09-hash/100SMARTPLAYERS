@@ -76,6 +76,7 @@ World / Entity / Profile
 - `NpcResourceActionExecutor`: исполняет уже выбранную цель добычи — навигация, видимый цикл ударов, настоящий дроп, опыт и износ инструмента.
 - `NpcPickupActionExecutor`: оценивает выпавшие рядом предметы, выбирает полезный дроп, идёт к нему и переносит обычные/компонентные ItemStack в инвентарь.
 - `NpcCommandActionExecutor`: исполняет явные команды `stay`, `follow`, `guard` до автономного выбора.
+- `NpcLiveMaintenanceService`: синхронизирует экипировку и профиль, обслуживает голод/фермерство и подготовку Незера до принятия решения.
 - `NpcTargetAcquisitionService`: отдельно обнаруживает агрессивных мобов, конфликтующих NPC/игроков и животных для охоты; не принимает решение о выгодности боя.
 - `NpcCombatActionExecutor`: проверяет уже обнаруженную угрозу, выбирает бой/игнор/отступление и обслуживает боевой watchdog и дальнюю атаку.
 - `NpcActionExecutor.ActionContract`: runtime-контракт с ID цели, точкой работы, временем запуска, deadline, радиусом прибытия и скоростью.
@@ -136,6 +137,7 @@ World / Entity / Profile
 - [x] Вынести `stay`, `follow`, `guard` из `LiveNpcBrain` в `NpcCommandActionExecutor`.
 - [x] Вынести оценку угрозы, retreat, combat watchdog и ranged fire в `NpcCombatActionExecutor`.
 - [x] Отделить обнаружение мобов, конфликтующих NPC/игроков и животных для охоты в `NpcTargetAcquisitionService`.
+- [x] Вынести синхронизацию выживания, голода, экипировки, фермерства и подготовки Незера в `NpcLiveMaintenanceService`.
 - [x] Вынести выполнение экспедиции в Незер в `NpcNetherExpeditionActionExecutor`.
 - [x] Вынести обустройство дома и возврат к точке установки мебели в `NpcHomeFurnishingActionExecutor`.
 - [x] Ввести `ActionContract` с worksite, временем запуска, deadline, радиусом прибытия и скоростью.
