@@ -43,11 +43,11 @@ public final class NpcLiveMaintenanceService {
 
         NpcStrategicPlanner.refresh(profile, now);
         craftFood(profile);
-        LiveNpcBrain.craftTools(profile);
-        LiveNpcBrain.equipTool(npc, profile);
+        NpcEquipmentService.craftTools(profile);
+        NpcEquipmentService.equipTool(npc, profile);
         NpcArmorCrafting.craftBestArmor(profile);
         NpcStrategicPlanner.refresh(profile, now);
-        LiveNpcBrain.equipArmor(npc, profile);
+        NpcEquipmentService.equipArmor(npc, profile);
         npc.setSmartPlayersEquipmentInitialized(true);
 
         boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
