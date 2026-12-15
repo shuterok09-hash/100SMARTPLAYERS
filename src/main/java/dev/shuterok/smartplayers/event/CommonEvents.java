@@ -113,7 +113,10 @@ public final class CommonEvents {
         Entity victim = event.getEntity();
         Entity attacker = event.getSource().getEntity();
         if (attacker == null) return;
-        if (attacker instanceof SmartPlayerEntity attackingNpc) {
+        if (attacker instanceof SmartPlayerEntity attackingNpc
+                && event.getSource().getDirectEntity() == attackingNpc) {
+            // Melee hits consume the held weapon through vanilla. Projectile shots have
+            // their own persisted bow durability and must not overwrite the primary tool.
             LiveNpcBrain.onAttackHit(attackingNpc);
         }
 
