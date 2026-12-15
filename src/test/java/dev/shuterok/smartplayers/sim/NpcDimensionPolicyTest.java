@@ -35,7 +35,9 @@ class NpcDimensionPolicyTest {
         assertTrue(NpcDimensionPolicy.safePortalFramePosition(
                 NpcDimensionPolicy.NETHER, 120, -120));
         assertFalse(NpcDimensionPolicy.safePortalFramePosition(
-                NpcDimensionPolicy.NETHER, 121, 0));
+                NpcDimensionPolicy.NETHER, 117, 0));
+        assertTrue(NpcDimensionPolicy.safePortalFramePosition(
+                NpcDimensionPolicy.NETHER, 116, 0));
         assertEquals(-120, NpcDimensionPolicy.overworldToNether(-960));
         assertEquals(120, NpcDimensionPolicy.overworldToNether(960));
     }

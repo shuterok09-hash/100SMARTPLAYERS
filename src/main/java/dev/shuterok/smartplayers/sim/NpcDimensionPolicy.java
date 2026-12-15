@@ -58,13 +58,12 @@ public final class NpcDimensionPolicy {
 
     /** Overworld coordinates are limited so their 8:1 Nether destination stays in bounds. */
     public static boolean safePortalFramePosition(String dimensionId, int x, int z) {
-        if (OVERWORLD.equals(normalizeDimensionId(dimensionId))) {
-            return Math.abs((long) x) <= OVERWORLD_PORTAL_RADIUS
-                    && Math.abs((long) z) <= OVERWORLD_PORTAL_RADIUS;
-        }
-        return isNether(dimensionId)
-                && Math.abs((long) x) <= NETHER_RETURN_RADIUS
-                && Math.abs((long) z) <= NETHER_RETURN_RADIUS;
+        // A 4 x 5 frame with optional corners must fit without its outer obsidian
+        // or portal interior crossing the coordinate envelope.
+        int frameRadius = isNether(dimensionId)
+                ? NETHER_RETURN_RADIUS - 4 : OVERWORLD_PORTAL_RADIUS - 4;
+        return Math.abs((long) x) <= frameRadius
+                && Math.abs((long) z) <= frameRadius;
     }
 
     public static int overworldToNether(int coordinate) {

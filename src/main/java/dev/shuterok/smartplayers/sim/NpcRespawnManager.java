@@ -41,7 +41,7 @@ public final class NpcRespawnManager {
                 : profile.deathDimensionId;
         String homeDimension = profile.homeDimensionId == null || profile.homeDimensionId.isBlank()
                 ? deathDimension : profile.homeDimensionId;
-        profile.dimensionId = deathDimension;
+        profile.dimensionId = NpcDimensionPolicy.normalizeDimensionId(deathDimension);
 
         if (profile.homeBuilt && !profile.virtualHomePending
                 && homeDimension.equals(deathDimension)) {

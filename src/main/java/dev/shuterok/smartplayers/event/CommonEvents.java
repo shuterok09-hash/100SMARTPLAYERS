@@ -26,6 +26,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
@@ -47,6 +49,21 @@ public final class CommonEvents {
 
     private void processBoundaryWalls() {
         WorldBoundaryWalls.tick();
+    }
+
+    @SubscribeEvent
+    public void onNpcDimensionTravel(EntityTravelToDimensionEvent event) {
+        if (!(event.getEntity() instanceof SmartPlayerEntity npc)) return;
+        // The End remains a normal vanilla dimension. Autonomous Smart Players never enter it.
+        if (Level.END.equals(event.getDimension())) {
+            event.setCanceled(true);
+            SmartPlayersSavedData data = SmartPlayersSavedData.get(npc.level().getServer());
+            NpcProfile profile = data.profile(npc.getUUID().toString());
+            if (profile != null) {
+                profile.lastAction = "refused travel to the End";
+                data.changed();
+            }
+        }
     }
 
     @SubscribeEvent
