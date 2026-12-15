@@ -1049,7 +1049,8 @@ public final class ModGameTests {
         data.profiles.put(profile.uuid, profile);
 
         net.minecraft.world.entity.Mob riverHostile =
-                net.minecraft.world.entity.EntityType.ZOMBIE.create(level, EntitySpawnReason.EVENT);
+                BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
         if (riverHostile == null) {
             data.profiles.remove(profile.uuid);
             data.changed();
