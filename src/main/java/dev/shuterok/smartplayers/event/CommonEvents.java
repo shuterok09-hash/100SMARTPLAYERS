@@ -20,6 +20,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.animal.Animal;
@@ -258,9 +259,8 @@ public final class CommonEvents {
                 // NPCs are not Player instances, so vanilla's normal XP-orb gate does
                 // not award them experience. Use the same vanilla reward calculation
                 // (including the killer context) and credit the persistent NPC profile.
-                if (victim instanceof net.minecraft.world.entity.Mob killedMob) {
-                    int experience = killedMob.getExperienceReward(level, npc);
-                    if (experience > 0) NpcExperienceProgression.grant(profile, experience);
+                if (victim instanceof Mob killedMob) {
+                    awardMobKillExperience(level, npc, killedMob, profile);
                 }
                 data.addNpcCoins(profile.uuid, killReward(victim));
                 profile.kills++;
@@ -351,6 +351,18 @@ public final class CommonEvents {
         }
         NpcArmorCrafting.setItem(profile, slot, "");
         NpcArmorCrafting.setDamage(profile, slot, 0);
+    }
+
+    /**
+     * Credits the exact vanilla mob-kill XP reward to a persistent NPC profile.
+     * Kept separate so the server event and integration tests use the same calculation.
+     */
+    public static long awardMobKillExperience(net.minecraft.server.level.ServerLevel level,
+                                              SmartPlayerEntity killer, Mob victim,
+                                              NpcProfile profile) {
+        if (level == null || killer == null || victim == null || profile == null) return 0L;
+        int reward = victim.getExperienceReward(level, killer);
+        return reward > 0 ? NpcExperienceProgression.grant(profile, reward) : 0L;
     }
 
     private static long killReward(Entity victim) {

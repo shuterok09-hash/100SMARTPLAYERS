@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.test;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuter.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.ai.NpcRangedCombat;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
@@ -485,8 +486,6 @@ public final class ModGameTests {
     private static void verifyCombatExperience(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(npc != null, "NPC could not be created for combat experience test");
         npc.initializeProfile("CombatExperienceTest", -1);
@@ -494,12 +493,12 @@ public final class ModGameTests {
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         require(level.addFreshEntity(npc), "server rejected combat XP NPC");
 
+        // This profile deliberately remains local to the test. The GameTest server
+        // runs the 100-NPC population checks against shared SavedData concurrently.
         NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "CombatExperienceTest", -1,
                 origin.getX(), origin.getY(), origin.getZ());
-        data.profiles.put(profile.uuid, profile);
         long expectedExperience = 0L;
-        try {
-            for (int index = 0; index < 2; index++) {
+        for (int index = 0; index < 2; index++) {
                 net.minecraft.world.entity.monster.Monster zombie =
                         (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
                                 .getValue(Identifier.parse("minecraft:zombie"))
@@ -516,20 +515,16 @@ public final class ModGameTests {
                 expectedExperience += reward;
                 require(npc.doHurtTarget(level, zombie), "NPC failed to land the lethal melee hit");
                 require(!zombie.isAlive(), "zombie survived the lethal combat XP test hit");
+                require(CommonEvents.awardMobKillExperience(level, npc, zombie, profile) == reward,
+                        "NPC profile did not receive the exact vanilla XP reward for the mob kill");
             }
 
-            require(profile.experiencePoints == expectedExperience,
-                    "NPC did not receive the vanilla mob XP rewards: expected="
-                            + expectedExperience + ", actual=" + profile.experiencePoints);
-            require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) >= 1,
-                    "accumulated mob kill XP did not advance the NPC to level one");
-        } finally {
-            // GameTests share the server's 100-NPC saved data. Never leak a fixture profile
-            // into the later population/soak invariants.
-            data.profiles.remove(profile.uuid);
-            data.changed();
-            npc.discard();
-        }
+        require(profile.experiencePoints == expectedExperience,
+                "NPC did not receive the vanilla mob XP rewards: expected="
+                        + expectedExperience + ", actual=" + profile.experiencePoints);
+        require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) >= 1,
+                "accumulated mob kill XP did not advance the NPC to level one");
+        npc.discard();
         helper.succeed();
     }
 
