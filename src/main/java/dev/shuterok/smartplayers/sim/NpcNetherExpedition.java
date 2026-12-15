@@ -27,6 +27,8 @@ public final class NpcNetherExpedition {
     private static final String FRAME = "nether_expedition_frame";
     private static final String STARTED = "nether_expedition_started";
     private static final String IGNITION = "nether_expedition_ignition";
+    private static final String RETURN_PORTAL = "nether_return_portal";
+    private static final String RETURN_SCAN = "nether_return_portal_next_scan";
     private static final int FRAME_BLOCKS = 14;
     private static final int MIN_FOOD = 6;
     private static final int RETURN_INVENTORY_SLOTS = 30;
@@ -222,14 +224,24 @@ public final class NpcNetherExpedition {
                 setState(profile, "idle");
                 return false;
             }
-            BlockPos portal = findNearestPortal(level, npc.blockPosition(), 40);
+            BlockPos portal = readPosition(profile, RETURN_PORTAL);
+            if (portal != null && level.hasChunkAt(portal)
+                    && level.getBlockState(portal).is(Blocks.NETHER_PORTAL)) {
+                return walkIntoPortal(npc, portal, now, profile);
+            }
+            if (now >= readLong(profile, RETURN_SCAN, 0L)) {
+                BlockPos nearbyPortal = findNearestPortal(level, npc.blockPosition(), 8);
+                writeLong(profile, RETURN_SCAN, now + 100L);
+                if (nearbyPortal != null) {
+                    writePosition(profile, RETURN_PORTAL, nearbyPortal);
+                    return walkIntoPortal(npc, nearbyPortal, now, profile);
+                }
+            }
             if (portal == null) {
                 PortalFrame original = decodeFrame(profile);
                 if (original != null) {
-                    int targetX = NpcDimensionPolicy.overworldToNether(
-                            original.base().getX() + 1);
-                    int targetZ = NpcDimensionPolicy.overworldToNether(
-                            original.base().getZ() + 1);
+                    int targetX = NpcDimensionPolicy.overworldToNether(original.base().getX() + 1);
+                    int targetZ = NpcDimensionPolicy.overworldToNether(original.base().getZ() + 1);
                     BlockPos waypoint = netherWaypoint(level, npc.blockPosition(), targetX,
                             original.base().getY(), targetZ);
                     if (waypoint != null) {
@@ -237,10 +249,16 @@ public final class NpcNetherExpedition {
                         return true;
                     }
                 }
-                profile.lastAction = "searching loaded Nether chunks for a return portal";
-                return true;
+            } else {
+                BlockPos waypoint = netherWaypoint(level, npc.blockPosition(),
+                        portal.getX(), portal.getY(), portal.getZ());
+                if (waypoint != null) {
+                    moveTo(npc, waypoint, now, profile, "returning to the saved portal");
+                    return true;
+                }
             }
-            return walkIntoPortal(npc, portal, now, profile);
+            profile.lastAction = "waiting for a naturally loaded route to the return portal";
+            return true;
         }
 
         return false;
@@ -299,8 +317,9 @@ public final class NpcNetherExpedition {
                                          NpcProfile profile, long now) {
         setState(profile, "exploring");
         writeLong(profile, STARTED, now);
-        BlockPos portal = findNearestPortal(level, npc.blockPosition(), 16);
-        if (portal != null) writePosition(profile, "nether_return_portal", portal);
+        BlockPos portal = findNearestPortal(level, npc.blockPosition(), 8);
+        if (portal != null) writePosition(profile, RETURN_PORTAL, portal);
+        writeLong(profile, RETURN_SCAN, now + 100L);
         profile.lastAction = "entered the Nether through a real portal";
     }
 
@@ -522,9 +541,9 @@ public final class NpcNetherExpedition {
     private static BlockPos netherWaypoint(ServerLevel level, BlockPos origin,
                                            int targetX, int targetY, int targetZ) {
         int nextX = origin.getX() + Integer.signum(targetX - origin.getX())
-                * Math.min(8, Math.abs(targetX - origin.getX()));
+                * Math.min(4, Math.abs(targetX - origin.getX()));
         int nextZ = origin.getZ() + Integer.signum(targetZ - origin.getZ())
-                * Math.min(8, Math.abs(targetZ - origin.getZ()));
+                * Math.min(4, Math.abs(targetZ - origin.getZ()));
         nextX = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextX);
         nextZ = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextZ);
         BlockPos probe = new BlockPos(nextX, origin.getY(), nextZ);
@@ -579,5 +598,29 @@ public final class NpcNetherExpedition {
 
     private static void writeLong(NpcProfile profile, String key, long value) {
         sites(profile).put(key, Long.toString(value));
+    }
+
+    private static void writePosition(NpcProfile profile, String key, BlockPos position) {
+        if (profile == null || position == null) return;
+        sites(profile).put(key, position.getX() + "|" + position.getY() + "|" + position.getZ());
+    }
+
+    private static BlockPos readPosition(NpcProfile profile, String key) {
+        if (profile == null) return null;
+        String[] parts = sites(profile).getOrDefault(key, "").split("\\|");
+        if (parts.length != 3) return null;
+        try {
+            int x = Integer.parseInt(parts[0]);
+            int y = Integer.parseInt(parts[1]);
+            int z = Integer.parseInt(parts[2]);
+            return NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)
+                    ? new BlockPos(x, y, z) : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    public static boolean protectsPiglins(NpcProfile profile) {
+        return profile != null && "exploring".equals(state(profile));
     }
 }
