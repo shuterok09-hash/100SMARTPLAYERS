@@ -330,135 +330,25 @@ public final class LiveNpcBrain {
             }
         }
 
-        if ("stable".equals(selectedTask) && needsStable) {
-            double distance = npc.distanceToSqr(
-                    stableWork.getX() + 0.5D, stableWork.getY(), stableWork.getZ() + 0.5D);
-            if (distance > 4.0D) {
-                moveToPositionIfNeeded(npc, stableWork, 1.0D);
-                if (npc.isNavigationStuck(stableWork, now)) {
-                    npc.getNavigation().stop();
-                    npc.resetNavigationProgress();
-                    NpcTaskPlanner.fail(profile, now);
-                    profile.lastAction = "could not reach the animal stable";
-                } else {
-                    NpcTaskPlanner.renew(profile, now, 1_200L);
-                }
-                return;
-            }
-            npc.getNavigation().stop();
-            npc.resetNavigationProgress();
-            if (NpcStableManager.workAtStable(level, profile)) {
-                NpcTaskPlanner.complete(profile);
-                data.changed();
-            } else {
-                NpcTaskPlanner.fail(profile, now);
-            }
-            return;
-        }
-
-        if ("crafting".equals(selectedTask) && needsCrafting) {
-            double distance = npc.distanceToSqr(
-                    craftingWork.getX() + 0.5D, craftingWork.getY(), craftingWork.getZ() + 0.5D);
-            if (distance > 4.0D) {
-                moveToPositionIfNeeded(npc, craftingWork, 1.0D);
-                if (npc.isNavigationStuck(craftingWork, now)) {
-                    npc.getNavigation().stop();
-                    npc.resetNavigationProgress();
-                    NpcTaskPlanner.fail(profile, now);
-                    profile.lastAction = "could not reach the home crafting table";
-                } else {
-                    NpcTaskPlanner.renew(profile, now, 1_200L);
-                }
-                return;
-            }
-            npc.getNavigation().stop();
-            npc.resetNavigationProgress();
-            if (NpcRecipeCrafting.workAtCraftingTable(level, profile)) {
-                data.changed();
-                NpcTaskPlanner.renew(profile, now, 1_200L);
-            } else {
-                NpcTaskPlanner.fail(profile, now);
-            }
-            return;
-        }
-
-        if ("smelting".equals(selectedTask) && needsSmelting) {
-            double distance = npc.distanceToSqr(
-                    furnaceWork.getX() + 0.5D, furnaceWork.getY(), furnaceWork.getZ() + 0.5D);
-            if (distance > 4.0D) {
-                moveToPositionIfNeeded(npc, furnaceWork, 1.0D);
-                if (npc.isNavigationStuck(furnaceWork, now)) {
-                    npc.getNavigation().stop();
-                    npc.resetNavigationProgress();
-                    NpcTaskPlanner.fail(profile, now);
-                    profile.lastAction = "could not reach the home furnace";
-                } else {
-                    NpcTaskPlanner.renew(profile, now, 1_200L);
-                }
-                return;
-            }
-            npc.getNavigation().stop();
-            npc.resetNavigationProgress();
-            if (NpcFurnaceProcessing.workAtHomeFurnace(level, profile)) {
-                data.changed();
-                NpcTaskPlanner.renew(profile, now, 1_200L);
-            } else {
-                NpcTaskPlanner.fail(profile, now);
-            }
-            return;
-        }
-
-        if ("equipment_work".equals(selectedTask) && needsEquipmentWork) {
-            double distance = npc.distanceToSqr(
-                    equipmentWork.getX() + 0.5D, equipmentWork.getY(), equipmentWork.getZ() + 0.5D);
-            if (distance > 4.0D) {
-                moveToPositionIfNeeded(npc, equipmentWork, 1.0D);
-                if (npc.isNavigationStuck(equipmentWork, now)) {
-                    npc.getNavigation().stop();
-                    npc.resetNavigationProgress();
-                    NpcTaskPlanner.fail(profile, now);
-                    profile.lastAction = "could not reach the smithy";
-                } else {
-                    NpcTaskPlanner.renew(profile, now, 1_200L);
-                }
-                return;
-            }
-            npc.getNavigation().stop();
-            npc.resetNavigationProgress();
-            if (NpcEquipmentProgression.workAtFacility(level, profile)) {
-                NpcTaskPlanner.complete(profile);
-                data.changed();
-            } else {
-                NpcTaskPlanner.fail(profile, now);
-            }
-            return;
-        }
-
-        if ("enchanting".equals(selectedTask) && needsEnchanting) {
-            double distance = npc.distanceToSqr(
-                    enchantingWork.getX() + 0.5D, enchantingWork.getY(), enchantingWork.getZ() + 0.5D);
-            if (distance > 4.0D) {
-                moveToPositionIfNeeded(npc, enchantingWork, 1.0D);
-                if (npc.isNavigationStuck(enchantingWork, now)) {
-                    npc.getNavigation().stop();
-                    npc.resetNavigationProgress();
-                    NpcTaskPlanner.fail(profile, now);
-                    profile.lastAction = "could not reach the enchanting hall";
-                } else {
-                    NpcTaskPlanner.renew(profile, now, 1_200L);
-                }
-                return;
-            }
-            npc.getNavigation().stop();
-            npc.resetNavigationProgress();
-            if (NpcEnchantingProgression.enchantAtFacility(level, profile)) {
-                NpcTaskPlanner.complete(profile);
-                data.changed();
-            } else {
-                NpcTaskPlanner.fail(profile, now);
-            }
-            return;
-        }
+        BlockPos stationWork = switch (selectedTask) {
+            case "stable" -> stableWork;
+            case "crafting" -> craftingWork;
+            case "smelting" -> furnaceWork;
+            case "equipment_work" -> equipmentWork;
+            case "enchanting" -> enchantingWork;
+            default -> null;
+        };
+        boolean stationEligible = switch (selectedTask) {
+            case "stable" -> needsStable;
+            case "crafting" -> needsCrafting;
+            case "smelting" -> needsSmelting;
+            case "equipment_work" -> needsEquipmentWork;
+            case "enchanting" -> needsEnchanting;
+            default -> false;
+        };
+        NpcActionExecutor.Result stationAction = NpcActionExecutor.executeStationTask(
+                level, npc, profile, data, now, selectedTask, stationWork, stationEligible);
+        if (stationAction.handled()) return;
 
         if ("food".equals(selectedTask) && needsFood) {
             BlockPos foodSource = findNearestFoodSource(level, npc, npc.blockPosition());
