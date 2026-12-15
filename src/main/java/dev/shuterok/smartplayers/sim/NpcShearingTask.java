@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
