@@ -236,6 +236,12 @@ public final class NpcHomeFurnishing {
         return new BlockPos(profile.homeX - 1, profile.homeY + 1, profile.homeZ + 1);
     }
 
+    /** Location to stand beside the real crafting table installed in the home. */
+    public static BlockPos craftingWorkPosition(NpcProfile profile) {
+        BlockPos table = craftingTablePosition(profile);
+        return table == null ? null : table.offset(0, 0, 1);
+    }
+
     /** Location to stand while interacting with the saved home furnace. */
     public static BlockPos furnaceWorkPosition(NpcProfile profile) {
         return profile == null ? null

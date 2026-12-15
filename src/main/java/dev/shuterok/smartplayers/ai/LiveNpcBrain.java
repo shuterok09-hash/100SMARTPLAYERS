@@ -71,7 +71,6 @@ public final class LiveNpcBrain {
 
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         craftFood(profile);
-        NpcRecipeCrafting.craftSimpleSurvivalItems(profile);
         craftTools(profile);
         equipTool(npc, profile);
         NpcArmorCrafting.craftBestArmor(profile);
@@ -149,6 +148,9 @@ public final class LiveNpcBrain {
         boolean needsSmelting = atHomeDimension && profile.homeFurnished
                 && furnaceWork != null && level.hasChunkAt(furnaceWork)
                 && NpcFurnaceProcessing.canProgress(level, profile);
+        BlockPos craftingWork = NpcRecipeCrafting.workPosition(profile);
+        boolean needsCrafting = atHomeDimension && craftingWork != null
+                && level.hasChunkAt(craftingWork) && NpcRecipeCrafting.canProgress(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
@@ -158,6 +160,7 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
+                new NpcTaskPlanner.Candidate("crafting", needsCrafting ? 70 : -1),
                 new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
@@ -231,6 +234,32 @@ public final class LiveNpcBrain {
                 handleConstructionWork(level, npc, profile, data);
                 return;
             }
+        }
+
+        if ("crafting".equals(selectedTask) && needsCrafting) {
+            double distance = npc.distanceToSqr(
+                    craftingWork.getX() + 0.5D, craftingWork.getY(), craftingWork.getZ() + 0.5D);
+            if (distance > 4.0D) {
+                moveToPositionIfNeeded(npc, craftingWork, 1.0D);
+                if (npc.isNavigationStuck(craftingWork, now)) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    NpcTaskPlanner.fail(profile, now);
+                    profile.lastAction = "could not reach the home crafting table";
+                } else {
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                }
+                return;
+            }
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            if (NpcRecipeCrafting.workAtCraftingTable(level, profile)) {
+                data.changed();
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
         }
 
         if ("smelting".equals(selectedTask) && needsSmelting) {

@@ -558,7 +558,6 @@ public final class NpcSimulation {
             current = new BlockPos(profile.x, profile.y, profile.z);
         }
 
-        NpcRecipeCrafting.craftSimpleSurvivalItems(profile);
         craftBasicTools(profile);
         NpcArmorCrafting.craftBestArmor(profile);
 
@@ -583,12 +582,17 @@ public final class NpcSimulation {
         boolean needsSmelting = atHomeDimension && profile.homeFurnished && chunkLoaded
                 && furnaceWork != null && level.hasChunkAt(furnaceWork)
                 && NpcFurnaceProcessing.canProgress(level, profile);
+        BlockPos craftingWork = NpcRecipeCrafting.workPosition(profile);
+        boolean needsCrafting = atHomeDimension && profile.homeFurnished && chunkLoaded
+                && craftingWork != null && level.hasChunkAt(craftingWork)
+                && NpcRecipeCrafting.canProgress(level, profile);
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? 125 : -1),
                 new NpcTaskPlanner.Candidate("construction", constructionInProgress ? 105 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
+                new NpcTaskPlanner.Candidate("crafting", needsCrafting ? 70 : -1),
                 new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 48 : -1),
@@ -607,6 +611,9 @@ public final class NpcSimulation {
         boolean smeltingAction = false;
         boolean smeltingTravel = false;
         boolean smeltingFailed = false;
+        boolean craftingAction = false;
+        boolean craftingTravel = false;
+        boolean craftingFailed = false;
         if ("enchanting".equals(selectedTask) && needsEnchanting) {
             double dx = profile.x - (enchantingWork.getX() + 0.5D);
             double dz = profile.z - (enchantingWork.getZ() + 0.5D);
@@ -617,6 +624,26 @@ public final class NpcSimulation {
                 int nextX = moveTowards(profile.x, enchantingWork.getX(), 2);
                 int nextZ = moveTowards(profile.z, enchantingWork.getZ(), 2);
                 enchantingTravel = nextX != profile.x || nextZ != profile.z;
+                profile.x = nextX;
+                profile.z = nextZ;
+                if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
+                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
+                }
+            }
+        }
+
+        if ("crafting".equals(selectedTask) && needsCrafting) {
+            double dx = profile.x - (craftingWork.getX() + 0.5D);
+            double dz = profile.z - (craftingWork.getZ() + 0.5D);
+            if (dx * dx + dz * dz <= 4.0D) {
+                craftingAction = NpcRecipeCrafting.workAtCraftingTable(level, profile);
+                craftingFailed = !craftingAction;
+            } else {
+                int nextX = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
+                        moveTowards(profile.x, craftingWork.getX(), 2));
+                int nextZ = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
+                        moveTowards(profile.z, craftingWork.getZ(), 2));
+                craftingTravel = nextX != profile.x || nextZ != profile.z;
                 profile.x = nextX;
                 profile.z = nextZ;
                 if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
@@ -721,7 +748,10 @@ public final class NpcSimulation {
         } else if (enchantingAction) {
             NpcTaskPlanner.complete(profile);
             data.changed();
-        } else if (enchantingTravel || equipmentTravel || smeltingTravel) {
+        } else if (enchantingTravel || equipmentTravel || smeltingTravel || craftingTravel) {
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            data.changed();
+        } else if (craftingAction) {
             NpcTaskPlanner.renew(profile, now, 1_200L);
             data.changed();
         } else if (smeltingAction) {
@@ -824,6 +854,9 @@ public final class NpcSimulation {
             NpcTaskPlanner.fail(profile, now);
         }
         if ("smelting".equals(selectedTask) && smeltingFailed) {
+            NpcTaskPlanner.fail(profile, now);
+        }
+        if ("crafting".equals(selectedTask) && craftingFailed) {
             NpcTaskPlanner.fail(profile, now);
         }
         profile.decisions++;
