@@ -32,14 +32,14 @@ public final class NpcHomeFurnishingActionExecutor {
             String goalId,
             boolean eligible
     ) {
+        if (level == null || npc == null || profile == null || data == null) {
+            return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
+                    null, "home furnishing action context is incomplete");
+        }
         if (!"home_furnishing".equals(goalId) || !eligible
                 || !profile.homeBuilt || profile.virtualHomePending || profile.homeFurnished) {
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.NOT_HANDLED,
                     null, "home furnishing is not the selected or feasible task");
-        }
-        if (level == null || npc == null || profile == null || data == null) {
-            return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
-                    null, "home furnishing action context is incomplete");
         }
 
         boolean prepared = NpcHomeFurnishing.prepareNextItem(profile);
