@@ -497,7 +497,7 @@ public final class LiveNpcBrain {
                 target = findNearestObsidian(level, npc.blockPosition());
             }
             if (target == null && NpcRecipeCrafting.needsDiamonds(profile)
-                    && NpcToolCrafting.tierOf(profile.equippedTool) >= 3) {
+                    && NpcToolCrafting.tierOf(profile.equippedTool) >= 4) {
                 target = findNearestOre(level, npc, npc.blockPosition(), profile);
             }
             if (target == null) target = NpcNetherExpedition.findPortalMaterialTarget(
@@ -966,6 +966,7 @@ public final class LiveNpcBrain {
                     if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
                     String path = BuiltInRegistries.BLOCK.getKey(
                             level.getBlockState(candidate).getBlock()).getPath();
+                    if (NpcRecipeCrafting.needsDiamonds(profile) && !path.contains("diamond_ore")) continue;
                     if ("ancient_debris".equals(path) && heldToolTier < 4) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,

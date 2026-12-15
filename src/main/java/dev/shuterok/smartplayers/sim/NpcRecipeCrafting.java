@@ -80,6 +80,20 @@ public final class NpcRecipeCrafting {
         return result;
     }
 
+    private static ItemStack availablePlankStack(NpcProfile profile) {
+        for (String id : profile.itemIds()) {
+            if (!id.endsWith("_planks") || profile.countItem(id) < 6) continue;
+            try {
+                var item = BuiltInRegistries.ITEM.getValue(
+                        net.minecraft.resources.Identifier.parse(id));
+                if (item != Items.AIR) return new ItemStack(item);
+            } catch (RuntimeException ignored) {
+                // Invalid/legacy item ids are skipped; no synthetic plank is created.
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
     public static boolean needsSugarCane(NpcProfile profile) {
         return wantsEnchantingHall(profile)
                 && profile.countItem("minecraft:book") < booksNeededForEnchantingHall(profile)
@@ -99,7 +113,6 @@ public final class NpcRecipeCrafting {
                 && profile.countItem("minecraft:bookshelf") >= 15
                 && profile.countItem("minecraft:enchanting_table") == 0
                 && profile.countItem("minecraft:book") >= 1
-                && profile.countItem("minecraft:diamond") >= 2
                 && profile.countItem("minecraft:obsidian") < 4;
     }
 
@@ -108,7 +121,6 @@ public final class NpcRecipeCrafting {
                 && profile.countItem("minecraft:bookshelf") >= 15
                 && profile.countItem("minecraft:enchanting_table") == 0
                 && profile.countItem("minecraft:book") >= 1
-                && profile.countItem("minecraft:obsidian") >= 4
                 && profile.countItem("minecraft:diamond") < 2;
     }
 
@@ -216,9 +228,11 @@ public final class NpcRecipeCrafting {
         if (profile.countItem("minecraft:bookshelf") < 15
                 && profile.countItem("minecraft:book") >= 3
                 && totalPlanks(profile) >= 6) {
+            ItemStack planks = availablePlankStack(profile);
+            if (planks.isEmpty()) return null;
             List<ItemStack> grid = emptyGrid();
             for (int slot : new int[]{0, 1, 2, 6, 7, 8}) {
-                grid.set(slot, new ItemStack(Items.OAK_PLANKS));
+                grid.set(slot, planks.copy());
             }
             for (int slot : new int[]{3, 4, 5}) grid.set(slot, new ItemStack(Items.BOOK));
             CraftResult result = recipe(level, grid);

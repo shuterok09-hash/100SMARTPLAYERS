@@ -126,6 +126,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_ENCHANTING =
             TEST_FUNCTIONS.register("npc_enchanting_progression", () -> ModGameTests::verifyEnchantingProgression);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_ENCHANTING_MATERIALS =
+            TEST_FUNCTIONS.register("npc_enchanting_material_crafting", () -> ModGameTests::verifyEnchantingMaterialCrafting);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_EQUIPMENT =
             TEST_FUNCTIONS.register("npc_equipment_anvil_smithing", () -> ModGameTests::verifyEquipmentProgression);
 
@@ -225,6 +228,7 @@ public final class ModGameTests {
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
+        registerTest(event, "npc_enchanting_material_crafting", NPC_ENCHANTING_MATERIALS, equipmentData);
         registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, equipmentData);
         registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
         registerTest(event, "npc_vanilla_nether_portal_frame", NETHER_PORTAL, furnaceData);
@@ -1046,6 +1050,75 @@ public final class ModGameTests {
                 "enchanting did not consume the three lapis required for the top table slot");
         require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) == 27,
                 "enchanting did not consume three XP levels");
+        helper.succeed();
+    }
+
+    private static void verifyEnchantingMaterialCrafting(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+        BlockPos tablePos = base.offset(-1, 1, -1);
+        level.setBlock(tablePos, Blocks.CRAFTING_TABLE.defaultBlockState(), 3);
+
+        NpcProfile profile = new NpcProfile("enchant-material-test", "Enchanter", -1,
+                base.getX(), base.getY(), base.getZ());
+        profile.profession = "builder";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.structureSites.put("workshop",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.structureSites.put("warehouse",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.structureSites.put("smithy",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+
+        // Four books supply one bookshelf (three books) and one vanilla enchanting table.
+        // Fourteen shelves are already held; the NPC must craft the fifteenth shelf and table.
+        profile.addItem("minecraft:bookshelf", 14);
+        profile.addItem("minecraft:sugar_cane", 12);
+        profile.addItem("minecraft:leather", 4);
+        profile.addItem("minecraft:birch_planks", 6);
+        profile.addItem("minecraft:diamond", 2);
+        profile.addItem("minecraft:obsidian", 4);
+        profile.addItem("minecraft:oak_log", 24);
+        profile.addItem("minecraft:cobblestone", 48);
+
+        require("enchanting_hall".equals(NpcSettlementBuilder.nextDesiredFacilityId(profile)),
+                "prepared NPC did not reach the enchanting-hall facility in its progression order");
+        for (int step = 0; step < 10; step++) {
+            require(NpcRecipeCrafting.canProgress(level, profile),
+                    "NPC could not continue the real enchanting material recipe chain at step " + step);
+            require(NpcRecipeCrafting.workAtCraftingTable(level, profile),
+                    "NPC failed a vanilla paper/book/bookshelf/enchanting-table recipe at step " + step
+                            + "; reason=" + profile.lastAction);
+        }
+
+        require(profile.countItem("minecraft:bookshelf") == 15,
+                "enchanting preparation did not produce the fifteenth real bookshelf");
+        require(profile.countItem("minecraft:enchanting_table") == 1,
+                "enchanting preparation did not craft the real enchanting table");
+        require(profile.countItem("minecraft:book") == 0
+                        && profile.countItem("minecraft:paper") == 0
+                        && profile.countItem("minecraft:sugar_cane") == 0
+                        && profile.countItem("minecraft:leather") == 0,
+                "paper and book ingredients were not consumed by vanilla recipes");
+        require(profile.countItem("minecraft:birch_planks") == 0
+                        && profile.countItem("minecraft:diamond") == 0
+                        && profile.countItem("minecraft:obsidian") == 0,
+                "bookshelf/table recipes did not consume the actual wood/diamond/obsidian ingredients");
+        require(NpcSettlementBuilder.canAfford(profile, "enchanting_hall"),
+                "NPC with fifteen real shelves and a real enchanting table could not afford the hall");
+        require(NpcSettlementBuilder.planNextVirtual(profile),
+                "NPC could not reserve and plan the enchanting hall after crafting its special supplies");
+        require(profile.countItem("minecraft:bookshelf") == 0
+                        && profile.countItem("minecraft:enchanting_table") == 0,
+                "enchanting hall construction did not consume all fifteen shelves and the table");
+        require(profile.countItem("minecraft:oak_log") == 0
+                        && profile.countItem("minecraft:cobblestone") == 0,
+                "enchanting hall construction did not consume its material budget");
+        require(profile.countItem("minecraft:diamond") == 0
+                        && profile.countItem("minecraft:obsidian") == 0,
+                "hall construction incorrectly required the already-consumed table ingredients again");
         helper.succeed();
     }
 
