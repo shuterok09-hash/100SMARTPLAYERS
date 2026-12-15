@@ -53,6 +53,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.hoglin.Hoglin;
+import net.minecraft.world.entity.monster.Ghast;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -448,6 +449,28 @@ public final class ModGameTests {
                     "real NPC melee attack did not damage the Hoglin");
             require(hoglin.getTarget() == hoglinOpponent,
                     "vanilla Hoglin Brain did not retaliate against the NPC that hit it");
+
+            SmartPlayerEntity ghastOpponent =
+                    ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+            require(ghastOpponent != null, "third NPC could not be created for Ghast test");
+            ghastOpponent.initializeProfile("GhastCombatTest", -1);
+            ghastOpponent.snapTo(origin.getX() + 28.5D, origin.getY() + 4.0D,
+                    origin.getZ() + 0.5D, 0.0F, 0.0F);
+            require(level.addFreshEntity(ghastOpponent), "server rejected Ghast combat NPC");
+
+            Ghast ghast = (Ghast) BuiltInRegistries.ENTITY_TYPE
+                    .getValue(Identifier.parse("minecraft:ghast"))
+                    .create(level, EntitySpawnReason.EVENT);
+            require(ghast != null && ghast instanceof net.minecraft.world.entity.monster.Enemy,
+                    "Ghast must implement the vanilla Enemy interface");
+            ghast.setNoAi(true);
+            ghast.snapTo(origin.getX() + 32.5D, origin.getY() + 4.0D,
+                    origin.getZ() + 0.5D, 180.0F, 0.0F);
+            require(level.addFreshEntity(ghast), "server rejected Ghast entity");
+            require(NpcCombatEngagement.engageUnclaimedEnemy(ghastOpponent, ghast),
+                    "NPC did not engage a flying hostile Enemy outside the Monster class");
+            require(ghast.getTarget() == ghastOpponent,
+                    "flying hostile Enemy did not receive the real Mob target assignment");
             helper.succeed();
         });
     }
