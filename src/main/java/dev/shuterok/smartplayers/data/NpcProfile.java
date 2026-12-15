@@ -158,6 +158,8 @@ public final class NpcProfile {
     public int constructionClearingProgress;
     /** Legacy/simple stack counts retained for save compatibility and cheap resource accounting. */
     public Map<String, Integer> inventory = new HashMap<>();
+    /** Saved goods in a personal warehouse when its chunk is unloaded. */
+    public Map<String, Integer> storageInventory = new HashMap<>();
     /** Full ItemStack payloads for damageable, named, enchanted or otherwise component-bearing items. */
     public List<NpcStoredStack> richInventory = new ArrayList<>();
     /** Old-life component-bearing stacks are detached until they can be dropped in a loaded chunk. */

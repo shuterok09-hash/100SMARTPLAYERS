@@ -691,6 +691,10 @@ public final class SmartPlayersSavedData extends SavedData {
                 profile.homeDimensionId = profile.dimensionId;
             }
             if (profile.inventory == null) profile.inventory = new LinkedHashMap<>();
+            if (profile.storageInventory == null) profile.storageInventory = new LinkedHashMap<>();
+            profile.storageInventory.entrySet().removeIf(item -> item.getKey() == null || item.getKey().isBlank()
+                    || item.getValue() == null || item.getValue() <= 0);
+            profile.storageInventory.replaceAll((item, count) -> Math.min(64 * 36, count));
             profile.inventory.entrySet().removeIf(item -> item.getKey() == null || item.getKey().isBlank()
                     || item.getValue() == null || item.getValue() <= 0);
             profile.inventory.replaceAll((item, count) -> Math.min(NpcProfile.MAX_INVENTORY_ITEMS, count));
