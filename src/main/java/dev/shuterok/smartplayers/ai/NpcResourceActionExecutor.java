@@ -83,7 +83,7 @@ public final class NpcResourceActionExecutor {
                     contract, "performing visible mining work");
         }
 
-        boolean descentBlock = LiveNpcBrain.isNetherDescentBlockTarget(level, npc, target, profile);
+        boolean descentBlock = NpcResourceTargetPlanner.isNetherDescentBlockTarget(level, npc, target, profile);
         BlockState state = level.getBlockState(target);
         String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         if (!level.destroyBlock(target, false)) {
