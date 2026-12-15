@@ -67,7 +67,8 @@ public final class NpcDecisionController {
         if (candidates != null) {
             for (Candidate candidate : candidates) {
                 if (candidate == null || candidate.basePriority() < 0
-                        || context.isCoolingDown(candidate.id())) {
+                        || context.isCoolingDown(candidate.id())
+                        || ("resource_gather".equals(candidate.id()) && !context.hasInventorySpace())) {
                     continue;
                 }
 
