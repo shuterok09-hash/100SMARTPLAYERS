@@ -108,8 +108,10 @@ public final class NpcMarketEconomy {
     }
 
     public static long transactionFee(long salePrice) {
-        if (salePrice <= 0L) return 0L;
-        return Math.min(salePrice, Math.max(1L, ceilPercent(salePrice, 3)));
+        if (salePrice <= 1L) return 0L;
+        // Never allow a fee to consume the entire sale. Even a one-coin bargain must
+        // credit one coin to the seller; larger transactions still pay the 3% fee.
+        return Math.min(salePrice - 1L, Math.max(1L, ceilPercent(salePrice, 3)));
     }
 
     private static long ceilPercent(long value, long percent) {

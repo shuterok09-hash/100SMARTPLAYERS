@@ -1188,7 +1188,10 @@ public final class ModGameTests {
         long barterTick = Math.max(200L, nether.getGameTime() + 200L);
         NpcNetherExpedition.maintainPiglinBarter(nether, npc, profile, barterTick);
         require(profile.countItem("minecraft:gold_ingot") == 0,
-                "NPC did not spend exactly one real gold ingot for the Piglin offer");
+                "NPC did not spend exactly one real gold ingot for the Piglin offer; action="
+                        + profile.lastAction + ", remaining=" + profile.countItem("minecraft:gold_ingot")
+                        + ", state=" + profile.structureSites.get("nether_expedition_state")
+                        + ", dimension=" + nether.dimension().identifier());
         require(profile.lastAction.contains("real gold ingot"),
                 "NPC profile did not record the actual Piglin offer");
 

@@ -642,6 +642,7 @@ public final class NpcNetherExpedition {
                 || !NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
                 || !state(profile).equals("exploring")
                 || profile.countItem("minecraft:gold_ingot") <= 0) return;
+        boolean hasPreviousBarter = sites(profile).containsKey("nether_last_barter");
         long last = readLong(profile, "nether_last_barter", 0L);
         String outstandingId = sites(profile).getOrDefault(BARTER_ITEM, "");
         if (!outstandingId.isBlank()) {
@@ -656,7 +657,7 @@ public final class NpcNetherExpedition {
             if (stillExists || now - last < 2_400L) return;
             sites(profile).remove(BARTER_ITEM);
         }
-        if (now - last < 200L) return;
+        if (hasPreviousBarter && (now < last || now - last < 200L)) return;
 
         var piglins = level.getEntitiesOfClass(
                 net.minecraft.world.entity.monster.piglin.Piglin.class,
@@ -669,8 +670,12 @@ public final class NpcNetherExpedition {
         if (piglin == null) return;
 
         if (!profile.takeItem("minecraft:gold_ingot", 1)) return;
-        ItemEntity gold = new ItemEntity(level, piglin.getX(), piglin.getY() + 0.5D,
-                piglin.getZ(), new ItemStack(Items.GOLD_INGOT));
+        Direction dropDirection = piglin.getDirection();
+        double dropX = piglin.getX() + dropDirection.getStepX() * 0.85D;
+        double dropZ = piglin.getZ() + dropDirection.getStepZ() * 0.85D;
+        ItemEntity gold = new ItemEntity(level, dropX, piglin.getY() + 0.1D,
+                dropZ, new ItemStack(Items.GOLD_INGOT));
+        gold.setDefaultPickUpDelay();
         if (!level.addFreshEntity(gold)) {
             profile.addItem("minecraft:gold_ingot", 1);
             return;

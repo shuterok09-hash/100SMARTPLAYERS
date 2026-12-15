@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.event;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
@@ -41,6 +42,7 @@ import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 
 public final class CommonEvents {
@@ -52,6 +54,14 @@ public final class CommonEvents {
 
     private void processBoundaryWalls() {
         WorldBoundaryWalls.tick();
+    }
+
+    @SubscribeEvent
+    public void onEntityTickPost(EntityTickEvent.Post event) {
+        if (event.getEntity() instanceof net.minecraft.world.entity.monster.hoglin.Hoglin hoglin
+                && !hoglin.level().isClientSide()) {
+            NpcCombatEngagement.retainHoglinBrainTarget(hoglin);
+        }
     }
 
     @SubscribeEvent

@@ -21,6 +21,22 @@ public final class NpcCombatEngagement {
         return engageUnclaimedEnemy(npc, monster);
     }
 
+    /**
+     * Reasserts a deliberate NPC-vs-Hoglin engagement after the Hoglin's own Brain tick.
+     * Vanilla Hoglin sensors only accept players and piglins as candidates, so they can clear
+     * an otherwise valid SmartPlayerEntity target before the NPC's slower scheduled brain runs.
+     */
+    public static void retainHoglinBrainTarget(Hoglin hoglin) {
+        if (hoglin == null || !hoglin.isAlive()) return;
+        LivingEntity mobTarget = hoglin.getTarget();
+        if (!(mobTarget instanceof SmartPlayerEntity npc) || !npc.isAlive()) return;
+        LivingEntity brainTarget = hoglin.getBrain()
+                .getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null);
+        if (brainTarget == null || !brainTarget.isAlive()) {
+            hoglin.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, npc);
+        }
+    }
+
     /** Claims vanilla hostile Enemy implementations, including Brain-driven Hoglins. */
     public static boolean engageUnclaimedEnemy(SmartPlayerEntity npc, Mob enemy) {
         if (npc == null || !npc.isAlive() || enemy == null || !enemy.isAlive()
@@ -32,9 +48,17 @@ public final class NpcCombatEngagement {
             LivingEntity brainTarget = hoglin.getBrain()
                     .getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null);
             if (brainTarget != null && brainTarget.isAlive()) return brainTarget == npc;
+            LivingEntity mobTarget = hoglin.getTarget();
+            if (mobTarget != null && mobTarget.isAlive() && mobTarget != npc) return false;
+
+            // Keep both the Mob target field and the vanilla Brain memory aligned. HoglinAi
+            // validates its ATTACK_TARGET during Brain ticks, so the post-tick hook below
+            // restores this explicit NPC engagement after the vanilla sensor pass.
+            hoglin.setTarget(npc);
             hoglin.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, npc);
-            return hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
-                    .filter(target -> target == npc).isPresent();
+            return hoglin.getTarget() == npc
+                    && hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
+                        .filter(target -> target == npc).isPresent();
         }
 
         LivingEntity currentTarget = enemy.getTarget();
