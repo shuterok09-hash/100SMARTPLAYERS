@@ -395,9 +395,14 @@ public final class NpcSimulation {
             int stackLimit = Math.max(1, new net.minecraft.world.item.ItemStack(item).getMaxStackSize());
             while (remaining > 0) {
                 int count = Math.min(stackLimit, remaining);
-                level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
-                        level, dropX, dropY + 0.25D, dropZ,
-                        new net.minecraft.world.item.ItemStack(item, count)));
+                net.minecraft.world.entity.item.ItemEntity drop =
+                        new net.minecraft.world.entity.item.ItemEntity(level, dropX, dropY + 0.25D,
+                                dropZ, new net.minecraft.world.item.ItemStack(item, count));
+                if (!level.addFreshEntity(drop)) {
+                    // A blocked border or entity-cap rejection must not silently destroy old-life loot.
+                    profile.pendingDeathInventory.put(entry.getKey(), remaining);
+                    return;
+                }
                 remaining -= count;
             }
             profile.pendingDeathInventory.remove(entry.getKey());
@@ -422,8 +427,10 @@ public final class NpcSimulation {
                     }
                 }
                 if (!toolStack.isEmpty()) {
-                    level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
-                            level, dropX, dropY + 0.25D, dropZ, toolStack));
+                    net.minecraft.world.entity.item.ItemEntity drop =
+                            new net.minecraft.world.entity.item.ItemEntity(level, dropX, dropY + 0.25D,
+                                    dropZ, toolStack);
+                    if (!level.addFreshEntity(drop)) return;
                 }
             } catch (RuntimeException ignored) {
                 // Invalid legacy equipment is discarded rather than keeping the death queue stuck forever.
@@ -434,18 +441,23 @@ public final class NpcSimulation {
         }
         if (profile.pendingDeathInventoryStacks != null) {
             for (var stored : new ArrayList<>(profile.pendingDeathInventoryStacks)) {
-                var stack = stored == null ? net.minecraft.world.item.ItemStack.EMPTY : stored.toItemStack();
-                if (!stack.isEmpty()) {
-                    level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
-                            level, dropX, dropY + 0.25D, dropZ, stack));
+                var stack = stored == null ? net.minecraft.world.item.ItemStack.EMPTY
+                        : stored.toItemStack(level.registryAccess());
+                if (stack.isEmpty()) {
+                    profile.pendingDeathInventoryStacks.remove(stored);
+                    continue;
                 }
+                net.minecraft.world.entity.item.ItemEntity drop =
+                        new net.minecraft.world.entity.item.ItemEntity(level, dropX, dropY + 0.25D,
+                                dropZ, stack);
+                if (!level.addFreshEntity(drop)) return;
+                profile.pendingDeathInventoryStacks.remove(stored);
             }
-            profile.pendingDeathInventoryStacks.clear();
         }
-        dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "helmet");
-        dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "chestplate");
-        dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "leggings");
-        dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "boots");
+        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "helmet")) return;
+        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "chestplate")) return;
+        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "leggings")) return;
+        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "boots")) return;
 
         profile.pendingDeathDrops = false;
         profile.pendingDeathInventory.clear();
@@ -453,8 +465,8 @@ public final class NpcSimulation {
         data.changed();
     }
 
-    private static void dropPendingArmor(ServerLevel level, double x, double y, double z,
-                                          NpcProfile profile, String slot) {
+    private static boolean dropPendingArmor(ServerLevel level, double x, double y, double z,
+                                             NpcProfile profile, String slot) {
         String itemId = switch (slot) {
             case "helmet" -> profile.pendingDeathHelmet;
             case "chestplate" -> profile.pendingDeathChestplate;
@@ -478,9 +490,8 @@ public final class NpcSimulation {
         };
         if (itemId != null && !itemId.isBlank()) {
             ItemStack stack = new NpcStoredStack(itemId, 1, payload, damage).toItemStack(level.registryAccess());
-            if (!stack.isEmpty()) {
-                level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level, x, y, z, stack));
-            }
+            if (!stack.isEmpty() && !level.addFreshEntity(
+                    new net.minecraft.world.entity.item.ItemEntity(level, x, y, z, stack))) return false;
         }
         switch (slot) {
             case "helmet" -> {
@@ -505,6 +516,7 @@ public final class NpcSimulation {
             }
             default -> { }
         }
+        return true;
     }
 
     private static void advance(ServerLevel level, SmartPlayersSavedData data, NpcProfile profile) {

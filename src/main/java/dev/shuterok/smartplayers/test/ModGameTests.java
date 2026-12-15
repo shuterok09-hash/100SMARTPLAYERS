@@ -1728,13 +1728,23 @@ public final class ModGameTests {
                             && restoredProfile.pendingDeathDrops,
                     "respawn did not restore survival needs or retain old-life drops");
 
-            // New-life possessions must never enter the pending old-life death-drop queue.
-            restoredProfile.addItem("minecraft:emerald", 2);
-            restoredProfile.equippedTool = "minecraft:stone_pickaxe";
-            restoredProfile.equippedToolDamage = 3;
-            restoredProfile.equippedToolData = "";
+            // GameTest sites are allocated millions of blocks from spawn; temporarily place
+            // this integration scenario inside the small survival border while testing real
+            // ItemEntity insertion. The exact original border is restored in finally below.
+            var worldBorder = level.getWorldBorder();
+            double previousBorderX = worldBorder.getCenterX();
+            double previousBorderZ = worldBorder.getCenterZ();
+            double previousBorderSize = worldBorder.getSize();
+            worldBorder.setCenter(floor.getX() + 0.5D, floor.getZ() + 0.5D);
+            worldBorder.setSize(128.0D);
+            try {
+                // New-life possessions must never enter the pending old-life death-drop queue.
+                restoredProfile.addItem("minecraft:emerald", 2);
+                restoredProfile.equippedTool = "minecraft:stone_pickaxe";
+                restoredProfile.equippedToolDamage = 3;
+                restoredProfile.equippedToolData = "";
 
-            NpcSimulation.materializePendingDeathLoot(level, restoredData, restoredProfile);
+                NpcSimulation.materializePendingDeathLoot(level, restoredData, restoredProfile);
             require(!restoredProfile.pendingDeathDrops
                             && restoredProfile.pendingDeathInventory.isEmpty()
                             && restoredProfile.pendingDeathInventoryStacks.isEmpty(),
@@ -1776,22 +1786,7 @@ public final class ModGameTests {
             require(diamondsAfterRetry == 5,
                     "retrying death-loot materialization duplicated the old-life diamonds");
 
-            // GameTest structures are allocated millions of blocks from spawn, outside the
-            // mod's intentionally small survival-world border. Widen it only during this
-            // synchronous spawn call, then restore the exact live-world border immediately.
-            var worldBorder = level.getWorldBorder();
-            double previousBorderX = worldBorder.getCenterX();
-            double previousBorderZ = worldBorder.getCenterZ();
-            double previousBorderSize = worldBorder.getSize();
-            worldBorder.setCenter(floor.getX() + 0.5D, floor.getZ() + 0.5D);
-            worldBorder.setSize(128.0D);
-            SmartPlayerEntity materialized;
-            try {
-                materialized = NpcSimulation.materializeNpcEntity(level, restoredProfile);
-            } finally {
-                worldBorder.setCenter(previousBorderX, previousBorderZ);
-                worldBorder.setSize(previousBorderSize);
-            }
+            SmartPlayerEntity materialized = NpcSimulation.materializeNpcEntity(level, restoredProfile);
             if (materialized == null) {
                 BlockPos probe = new BlockPos(restoredProfile.x, restoredProfile.y, restoredProfile.z);
                 BlockPos feet = new BlockPos(restoredProfile.x,
@@ -1817,7 +1812,11 @@ public final class ModGameTests {
                     "a second materialization created a duplicate NPC entity");
             materialized.discard();
 
-            helper.succeed();
+                helper.succeed();
+            } finally {
+                worldBorder.setCenter(previousBorderX, previousBorderZ);
+                worldBorder.setSize(previousBorderSize);
+            }
         });
     }
 
