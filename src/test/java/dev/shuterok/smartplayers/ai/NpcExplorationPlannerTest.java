@@ -1,6 +1,6 @@
 package dev.shuterok09.smartplayers.ai;
 
-import dev.shuterok09.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.NpcProfile;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
