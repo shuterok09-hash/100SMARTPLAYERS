@@ -1759,8 +1759,8 @@ public final class ModGameTests {
                     "old-life drop materialization altered the new-life inventory");
 
             net.minecraft.world.phys.AABB dropArea = new net.minecraft.world.phys.AABB(
-                    floor.getX() - 2, level.getMinBuildHeight(), floor.getZ() - 2,
-                    floor.getX() + 3, level.getMaxBuildHeight(), floor.getZ() + 3);
+                    floor.getX() - 2, level.getMinY(), floor.getZ() - 2,
+                    floor.getX() + 3, level.getMaxY(), floor.getZ() + 3);
             java.util.List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dropArea);
             int diamonds = drops.stream().filter(drop -> drop.getItem().is(Items.DIAMOND))
                     .mapToInt(drop -> drop.getItem().getCount()).sum();
