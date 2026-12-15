@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 
 /**
  * Pre-decision preparation for virtual/off-screen NPCs.
