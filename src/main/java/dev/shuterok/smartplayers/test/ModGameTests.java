@@ -1276,6 +1276,14 @@ public final class ModGameTests {
         farmer.structureSites.put("farmstead", "built|" + farmCenter.getX() + "|"
                 + farmCenter.getY() + "|" + farmCenter.getZ());
         farmer.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
+        require(farmer.usedInventorySlots() == NpcProfile.INVENTORY_SLOTS
+                        && farmer.inventoryRoomForItem("minecraft:wheat") == 0
+                        && farmer.inventoryRoomForItem("minecraft:wheat_seeds") == 0,
+                "farm-overflow fixture inventory was not actually full; slots="
+                        + farmer.usedInventorySlots() + ", total=" + farmer.totalItems()
+                        + ", wheatRoom=" + farmer.inventoryRoomForItem("minecraft:wheat")
+                        + ", seedRoom=" + farmer.inventoryRoomForItem("minecraft:wheat_seeds")
+                        + ", inventory=" + farmer.inventory);
         farmer.lastFarmWorkTick = level.getGameTime() - 1_000L;
         require(NpcFarming.workFarm(level, farmer),
                 "full-inventory farmer did not harvest mature wheat");
@@ -1314,6 +1322,17 @@ public final class ModGameTests {
                 require(farmDrops >= 2L,
                         "farm overflow was not dropped as real wheat and seed items; found="
                                 + farmDrops + ", action=" + farmer.lastAction
+                                + ", slots=" + farmer.usedInventorySlots()
+                                + ", total=" + farmer.totalItems()
+                                + ", wheat=" + farmer.countItem("minecraft:wheat")
+                                + ", seeds=" + farmer.countItem("minecraft:wheat_seeds")
+                                + ", wheatRoom=" + farmer.inventoryRoomForItem("minecraft:wheat")
+                                + ", seedRoom=" + farmer.inventoryRoomForItem("minecraft:wheat_seeds")
+                                + ", border=" + level.getWorldBorder().getCenterX() + ","
+                                    + level.getWorldBorder().getCenterZ() + ","
+                                    + level.getWorldBorder().getSize()
+                                + ", farm=" + farmCenter + ", chunkLoaded=" + level.hasChunkAt(farmCenter)
+                                + ", inventory=" + farmer.inventory
                                 + ", pending=" + farmer.structureSites.entrySet().stream()
                                     .filter(entry -> entry.getKey().startsWith("pending_world_drop:"))
                                     .toList()
