@@ -97,6 +97,9 @@ public final class NpcNetherExpedition {
                                                  NpcProfile profile) {
         if (level == null || profile == null || !needsObsidian(profile)
                 || !NpcDimensionPolicy.OVERWORLD.equals(level.dimension().identifier().toString())) return false;
+        long now = level.getGameTime();
+        if (now < readLong(profile, "nether_material_next_action", 0L)) return false;
+        writeLong(profile, "nether_material_next_action", now + 100L);
         BlockPos origin = npc == null ? new BlockPos(profile.x, profile.y, profile.z) : npc.blockPosition();
 
         String ownedWater = sites(profile).getOrDefault("nether_expedition_water", "");

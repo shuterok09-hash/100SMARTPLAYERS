@@ -1086,6 +1086,7 @@ public final class NpcSimulation {
     }
 
     private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {
+        NpcNetherExpedition.preparePortalMaterials(level, null, profile);
         BlockPos portalMaterial = NpcNetherExpedition.findPortalMaterialTarget(
                 level, new BlockPos(profile.x, profile.y, profile.z), profile, 8);
         if (portalMaterial != null) return portalMaterial;

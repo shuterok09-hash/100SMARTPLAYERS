@@ -91,6 +91,7 @@ public final class LiveNpcBrain {
         }
         maintainHunger(level, npc, profile);
         long now = level.getGameTime();
+        NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
         NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
         LivingEntity currentTarget = npc.getTarget();
         if (NpcNetherExpedition.protectsPiglins(profile) && currentTarget instanceof Piglin) {
