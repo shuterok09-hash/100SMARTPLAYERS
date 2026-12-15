@@ -54,6 +54,7 @@ public final class NpcLiveDecisionOrchestrator {
         boolean inventoryHasRoom = goals.inventoryHasRoom();
         NpcDecisionController.Decision goalDecision = NpcDecisionController.decide(
                 profile, now, goals.candidates().toArray(new NpcDecisionController.Candidate[0]));
+        if (NpcDecisionTrace.record(profile, goalDecision, now)) data.changed();
         String selectedTask = goalDecision.taskId();
         BlockPos[] resourceTarget = new BlockPos[1];
 
