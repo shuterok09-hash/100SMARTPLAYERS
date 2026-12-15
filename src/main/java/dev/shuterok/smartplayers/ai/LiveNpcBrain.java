@@ -29,6 +29,7 @@ import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -406,13 +407,45 @@ public final class LiveNpcBrain {
         // Professions are preferences, not job locks: every NPC keeps gathering and surviving.
         BlockPos target = npc.getTargetLog();
         if (target != null && (!level.hasChunkAt(target)
-                || !isTargetResource(level.getBlockState(target), profile))) {
+                || !isTargetResource(level, npc, target, profile))) {
             npc.setTargetLog(null);
             target = null;
         }
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
-            target = NpcNetherExpedition.findPortalMaterialTarget(
+            if (needsAncientDebrisDescent(level, npc, npc.blockPosition(), profile)
+                    && findNearestAncientDebris(level, npc, npc.blockPosition()) != null) {
+                NetherDescentStep descent = findSafeNetherDescentStep(
+                        level, npc, npc.blockPosition(), profile);
+                if (descent == null) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    profile.lastAction = "waiting for a safe loaded Nether descent route to ancient debris";
+                    npc.setNextResourceSearch(level.getGameTime() + 200L);
+                    data.changed();
+                    return;
+                }
+                if (descent.blockToMine() != null) {
+                    target = descent.blockToMine();
+                } else {
+                    BlockPos landing = descent.feetPosition();
+                    Path descentPath = npc.getNavigation().createPath(landing, 0);
+                    if (descentPath != null && descentPath.canReach()) {
+                        moveToPositionIfNeeded(npc, landing, 0.8D);
+                        profile.lastAction = "descending a safe spiral staircase toward ancient debris";
+                        NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                    } else {
+                        npc.getNavigation().stop();
+                        npc.resetNavigationProgress();
+                        profile.lastAction = "waiting for a safe navigable Nether descent step";
+                        NpcTaskPlanner.fail(profile, level.getGameTime());
+                    }
+                    npc.setNextResourceSearch(level.getGameTime() + 20L);
+                    data.changed();
+                    return;
+                }
+            }
+            if (target == null) target = NpcNetherExpedition.findPortalMaterialTarget(
                     level, npc.blockPosition(), profile, SEARCH_RADIUS);
             if (target == null) target = "miner".equals(profile.profession)
                     && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
@@ -435,7 +468,7 @@ public final class LiveNpcBrain {
         Path activePath = npc.getNavigation().getPath();
         BlockPos approach = activePath != null && !npc.getNavigation().isDone()
                 && isAdjacentApproach(activePath.getTarget(), target)
-                ? activePath.getTarget() : findReachableApproach(level, npc, target);
+                ? activePath.getTarget() : findReachableApproach(level, npc, target, profile);
         if (approach == null) {
             npc.rejectTargetLog(target, level.getGameTime() + 200L);
             npc.getNavigation().stop();
@@ -469,6 +502,7 @@ public final class LiveNpcBrain {
         npc.getNavigation().stop();
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
+        boolean descentBlock = isNetherDescentBlockTarget(level, npc, target, profile);
         BlockState state = level.getBlockState(target);
         String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         if (level.destroyBlock(target, false)) {
@@ -480,10 +514,13 @@ public final class LiveNpcBrain {
             NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
             NpcTaskPlanner.complete(profile);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
-            profile.lastAction = "gathered " + blockId;
+            profile.lastAction = descentBlock
+                    ? "cleared a real Nether block for the safe ancient-debris staircase"
+                    : "gathered " + blockId;
             damageTool(npc, profile);
             craftTools(profile);
             equipTool(npc, profile);
+            if (descentBlock) npc.setNextResourceSearch(level.getGameTime() + 1L);
             data.changed();
         }
         npc.setTargetLog(null);
@@ -795,7 +832,10 @@ public final class LiveNpcBrain {
         }
     }
 
-    private static boolean isTargetResource(BlockState state, NpcProfile profile) {
+    private static boolean isTargetResource(ServerLevel level, SmartPlayerEntity npc,
+                                             BlockPos position, NpcProfile profile) {
+        BlockState state = level.getBlockState(position);
+        if (isNetherDescentBlockTarget(level, npc, position, profile)) return true;
         if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
             if ("miner".equals(profile.profession)
@@ -817,9 +857,10 @@ public final class LiveNpcBrain {
                         npc.getMainHandItem().getItem()).toString());
         if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
                 && heldToolTier >= 4
-                && profile.countItem("minecraft:netherite_scrap") < 4) {
+                && profile.countItem("minecraft:ancient_debris")
+                        + profile.countItem("minecraft:netherite_scrap") < 4) {
             BlockPos debris = findNearestAncientDebris(level, npc, origin);
-            if (debris != null) return debris;
+            if (debris != null && origin.getY() <= 24) return debris;
         }
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -873,6 +914,128 @@ public final class LiveNpcBrain {
             }
         }
         return best;
+    }
+
+    private record NetherDescentStep(BlockPos feetPosition, BlockPos blockToMine) {
+    }
+
+    private static boolean needsAncientDebrisDescent(ServerLevel level, SmartPlayerEntity npc,
+                                                     BlockPos origin, NpcProfile profile) {
+        if (level == null || npc == null || origin == null || profile == null
+                || !NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
+                || !"miner".equals(profile.profession)
+                || NpcToolCrafting.tierOf(profile.equippedTool) < 4
+                || origin.getY() <= 24
+                || profile.countItem("minecraft:netherite_upgrade_smithing_template") <= 0
+                || profile.countItem("minecraft:ancient_debris")
+                        + profile.countItem("minecraft:netherite_scrap") >= 4
+                || !NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, origin.getX(), origin.getZ())
+                || !level.hasChunkAt(origin) || !level.hasChunkAt(origin.below())) return false;
+        BlockPos currentFloor = origin.below();
+        BlockState support = level.getBlockState(currentFloor);
+        return support.isFaceSturdy(level, currentFloor, Direction.UP)
+                && level.getFluidState(currentFloor).isEmpty()
+                && !isNetherDescentHazard(support);
+    }
+
+    /**
+     * Builds a one-block-wide, 2x2 spiral staircase through already-loaded natural Nether
+     * rock. The current support and next landing floor are never mined. Headroom is cleared
+     * before the lower feet cell so the NPC always remains on a stable block.
+     */
+    private static NetherDescentStep findSafeNetherDescentStep(ServerLevel level,
+                                                                SmartPlayerEntity npc,
+                                                                BlockPos origin,
+                                                                NpcProfile profile) {
+        if (!needsAncientDebrisDescent(level, npc, origin, profile)) return null;
+
+        Direction[] spiral = {Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH};
+        int preferred = Math.floorMod(origin.getY(), spiral.length);
+        for (int offset = 0; offset < spiral.length; offset++) {
+            Direction direction = spiral[(preferred + offset) % spiral.length];
+            BlockPos feet = origin.relative(direction).below();
+            BlockPos head = feet.above();
+            BlockPos floor = feet.below();
+
+            if (!NpcDimensionPolicy.withinTravelBounds(
+                    NpcDimensionPolicy.NETHER, feet.getX(), feet.getZ())
+                    || !level.hasChunkAt(feet) || !level.hasChunkAt(head)
+                    || !level.hasChunkAt(floor)
+                    || !level.getWorldBorder().isWithinBounds(feet)
+                    || !level.getWorldBorder().isWithinBounds(head)
+                    || !level.getWorldBorder().isWithinBounds(floor)) continue;
+
+            BlockState floorState = level.getBlockState(floor);
+            if (!floorState.isFaceSturdy(level, floor, Direction.UP)
+                    || !level.getFluidState(floor).isEmpty()
+                    || isNetherDescentHazard(floorState)) continue;
+
+            BlockState feetState = level.getBlockState(feet);
+            BlockState headState = level.getBlockState(head);
+            if (!isSafeNetherDescentCell(level, feet, feetState)
+                    || !isSafeNetherDescentCell(level, head, headState)) continue;
+
+            boolean safeSides = true;
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (side == direction || side == direction.getOpposite()) continue;
+                BlockPos sideFeet = feet.relative(side);
+                BlockPos sideHead = head.relative(side);
+                if (!level.hasChunkAt(sideFeet) || !level.hasChunkAt(sideHead)
+                        || isNetherDescentHazard(level.getBlockState(sideFeet))
+                        || isNetherDescentHazard(level.getBlockState(sideHead))
+                        || !level.getFluidState(sideFeet).isEmpty()
+                        || !level.getFluidState(sideHead).isEmpty()) {
+                    safeSides = false;
+                    break;
+                }
+            }
+            if (!safeSides) continue;
+
+            if (!headState.isAir()) return new NetherDescentStep(feet.immutable(), head.immutable());
+            if (!feetState.isAir()) return new NetherDescentStep(feet.immutable(), feet.immutable());
+            return new NetherDescentStep(feet.immutable(), null);
+        }
+        return null;
+    }
+
+    /** Test-facing locator for a loaded, supported and hazard-free descent block. */
+    public static BlockPos findSafeNetherDescentTarget(ServerLevel level, SmartPlayerEntity npc,
+                                                       BlockPos origin, NpcProfile profile) {
+        if (findNearestAncientDebris(level, npc, origin) == null) return null;
+        NetherDescentStep step = findSafeNetherDescentStep(level, npc, origin, profile);
+        return step == null ? null : step.blockToMine();
+    }
+
+    /** Test-facing locator for the next lower feet cell after its doorway has been cleared. */
+    public static BlockPos findSafeNetherDescentPosition(ServerLevel level, SmartPlayerEntity npc,
+                                                         BlockPos origin, NpcProfile profile) {
+        if (findNearestAncientDebris(level, npc, origin) == null) return null;
+        NetherDescentStep step = findSafeNetherDescentStep(level, npc, origin, profile);
+        return step == null || step.blockToMine() != null ? null : step.feetPosition();
+    }
+
+    private static boolean isNetherDescentBlockTarget(ServerLevel level, SmartPlayerEntity npc,
+                                                      BlockPos position, NpcProfile profile) {
+        NetherDescentStep step = findSafeNetherDescentStep(
+                level, npc, npc.blockPosition(), profile);
+        return step != null && step.blockToMine() != null
+                && step.blockToMine().equals(position);
+    }
+
+    private static boolean isSafeNetherDescentCell(ServerLevel level, BlockPos position,
+                                                   BlockState state) {
+        if (!level.getFluidState(position).isEmpty() || isNetherDescentHazard(state)) return false;
+        if (state.isAir()) return true;
+        return state.is(Blocks.NETHERRACK) || state.is(Blocks.BASALT)
+                || state.is(Blocks.BLACKSTONE) || state.is(Blocks.SOUL_SAND)
+                || state.is(Blocks.SOUL_SOIL) || state.is(Blocks.NETHER_QUARTZ_ORE)
+                || state.is(Blocks.NETHER_GOLD_ORE) || state.is(Blocks.GLOWSTONE);
+    }
+
+    private static boolean isNetherDescentHazard(BlockState state) {
+        return state.is(Blocks.MAGMA_BLOCK) || state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE) || state.is(Blocks.LAVA);
     }
 
     /**
@@ -1051,7 +1214,9 @@ public final class LiveNpcBrain {
         }
     }
 
-    private static BlockPos findReachableApproach(ServerLevel level, SmartPlayerEntity npc, BlockPos target) {
+    private static BlockPos findReachableApproach(ServerLevel level, SmartPlayerEntity npc,
+                                                   BlockPos target, NpcProfile profile) {
+        if (isNetherDescentBlockTarget(level, npc, target, profile)) return npc.blockPosition();
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         BlockPos[] approaches = {target.north(), target.south(), target.east(), target.west()};
