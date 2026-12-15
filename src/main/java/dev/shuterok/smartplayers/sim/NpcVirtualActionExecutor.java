@@ -40,19 +40,6 @@ public final class NpcVirtualActionExecutor {
                 level, profile, now, chunkLoaded);
         boolean needsFood = goals.needsFood();
         boolean atHomeDimension = goals.atHomeDimension();
-        boolean needsStarterHome = goals.needsStarterHome();
-        boolean needsFurnishing = goals.needsFurnishing();
-        boolean needsHouseUpgrade = goals.needsHouseUpgrade();
-        boolean needsFacility = goals.needsFacility();
-        boolean constructionInProgress = goals.constructionInProgress();
-        BlockPos enchantingWork = goals.enchantingWork();
-        boolean needsEnchanting = goals.needsEnchanting();
-        BlockPos equipmentWork = goals.equipmentWork();
-        boolean needsEquipmentWork = goals.needsEquipmentWork();
-        BlockPos furnaceWork = goals.furnaceWork();
-        boolean needsSmelting = goals.needsSmelting();
-        BlockPos craftingWork = goals.craftingWork();
-        boolean needsCrafting = goals.needsCrafting();
 
         NpcDecisionController.Decision goalDecision = NpcDecisionController.decide(
                 profile, now, goals.candidates().toArray(new NpcDecisionController.Candidate[0]));
