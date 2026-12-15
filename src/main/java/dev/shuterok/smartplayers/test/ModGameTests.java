@@ -1184,8 +1184,16 @@ public final class ModGameTests {
 
         try {
             require(level.addFreshEntity(npc), "server rejected food route NPC");
+            NpcPathfindingEngine.RoutePreviewResult blockedPreview =
+                    NpcPathfindingEngine.previewRouteResult(level, npc, profile, blockedCrop);
+            require(!blockedPreview.deferred() && !blockedPreview.reachable(),
+                    "bedrock cage unexpectedly exposes a real crop worksite; preview=" + blockedPreview
+                            + ", crop=" + blockedCrop + ", west=" + level.getBlockState(blockedCrop.west())
+                            + ", east=" + level.getBlockState(blockedCrop.east())
+                            + ", north=" + level.getBlockState(blockedCrop.north())
+                            + ", south=" + level.getBlockState(blockedCrop.south()));
             NpcPathfindingEngine.RoutePreviewResult reachablePreview =
-                    NpcPathfindingEngine.previewPositionRouteResult(level, npc, profile, reachableCrop);
+                    NpcPathfindingEngine.previewRouteResult(level, npc, profile, reachableCrop);
             require(reachablePreview.reachable(),
                     "food test fixture's farther wheat is not reachable by A*: deferred="
                             + reachablePreview.deferred() + ", npc=" + npc.blockPosition()
@@ -1197,7 +1205,11 @@ public final class ModGameTests {
                     level, npc, profile, data, level.getGameTime(), "food", true);
             require(result.status() == NpcActionExecutor.Status.RUNNING,
                     "food executor did not begin travelling to a reachable crop: "
-                            + result.status() + " / " + result.reason());
+                            + result.status() + " / " + result.reason()
+                            + ", contract=" + result.contract()
+                            + ", lastAction=" + profile.lastAction
+                            + ", blockedRejected=" + npc.isRejectedTargetLog(blockedCrop, level.getGameTime())
+                            + ", reachableRejected=" + npc.isRejectedTargetLog(reachableCrop, level.getGameTime()));
             require(result.contract() != null
                             && reachableCrop.equals(result.contract().worksite()),
                     "food planner committed to the nearest unreachable crop instead of the reachable one; "
