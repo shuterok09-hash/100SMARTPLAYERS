@@ -110,6 +110,26 @@ public record NpcVirtualGoalAvailability(
                 needsCrafting, enchantingWork, equipmentWork, furnaceWork, craftingWork, candidates);
     }
 
+    public BlockPos stationWorksite(String taskId) {
+        return switch (taskId) {
+            case "crafting" -> craftingWork;
+            case "smelting" -> furnaceWork;
+            case "equipment_work" -> equipmentWork;
+            case "enchanting" -> enchantingWork;
+            default -> null;
+        };
+    }
+
+    public boolean stationEligible(String taskId) {
+        return switch (taskId) {
+            case "crafting" -> needsCrafting;
+            case "smelting" -> needsSmelting;
+            case "equipment_work" -> needsEquipmentWork;
+            case "enchanting" -> needsEnchanting;
+            default -> false;
+        };
+    }
+
     private static BlockPos immutable(BlockPos position) {
         return position == null ? null : position.immutable();
     }
