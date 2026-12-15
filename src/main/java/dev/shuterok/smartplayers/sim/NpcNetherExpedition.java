@@ -472,7 +472,8 @@ public final class NpcNetherExpedition {
                     if (!level.hasChunkAt(chestPos)) continue;
                     var state = level.getBlockState(chestPos);
                     if (!state.is(Blocks.CHEST) && !state.is(Blocks.TRAPPED_CHEST)) continue;
-                    if (level.structureManager().getStructureWithPieceAt(chestPos, structure) == null) continue;
+                    if (level.structureManager().getStructureWithPieceAt(
+                            chestPos.getX(), chestPos.getY(), chestPos.getZ(), structure) == null) continue;
                     if (!(level.getBlockEntity(chestPos) instanceof ChestBlockEntity chest)) continue;
 
                     // This is the same lazy vanilla loot-table roll used when a player opens
