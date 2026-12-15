@@ -16,6 +16,20 @@ public final class NpcBiomeResources {
         return (separator >= 0 ? biomeId.substring(separator + 1) : biomeId).toLowerCase(java.util.Locale.ROOT);
     }
 
+    public static String sugarCaneForBiome(String biomeId) {
+        String biome = path(biomeId);
+        return biome.contains("river") || biome.contains("swamp") || biome.contains("jungle")
+                || biome.contains("desert") || biome.contains("beach") || biome.contains("ocean")
+                ? "minecraft:sugar_cane" : "";
+    }
+
+    public static boolean hasLeatherSourceForBiome(String biomeId) {
+        String biome = path(biomeId);
+        return biome.contains("plains") || biome.contains("forest") || biome.contains("meadow")
+                || biome.contains("savanna") || biome.contains("jungle")
+                || biome.contains("swamp") || biome.contains("taiga");
+    }
+
     public static String logForBiome(String biomeId) {
         String biome = path(biomeId);
         if (biome.contains("mangrove")) return "minecraft:mangrove_log";

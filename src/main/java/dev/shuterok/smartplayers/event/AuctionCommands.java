@@ -7,9 +7,11 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.serialization.JsonOps;
+import net.minecraft.resources.RegistryOps;
 import dev.shuterok.smartplayers.data.AuctionListing;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.market.NpcMarketEconomy;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -97,18 +99,40 @@ public final class AuctionCommands {
             return 0;
         }
 
-        String encoded;
-        try {
-            encoded = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, held.copy()).getOrThrow().toString();
-        } catch (RuntimeException exception) {
-            source.sendFailure(Component.literal("Не удалось сериализовать предмет."));
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
+        long fee = NpcMarketEconomy.listingFee(price);
+        if (data.getBalance(player.getUUID()) < fee || !data.withdraw(player.getUUID(), fee)) {
+            source.sendFailure(Component.literal("Недостаточно денег для комиссии размещения: " + fee + " coins."));
             return 0;
         }
 
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(player.level().getServer());
-        long id = data.createListing(player.getUUID().toString(), player.getName().getString(), encoded, price);
+        String encoded;
+        try {
+            encoded = ItemStack.CODEC.encodeStart(
+                    RegistryOps.create(JsonOps.INSTANCE, player.level().registryAccess()),
+                    held.copy()).getOrThrow().toString();
+        } catch (RuntimeException exception) {
+            data.addBalance(player.getUUID(), fee);
+            source.sendFailure(Component.literal("Не удалось сериализовать предмет; комиссия возвращена."));
+            return 0;
+        }
+
+        var settlement = data.playerClan(player.getUUID());
+        String settlementId = settlement == null ? "" : settlement.id;
+        long now = player.level().getGameTime();
+        long id = data.createListing(player.getUUID().toString(), player.getName().getString(),
+                encoded, price, now, NpcMarketEconomy.LISTING_LIFETIME_TICKS, settlementId, fee);
+        if (id < 0L) {
+            data.addBalance(player.getUUID(), fee);
+            source.sendFailure(Component.literal("Не удалось создать лот; комиссия возвращена."));
+            return 0;
+        }
+        String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(held.getItem()).toString();
+        NpcMarketEconomy.recordSupply(data, itemId, held.getCount(), now);
         player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-        source.sendSuccess(() -> Component.literal("Лот #" + id + " выставлен за " + price + " coins."), false);
+        source.sendSuccess(() -> Component.literal("Лот #" + id + " выставлен за " + price
+                + " coins; комиссия " + fee + ", срок 7 игровых дней."), false);
         return 1;
     }
 
@@ -127,7 +151,8 @@ public final class AuctionCommands {
 
         ItemStack stack;
         try {
-            stack = ItemStack.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(listing.stackData)).getOrThrow();
+            stack = ItemStack.CODEC.parse(RegistryOps.create(JsonOps.INSTANCE, buyer.level().registryAccess()),
+                    JsonParser.parseString(listing.stackData)).getOrThrow();
         } catch (RuntimeException exception) {
             source.sendFailure(Component.literal("Лот повреждён; покупка отменена."));
             return 0;
@@ -144,21 +169,29 @@ public final class AuctionCommands {
             source.sendFailure(Component.literal("Лот уже недоступен; деньги возвращены."));
             return 0;
         }
+        long proceeds = NpcMarketEconomy.sellerProceeds(listing.price);
         NpcProfile npcSeller = data.profile(listing.sellerUuid);
         if (npcSeller != null) {
-            npcSeller.coins = SmartPlayersSavedData.saturatingAdd(
-                    npcSeller.coins, listing.price, Long.MAX_VALUE / 2L);
-            data.changed();
+            data.addNpcCoins(npcSeller.uuid, proceeds);
         } else {
             try {
                 UUID sellerId = UUID.fromString(listing.sellerUuid);
-                data.addBalance(sellerId, listing.price);
+                data.addBalance(sellerId, proceeds);
+                data.addMailboxMessage(listing.sellerUuid, "Продан лот #" + listing.id + ": "
+                        + stack.getCount() + "x " + stack.getHoverName().getString()
+                        + "; после комиссии начислено " + proceeds + " coins.");
             } catch (IllegalArgumentException ignored) {
             }
         }
 
+        NpcMarketEconomy.recordTrade(data,
+                net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),
+                stack.getCount(), buyer.level().getGameTime());
         deliverOrMailbox(data, buyer, stack);
-        source.sendSuccess(() -> Component.literal("Ты купил лот #" + id + " за " + listing.price + " coins."), false);
+        data.addMailboxMessage(buyer.getUUID().toString(), "Покупка лота #" + id
+                + " завершена за " + listing.price + " coins.");
+        source.sendSuccess(() -> Component.literal("Ты купил лот #" + id + " за " + listing.price
+                + " coins; комиссия продавца " + (listing.price - proceeds) + " coins."), false);
         return 1;
     }
 

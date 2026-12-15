@@ -22,6 +22,21 @@ public final class NpcToolCrafting {
 
     public static boolean craftBestTool(NpcProfile profile) {
         if (profile == null) return false;
+
+        // The enchanting-table chain needs a real mining tool, not the NPC's preferred
+        // profession tool. Keep the pickaxe equipped while the committed material task
+        // is active; the previous axe/hoe/sword is stored and restored later by role.
+        if (NpcRecipeCrafting.needsDiamonds(profile)) {
+            if (preparePickaxe(profile, 3)) return true;
+            if (!canMineIronOre(profile.equippedTool) && preparePickaxe(profile, 2)) return true;
+            if (isPickaxe(profile.equippedTool)) return true;
+            if (preparePickaxe(profile, 1)) return true;
+        }
+        if (NpcRecipeCrafting.needsObsidian(profile)) {
+            if (preparePickaxe(profile, 4)) return true;
+            if (isPickaxe(profile.equippedTool)) return true;
+        }
+
         String suffix = preferredToolSuffix(profile.profession);
         if (suffix.isBlank()) return false;
 
@@ -282,5 +297,135 @@ public final class NpcToolCrafting {
 
     public static int tierOf(String itemId) {
         return tier(itemId);
+    }
+
+    /** True only for actual pickaxe item IDs; a diamond axe is not a mining pickaxe. */
+    public static boolean isPickaxe(String itemId) {
+        return itemId != null && itemId.endsWith("_pickaxe") && tier(itemId) > 0;
+    }
+
+    /** Vanilla harvest tier checks for the resources in the autonomous enchanting chain. */
+    public static boolean canMineStone(String itemId) {
+        return isPickaxe(itemId) && tier(itemId) >= 1;
+    }
+
+    public static boolean canMineIronOre(String itemId) {
+        return isPickaxe(itemId) && tier(itemId) >= 2;
+    }
+
+    public static boolean canMineDiamondOre(String itemId) {
+        return isPickaxe(itemId) && tier(itemId) >= 3;
+    }
+
+    public static boolean canMineObsidian(String itemId) {
+        return isPickaxe(itemId) && tier(itemId) >= 4;
+    }
+
+    /** Counts both the equipped tool and component-preserving inventory tools. */
+    public static boolean hasPickaxeAtTier(NpcProfile profile, int minimumTier) {
+        if (profile == null || minimumTier < 1 || minimumTier > 5) return false;
+        if (isPickaxe(profile.equippedTool)
+                && tier(profile.equippedTool) >= minimumTier
+                && profile.equippedToolDamage < maxDurability(profile.equippedTool)) return true;
+
+        if (profile.richInventory != null) {
+            for (NpcStoredStack stored : profile.richInventory) {
+                if (stored == null || !stored.isValid() || !isPickaxe(stored.itemId)
+                        || tier(stored.itemId) < minimumTier) continue;
+                ItemStack stack = stored.toItemStack();
+                if (!stack.isEmpty() && (!stack.isDamageableItem()
+                        || stack.getDamageValue() < stack.getMaxDamage() - 1)) return true;
+            }
+        }
+        if (profile.inventory != null) {
+            for (Map.Entry<String, Integer> entry : profile.inventory.entrySet()) {
+                if (entry.getValue() != null && entry.getValue() > 0
+                        && isPickaxe(entry.getKey()) && tier(entry.getKey()) >= minimumTier) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Temporarily equips the best available pickaxe of the requested tier.
+     * It consumes only real recipe materials and preserves the previous tool's
+     * damage/components in the NPC inventory.
+     */
+    public static boolean preparePickaxe(NpcProfile profile, int minimumTier) {
+        if (profile == null || minimumTier < 1 || minimumTier > 5) return false;
+        if (isPickaxe(profile.equippedTool)
+                && tier(profile.equippedTool) >= minimumTier
+                && profile.equippedToolDamage < maxDurability(profile.equippedTool)) return true;
+
+        // Prefer a collected component-bearing ItemStack so enchantments and durability
+        // survive a temporary profession-tool swap.
+        int bestRichIndex = -1;
+        int bestRichTier = 0;
+        if (profile.richInventory != null) {
+            for (int index = 0; index < profile.richInventory.size(); index++) {
+                NpcStoredStack stored = profile.richInventory.get(index);
+                if (stored == null || !stored.isValid() || !isPickaxe(stored.itemId)) continue;
+                int candidateTier = tier(stored.itemId);
+                if (candidateTier < minimumTier || candidateTier <= bestRichTier) continue;
+                ItemStack candidate = stored.toItemStack();
+                if (candidate.isEmpty() || (candidate.isDamageableItem()
+                        && candidate.getDamageValue() >= candidate.getMaxDamage() - 1)) continue;
+                bestRichIndex = index;
+                bestRichTier = candidateTier;
+            }
+        }
+        if (bestRichIndex >= 0) {
+            NpcStoredStack selected = profile.richInventory.remove(bestRichIndex);
+            returnEquippedTool(profile);
+            profile.equippedTool = selected.itemId;
+            profile.equippedToolData = selected.stackData;
+            profile.equippedToolDamage = selected.toItemStack().getDamageValue();
+            profile.lastAction = "temporarily equipped collected " + selected.itemId
+                    + " for the enchanting-material task";
+            return true;
+        }
+
+        // Plain inventory pickaxes have no component payload, but are still real tools.
+        String bestSimpleId = "";
+        int bestSimpleTier = 0;
+        if (profile.inventory != null) {
+            for (Map.Entry<String, Integer> entry : profile.inventory.entrySet()) {
+                String itemId = entry.getKey();
+                if (entry.getValue() == null || entry.getValue() <= 0
+                        || !isPickaxe(itemId)) continue;
+                int candidateTier = tier(itemId);
+                if (candidateTier >= minimumTier && candidateTier > bestSimpleTier) {
+                    bestSimpleId = itemId;
+                    bestSimpleTier = candidateTier;
+                }
+            }
+        }
+        if (!bestSimpleId.isBlank() && profile.takeItem(bestSimpleId, 1)) {
+            returnEquippedTool(profile);
+            profile.equippedTool = bestSimpleId;
+            profile.equippedToolData = "";
+            profile.equippedToolDamage = 0;
+            profile.lastAction = "temporarily equipped collected " + bestSimpleId
+                    + " for the enchanting-material task";
+            return true;
+        }
+
+        int currentPickaxeTier = isPickaxe(profile.equippedTool) ? tier(profile.equippedTool) : 0;
+        for (String material : MATERIAL_TIERS) {
+            int candidateTier = tier("minecraft:" + material + "_pickaxe");
+            if (candidateTier < minimumTier || candidateTier <= currentPickaxeTier) continue;
+            if (profile.equippedTool != null && !profile.equippedTool.isBlank()
+                    && !profile.hasFreeInventorySlot()) return false;
+            if (!craftRecipe(profile, material, "pickaxe")) continue;
+
+            String candidate = "minecraft:" + material + "_pickaxe";
+            returnEquippedTool(profile);
+            profile.equippedTool = candidate;
+            profile.equippedToolDamage = 0;
+            profile.equippedToolData = "";
+            profile.lastAction = "crafted " + candidate + " from stored materials for the enchanting-material task";
+            return true;
+        }
+        return false;
     }
 }

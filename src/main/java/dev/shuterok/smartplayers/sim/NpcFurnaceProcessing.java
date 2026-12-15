@@ -6,12 +6,11 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 
-/**
- * Moves real raw ores, fuel and ingots through the actual home furnace.
- * FurnaceBlockEntity.serverTick remains responsible for all smelting time and recipes.
- */
+/** Real furnace and blast-furnace processing using the vanilla block-entity tick. */
 public final class NpcFurnaceProcessing {
     private static final int INPUT_SLOT = 0;
     private static final int FUEL_SLOT = 1;
@@ -20,8 +19,20 @@ public final class NpcFurnaceProcessing {
     private NpcFurnaceProcessing() {
     }
 
+    public static BlockPos workPosition(ServerLevel level, NpcProfile profile) {
+        BlockPos blast = smithyBlastFurnacePosition(profile);
+        if (blast != null && level != null && level.hasChunkAt(blast)
+                && level.getBlockState(blast).is(Blocks.BLAST_FURNACE)) {
+            return NpcSettlementBuilder.facilityWorkPosition(profile, "smithy");
+        }
+        if (homeFurnacePosition(level, profile) != null) {
+            return NpcHomeFurnishing.furnaceWorkPosition(profile);
+        }
+        return null;
+    }
+
     public static boolean canProgress(ServerLevel level, NpcProfile profile) {
-        FurnaceBlockEntity furnace = furnace(level, profile);
+        AbstractFurnaceBlockEntity furnace = furnace(level, profile);
         if (furnace == null) return false;
         ItemStack result = furnace.getItem(RESULT_SLOT);
         if (!result.isEmpty()) {
@@ -37,17 +48,14 @@ public final class NpcFurnaceProcessing {
         return false;
     }
 
-    /** Performs one inventory transfer; vanilla processes the furnace over ordinary server ticks. */
     public static boolean workAtHomeFurnace(ServerLevel level, NpcProfile profile) {
-        FurnaceBlockEntity furnace = furnace(level, profile);
+        AbstractFurnaceBlockEntity furnace = furnace(level, profile);
         if (furnace == null) return false;
 
         ItemStack output = furnace.getItem(RESULT_SLOT);
         if (!output.isEmpty()) {
             String outputId = BuiltInRegistries.ITEM.getKey(output.getItem()).toString();
             int transferCount = output.getCount();
-            // Credit the saved inventory before touching the furnace result slot. If the
-            // capacity check or add fails, the real vanilla output remains in place.
             if (profile.canAddItem(outputId, transferCount)) {
                 int before = profile.countItem(outputId);
                 profile.addItem(outputId, transferCount);
@@ -56,10 +64,8 @@ public final class NpcFurnaceProcessing {
                     ItemStack remainder = output.copy();
                     remainder.shrink(transferCount);
                     furnace.setItem(RESULT_SLOT, remainder.isEmpty() ? ItemStack.EMPTY : remainder);
-                    furnace.setChanged();
-                    level.sendBlockUpdated(furnace.getBlockPos(), furnace.getBlockState(),
-                            furnace.getBlockState(), 3);
-                    profile.lastAction = "collected smelted " + outputId + " from the home furnace";
+                    update(level, furnace);
+                    profile.lastAction = "collected smelted " + outputId + " from a real settlement furnace";
                     return true;
                 }
                 if (accepted > 0) profile.takeItem(outputId, accepted);
@@ -74,10 +80,8 @@ public final class NpcFurnaceProcessing {
                 if (!stack.isEmpty() && furnace.canPlaceItem(INPUT_SLOT, stack)
                         && profile.takeItem(raw, stack.getCount())) {
                     furnace.setItem(INPUT_SLOT, stack);
-                    furnace.setChanged();
-                    level.sendBlockUpdated(furnace.getBlockPos(), furnace.getBlockState(),
-                            furnace.getBlockState(), 3);
-                    profile.lastAction = "loaded " + raw + " into the real home furnace";
+                    update(level, furnace);
+                    profile.lastAction = "loaded " + raw + " into a real vanilla furnace";
                     return true;
                 }
             }
@@ -91,10 +95,8 @@ public final class NpcFurnaceProcessing {
                 if (!stack.isEmpty() && furnace.canPlaceItem(FUEL_SLOT, stack)
                         && profile.takeItem(fuelId, 1)) {
                     furnace.setItem(FUEL_SLOT, stack);
-                    furnace.setChanged();
-                    level.sendBlockUpdated(furnace.getBlockPos(), furnace.getBlockState(),
-                            furnace.getBlockState(), 3);
-                    profile.lastAction = "fuelled the real home furnace with " + fuelId;
+                    update(level, furnace);
+                    profile.lastAction = "fuelled a real settlement furnace with " + fuelId;
                     return true;
                 }
             }
@@ -102,30 +104,70 @@ public final class NpcFurnaceProcessing {
         return false;
     }
 
-    private static FurnaceBlockEntity furnace(ServerLevel level, NpcProfile profile) {
-        if (level == null || profile == null || !profile.homeBuilt || !profile.homeFurnished
+    private static AbstractFurnaceBlockEntity furnace(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || !profile.homeBuilt
                 || !NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                     level.dimension().identifier().toString())) return null;
-        String state = profile.structureSites == null ? ""
-                : profile.structureSites.getOrDefault("home_furnace", "");
-        if (!state.startsWith("built|")) return null;
+
+        BlockPos blast = smithyBlastFurnacePosition(profile);
+        if (blast != null && level.hasChunkAt(blast)
+                && level.getBlockState(blast).is(Blocks.BLAST_FURNACE)
+                && level.getBlockEntity(blast) instanceof AbstractFurnaceBlockEntity blockEntity) {
+            return blockEntity;
+        }
+
+        BlockPos home = homeFurnacePosition(level, profile);
+        if (home != null && level.getBlockEntity(home) instanceof FurnaceBlockEntity furnace) return furnace;
+        return null;
+    }
+
+    private static BlockPos smithyBlastFurnacePosition(NpcProfile profile) {
+        BlockPos base = NpcSettlementBuilder.facilityPosition(profile, "smithy");
+        return base == null ? null : base.offset(-1, 1, -1);
+    }
+
+    private static BlockPos homeFurnacePosition(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || !profile.homeFurnished
+                || profile.structureSites == null
+                || !profile.structureSites.getOrDefault("home_furnace", "").startsWith("built|")) return null;
         BlockPos position = NpcHomeFurnishing.furnacePosition(profile);
         if (position == null || !level.hasChunkAt(position)
-                || !level.getBlockState(position).is(net.minecraft.world.level.block.Blocks.FURNACE)) return null;
-        return level.getBlockEntity(position) instanceof FurnaceBlockEntity furnace ? furnace : null;
+                || !level.getBlockState(position).is(Blocks.FURNACE)) return null;
+        return position;
+    }
+
+    private static void update(ServerLevel level, AbstractFurnaceBlockEntity furnace) {
+        furnace.setChanged();
+        level.sendBlockUpdated(furnace.getBlockPos(), furnace.getBlockState(),
+                furnace.getBlockState(), 3);
     }
 
     private static int countSmeltable(NpcProfile profile) {
         return profile.countItem("minecraft:raw_iron")
                 + profile.countItem("minecraft:raw_gold")
-                + profile.countItem("minecraft:raw_copper");
+                + profile.countItem("minecraft:raw_copper")
+                + profile.countItem("minecraft:ancient_debris");
     }
 
     private static String nextSmeltable(NpcProfile profile) {
         if (profile.countItem("minecraft:raw_iron") > 0) return "minecraft:raw_iron";
         if (profile.countItem("minecraft:raw_gold") > 0) return "minecraft:raw_gold";
         if (profile.countItem("minecraft:raw_copper") > 0) return "minecraft:raw_copper";
+        if (profile.countItem("minecraft:ancient_debris") > 0) return "minecraft:ancient_debris";
         return "";
+    }
+
+    /**
+     * Lets an NPC with stored raw iron gather real coal when its home furnace cannot
+     * smelt the iron needed for a diamond-mining pickaxe. Already loaded fuel is respected.
+     */
+    public static boolean needsCoalForStoredIron(ServerLevel level, NpcProfile profile) {
+        AbstractFurnaceBlockEntity furnace = furnace(level, profile);
+        if (furnace == null || profile == null) return false;
+        boolean rawIronPending = profile.countItem("minecraft:raw_iron") > 0
+                || furnace.getItem(INPUT_SLOT).is(Items.RAW_IRON);
+        if (!rawIronPending || profile.countItem("minecraft:iron_ingot") >= 3) return false;
+        return furnace.getItem(FUEL_SLOT).isEmpty() && !hasFuel(profile);
     }
 
     private static boolean hasFuel(NpcProfile profile) {
@@ -143,6 +185,7 @@ public final class NpcFurnaceProcessing {
             case "minecraft:raw_iron" -> Items.RAW_IRON;
             case "minecraft:raw_gold" -> Items.RAW_GOLD;
             case "minecraft:raw_copper" -> Items.RAW_COPPER;
+            case "minecraft:ancient_debris" -> Items.ANCIENT_DEBRIS;
             default -> Items.AIR;
         };
     }

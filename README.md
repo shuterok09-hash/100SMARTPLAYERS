@@ -21,7 +21,7 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 ## Current implemented systems
 
 ### NPC population and identity
-- Creates 100 persistent NPC profiles with independently randomized X/Z coordinates in a 1000×1000 world area.
+- Creates 100 persistent NPC profiles with independently randomized X/Z coordinates inside the centered 2000×2000 Overworld play area.
 - Forms small random starter groups, including solo NPCs. Starter groups are deliberately separate from clans.
 - Assigns preferred play styles (lumberjack, miner, farmer, hunter, builder and trader); these influence priorities but do not lock NPCs out of other survival activities.
 - Persists NPC identity, health, hunger, inventory, profession, home, wallet, social state and commands.
@@ -29,8 +29,17 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 ### Survival and AI
 - Live NPCs navigate, gather logs, forage crops and berries, replant harvested crops on existing farmland, hunt animals when food is low, fight hostiles and build basic wooden shelters. They craft and upgrade armor from real inventory materials; armor reduces damage and wears down in combat.
 - Preferred play styles influence resource priorities; NPCs craft tools from real inventory materials, upgrade from wood to stone, iron, diamond and netherite, and tools wear out with use.
-- Off-screen profiles continue a bounded simulation for needs, movement, clan combat and economy without force-generating unloaded chunks. Their virtual gathering uses the seed-derived biome at their current coordinates (for example, desert NPCs do not conjure oak logs).
+- Off-screen profiles continue a bounded simulation for needs, movement, clan combat and economy without force-generating unloaded chunks. Their virtual gathering uses the seed-derived biome at their current coordinates (for example, desert NPCs do not conjure oak logs). Portal transit and Nether expeditions stay attached to real NPC entities; when a required chunk is not naturally loaded, the expedition waits instead of force-loading terrain.
 - NPCs can be ordered to follow, guard a position, stay or return to autonomous behavior. Tool and armor durability are saved and death drops preserve remaining durability.
+
+### Nether and equipment progression
+- The centered Overworld remains 2000×2000 blocks. NPC travel is limited to the Overworld and the vanilla Nether; End travel is rejected, End structure searches are not used, and physical boundary walls are Overworld-only.
+- A prepared NPC with a furnished home, a diamond-or-better pickaxe, food and safe health can gather portal supplies, assemble a real obsidian frame, ignite it with real flint and steel, and physically enter the vanilla Nether portal. The expedition phase, dimension and coordinates are persisted so the NPC can return through a real portal.
+- Nether travel waypoints are checked against loaded terrain, the ±120 NPC coordinate envelope, lava and fluids, magma/fire, safe floor/headroom, nearby hostile mobs and biome risk. Structure searches are bounded to the Nether travel envelope; they do not scan outside the map or request chunks beyond it.
+- Fortresses and bastions are queried through vanilla structure data. NPCs search loaded structure sections and loot genuine structure chests using their vanilla loot tables. Piglin bartering uses a real gold-ingot item entity and the Piglin's vanilla pickup/barter behavior.
+- Nether miners can descend safely toward ancient debris, process it through vanilla smelting, craft netherite ingots from scrap and gold using the vanilla recipe manager, and upgrade diamond equipment at a real smithing table using a real template and ingot. Live combat uses real hostile entities and vanilla bow/arrow projectiles.
+- NPCs prepare an enchanting hall from real materials: they gather sugar cane and leather, craft paper and books at a real crafting station through the loaded vanilla recipe manager, turn their actual wood planks and books into all 15 bookshelves, and craft the enchanting table from the vanilla diamond/obsidian/book recipe. The hall builder consumes all 15 shelves and the crafted table (not an outdated eight-shelf budget). NPC enchanting then uses the real table, three lapis lazuli and three experience levels. Vanilla enchantment selection is retained; professions prioritize the equipment most useful to their role. Enchanted books are stored as real component-bearing ItemStacks and applied through the NPC smithy.
+- Anvils support compatible enchanted books, equipment merging and material-backed repair. Enchantments, item components and durability are serialized with the actual ItemStack data and retained through save/load and death-drop handling.
 
 ### Groups, relations and clans
 - NPC-to-NPC and NPC-to-player relationship scores.
@@ -83,8 +92,9 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
   /sp map sync
 
 ## Tests
-JUnit 5 tests cover inventory accounting, food/profession classification, independent group and clan membership, symmetric bounded relationships, hostile clan diplomacy, Unicode clan names and independent clan seeding.
+JUnit 5 tests cover inventory accounting, food/profession classification, independent group and clan membership, symmetric bounded relationships, hostile clan diplomacy, Unicode clan names, independent clan seeding, End exclusion, Nether expedition readiness, bounded structure-search radius and biome-risk routing. NeoForge GameTests cover the vanilla paper/book/bookshelf/enchanting-table recipe chain and full hall material consumption, enchanting, anvil repair for wooden and stone tools, Nether portal construction, structure bounds, Piglin barter, safe ancient-debris descent, combat and death/respawn recovery.
 Run: ./gradlew test
+Full CI: ./gradlew clean build && ./gradlew runGameTestServer
 
 ## Development status
-This is an actively developed project. The current branch contains a working foundation and several integrated game systems, but it should not be described as a fully feature-complete simulation until remaining gameplay depth and in-game integration have been validated. Always test new releases in a backup world.
+This is an actively developed project. Stage 2 now has integrated Nether travel, vanilla structure/loot interactions, enchanting and equipment progression, but it remains a development build. Validate it in a backup world and run long-duration tests for portal recovery, deaths, chunk unload/reload and NPC population stability before treating it as release-ready.

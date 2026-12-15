@@ -3,11 +3,15 @@ package dev.shuterok.smartplayers.test;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
+import dev.shuterok.smartplayers.ai.NpcRangedCombat;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcRespawnManager;
+import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
+import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import dev.shuterok.smartplayers.sim.NpcFarming;
@@ -17,6 +21,7 @@ import dev.shuterok.smartplayers.sim.NpcSimulation;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
 import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
+import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.core.registries.Registries;
@@ -49,6 +54,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.hoglin.Hoglin;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.monster.Ghast;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.CropBlock;
@@ -88,6 +97,12 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_RETALIATION =
             TEST_FUNCTIONS.register("npc_combat_retaliation", () -> ModGameTests::verifyCombatRetaliation);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RANGED_COMBAT =
+            TEST_FUNCTIONS.register("npc_ranged_combat", () -> ModGameTests::verifyRangedCombat);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_EXPERIENCE =
+            TEST_FUNCTIONS.register("npc_combat_experience", () -> ModGameTests::verifyCombatExperience);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMANDS =
             TEST_FUNCTIONS.register("command_registration", () -> ModGameTests::verifyCommands);
 
@@ -112,6 +127,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_ENCHANTING =
             TEST_FUNCTIONS.register("npc_enchanting_progression", () -> ModGameTests::verifyEnchantingProgression);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_ENCHANTING_MATERIALS =
+            TEST_FUNCTIONS.register("npc_enchanting_material_crafting", () -> ModGameTests::verifyEnchantingMaterialCrafting);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_EQUIPMENT =
             TEST_FUNCTIONS.register("npc_equipment_anvil_smithing", () -> ModGameTests::verifyEquipmentProgression);
 
@@ -120,6 +138,15 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_PORTAL =
             TEST_FUNCTIONS.register("npc_vanilla_nether_portal_frame", () -> ModGameTests::verifyVanillaNetherPortalFrame);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_STRUCTURE_SCOUTING =
+            TEST_FUNCTIONS.register("npc_nether_structure_bounds", () -> ModGameTests::verifyNetherStructureBounds);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_PIGLIN_BARTER =
+            TEST_FUNCTIONS.register("npc_nether_piglin_barter", () -> ModGameTests::verifyNetherPiglinBarter);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_DEBRIS_DESCENT =
+            TEST_FUNCTIONS.register("npc_nether_safe_debris_descent", () -> ModGameTests::verifyNetherSafeDebrisDescent);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
             TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
@@ -175,6 +202,8 @@ public final class ModGameTests {
         registerTest(event, "world_population", POPULATION, data);
         registerTest(event, "npc_entity_spawn", ENTITY, data);
         registerTest(event, "npc_combat_retaliation", COMBAT_RETALIATION, data);
+        registerTest(event, "npc_ranged_combat", RANGED_COMBAT, data);
+        registerTest(event, "npc_combat_experience", COMBAT_EXPERIENCE, data);
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
@@ -193,13 +222,20 @@ public final class ModGameTests {
         TestData<Holder<TestEnvironmentDefinition<?>>> deathRespawnData = new TestData<>(
                 environment, Identifier.withDefaultNamespace("empty"), 1_500, 0, true
         );
+        TestData<Holder<TestEnvironmentDefinition<?>>> netherBarterData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
+        );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
+        registerTest(event, "npc_enchanting_material_crafting", NPC_ENCHANTING_MATERIALS, equipmentData);
         registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, equipmentData);
         registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
         registerTest(event, "npc_vanilla_nether_portal_frame", NETHER_PORTAL, furnaceData);
+        registerTest(event, "npc_nether_structure_bounds", NETHER_STRUCTURE_SCOUTING, data);
+        registerTest(event, "npc_nether_piglin_barter", NETHER_PIGLIN_BARTER, netherBarterData);
+        registerTest(event, "npc_nether_safe_debris_descent", NETHER_DEBRIS_DESCENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
@@ -341,13 +377,20 @@ public final class ModGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(server);
         require(data.populationCreated, "populationCreated was not set during ServerStartedEvent");
-        require(data.profiles.size() == 100,
-                "expected exactly 100 NPC profiles, got " + data.profiles.size());
+        long realPopulation = data.profiles.values().stream()
+                .filter(profile -> profile != null
+                        && !"true".equals(profile.structureSites.get("gametest_fixture")))
+                .count();
+        require(realPopulation == NpcSimulation.NPC_COUNT,
+                "expected exactly " + NpcSimulation.NPC_COUNT + " world NPC profiles, got "
+                        + realPopulation + " (total SavedData profiles including temporary GameTest fixtures: "
+                        + data.profiles.size() + ")");
         require(data.npcClansSeeded, "initial NPC clans were not seeded");
 
         Set<String> names = new HashSet<>();
         for (var entry : data.profiles.entrySet()) {
             NpcProfile profile = entry.getValue();
+            if (profile != null && "true".equals(profile.structureSites.get("gametest_fixture"))) continue;
             require(profile != null, "null NPC profile in saved data");
             require(entry.getKey().equals(profile.uuid), "profile map key does not match NPC UUID");
             require(names.add(profile.name), "duplicate NPC name: " + profile.name);
@@ -399,7 +442,241 @@ public final class ModGameTests {
         require(NpcCombatEngagement.engageUnclaimedMonster(npc, zombie),
                 "NPC did not make an idle hostile mob retaliate");
         require(zombie.getTarget() == npc, "hostile mob did not target the NPC after engagement");
+        // Isolate the subsequent Hoglin scenario: the first zombie is also a valid
+        // vanilla Monster target and must not remain available to the second NPC's
+        // ordinary NearestAttackableTargetGoal during this same GameTest.
+        zombie.discard();
+        npc.discard();
+
+        // Hoglins belong in the Nether. GameTest structures are generated far outside the
+        // survival border, so run this sub-scenario in a dedicated, naturally ticking Nether
+        // chunk rather than letting the Overworld border kill/remove the test mob.
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                level.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "Nether was not available for the Hoglin test");
+        BlockPos hoglinOrigin = new BlockPos(800, 65, 800);
+        int hoglinChunkX = hoglinOrigin.getX() >> 4;
+        int hoglinChunkZ = hoglinOrigin.getZ() >> 4;
+        nether.setChunkForced(hoglinChunkX, hoglinChunkZ, true);
+        nether.getChunkAt(hoglinOrigin);
+        for (int dx = -4; dx <= 8; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                nether.setBlock(hoglinOrigin.offset(dx, -1, dz),
+                        Blocks.BLACKSTONE.defaultBlockState(), 3);
+                for (int dy = 0; dy <= 3; dy++) {
+                    nether.setBlock(hoglinOrigin.offset(dx, dy, dz),
+                            Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+
+        SmartPlayerEntity hoglinOpponent =
+                ModEntities.SMART_PLAYER.get().create(nether, EntitySpawnReason.EVENT);
+        require(hoglinOpponent != null, "second NPC could not be created for Hoglin combat test");
+        hoglinOpponent.initializeProfile("HoglinCombatTest", -1);
+        // Keep the NPC stationary so only the Hoglin's vanilla Brain is under test.
+        hoglinOpponent.setNoAi(true);
+        hoglinOpponent.snapTo(hoglinOrigin.getX() + 1.5D, hoglinOrigin.getY(),
+                hoglinOrigin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(nether.addFreshEntity(hoglinOpponent), "server rejected Hoglin combat NPC");
+
+        Hoglin hoglin = (Hoglin) BuiltInRegistries.ENTITY_TYPE
+                .getValue(Identifier.parse("minecraft:hoglin"))
+                .create(nether, EntitySpawnReason.EVENT);
+        require(hoglin != null && hoglin instanceof net.minecraft.world.entity.monster.Enemy,
+                "Hoglin must be a live vanilla Enemy implementation");
+        hoglin.setPersistenceRequired();
+        hoglin.snapTo(hoglinOrigin.getX() + 4.5D, hoglinOrigin.getY(),
+                hoglinOrigin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(nether.addFreshEntity(hoglin), "server rejected hostile Hoglin entity");
+        hoglin.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        require(hoglinOpponent.isAlive() && hoglin.isAlive()
+                        && hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).isEmpty(),
+                "Hoglin test fixture was not alive and idle before engagement");
+        boolean hoglinEngaged = NpcCombatEngagement.engageUnclaimedEnemy(hoglinOpponent, hoglin);
+        require(hoglinEngaged
+                        && hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
+                            .filter(target -> target == hoglinOpponent).isPresent(),
+                "NPC did not write the vanilla Hoglin Brain ATTACK_TARGET memory");
+        hoglinOpponent.setTarget(hoglin);
+        float hoglinHealth = hoglin.getHealth();
+        require(hoglinOpponent.doHurtTarget(nether, hoglin),
+                "NPC could not land a real melee hit on the selected Hoglin");
+        helper.runAfterDelay(2, () -> {
+            require(hoglin.getHealth() < hoglinHealth,
+                    "real NPC melee attack did not damage the Hoglin");
+            // GameTest callbacks can run before ServerTickEvent.Post on the same tick.
+            // Invoke the exact post-tick reconciliation once at the observation boundary.
+            NpcCombatEngagement.retainTrackedHoglinTargets(level.getServer());
+            require(hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
+                            .filter(target -> target == hoglinOpponent).isPresent(),
+                    "Hoglin Brain did not retain the NPC as its vanilla attack target; "
+                            + "hoglinAlive=" + hoglin.isAlive() + ", mobTarget=" + hoglin.getTarget()
+                            + ", npcAlive=" + hoglinOpponent.isAlive() + ", npcTarget="
+                            + hoglinOpponent.getTarget() + ", brainTarget="
+                            + hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null)
+                            + ", npcPresent=" + (level.getEntity(hoglinOpponent.getUUID()) == hoglinOpponent));
+
+            nether.setChunkForced(hoglinChunkX, hoglinChunkZ, false);
+            SmartPlayerEntity ghastOpponent =
+                    ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+            require(ghastOpponent != null, "third NPC could not be created for Ghast test");
+            ghastOpponent.initializeProfile("GhastCombatTest", -1);
+            ghastOpponent.snapTo(origin.getX() + 28.5D, origin.getY() + 4.0D,
+                    origin.getZ() + 0.5D, 0.0F, 0.0F);
+            require(level.addFreshEntity(ghastOpponent), "server rejected Ghast combat NPC");
+
+            Ghast ghast = (Ghast) BuiltInRegistries.ENTITY_TYPE
+                    .getValue(Identifier.parse("minecraft:ghast"))
+                    .create(level, EntitySpawnReason.EVENT);
+            require(ghast != null && ghast instanceof net.minecraft.world.entity.monster.Enemy,
+                    "Ghast must implement the vanilla Enemy interface");
+            ghast.setNoAi(true);
+            ghast.snapTo(origin.getX() + 32.5D, origin.getY() + 4.0D,
+                    origin.getZ() + 0.5D, 180.0F, 0.0F);
+            require(level.addFreshEntity(ghast), "server rejected Ghast entity");
+            require(NpcCombatEngagement.engageUnclaimedEnemy(ghastOpponent, ghast),
+                    "NPC did not engage a flying hostile Enemy outside the Monster class");
+            require(ghast.getTarget() == ghastOpponent,
+                    "flying hostile Enemy did not receive the real Mob target assignment");
+            helper.succeed();
+        });
+    }
+
+    private static void verifyCombatExperience(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for combat experience test");
+        npc.initializeProfile("CombatExperienceTest", -1);
+        npc.setNoAi(true);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected combat XP NPC");
+
+        // This profile deliberately remains local to the test. The GameTest server
+        // runs the 100-NPC population checks against shared SavedData concurrently.
+        NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "CombatExperienceTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        long expectedExperience = 0L;
+        for (int index = 0; index < 2; index++) {
+                net.minecraft.world.entity.monster.Monster zombie =
+                        (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                                .getValue(Identifier.parse("minecraft:zombie"))
+                                .create(level, EntitySpawnReason.EVENT);
+                require(zombie != null, "zombie could not be created for combat XP test");
+                zombie.setNoAi(true);
+                zombie.setHealth(1.0F);
+                zombie.snapTo(origin.getX() + 2.5D + index * 2.0D,
+                        origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+                require(level.addFreshEntity(zombie), "server rejected combat XP target");
+
+                int reward = zombie.getExperienceReward(level, npc);
+                require(reward > 0, "vanilla zombie returned no XP for a real NPC kill");
+                expectedExperience += reward;
+                require(npc.doHurtTarget(level, zombie), "NPC failed to land the lethal melee hit");
+                require(!zombie.isAlive(), "zombie survived the lethal combat XP test hit");
+                require(CommonEvents.awardMobKillExperience(level, npc, zombie, profile) == reward,
+                        "NPC profile did not receive the exact vanilla XP reward for the mob kill");
+            }
+
+        require(profile.experiencePoints == expectedExperience,
+                "NPC did not receive the vanilla mob XP rewards: expected="
+                        + expectedExperience + ", actual=" + profile.experiencePoints);
+        require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) >= 1,
+                "accumulated mob kill XP did not advance the NPC to level one");
+        npc.discard();
         helper.succeed();
+    }
+
+    private static void verifyRangedCombat(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        // GameTest markers are far outside the 2000 x 2000 survival map. Use a dedicated
+        // in-bounds arena so the actual server-owned projectile is not rejected by the border.
+        BlockPos origin = new BlockPos(700, 65, 700);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        level.getChunkAt(origin);
+        for (int dx = -2; dx <= 9; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                level.setBlock(origin.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 3);
+                for (int dy = 0; dy <= 3; dy++) {
+                    level.setBlock(origin.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC entity could not be created for ranged combat test");
+        npc.initializeProfile("RangedCombatTest", -1);
+        npc.setNoAi(true);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        for (net.minecraft.world.entity.Mob ambient :
+                level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
+                        npc.getBoundingBox().inflate(48.0D),
+                        candidate -> candidate instanceof net.minecraft.world.entity.monster.Enemy)) {
+            ambient.discard();
+        }
+        require(level.addFreshEntity(npc), "server rejected ranged-combat NPC");
+
+        net.minecraft.world.entity.monster.Monster zombie =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(zombie != null, "zombie could not be created for ranged combat test");
+        zombie.snapTo(origin.getX() + 5.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        zombie.setNoAi(true);
+        zombie.setPersistenceRequired();
+        require(level.addFreshEntity(zombie), "server rejected ranged-combat target");
+
+        NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "RangedCombatTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        require(profile.addStack(new ItemStack(Items.BOW), level.registryAccess()) == 1,
+                "NPC inventory rejected a real bow ItemStack");
+        profile.addItem("minecraft:arrow", 3);
+        float zombieHealth = zombie.getHealth();
+
+        require(NpcRangedCombat.tryFire(level, npc, profile, zombie, level.getGameTime()),
+                "NPC did not fire a real arrow at a reachable hostile target");
+        require(profile.countItem("minecraft:arrow") == 2,
+                "ranged attack did not consume exactly one arrow");
+        require(profile.richInventory.stream().anyMatch(stack -> "minecraft:bow".equals(stack.itemId)
+                        && stack.toItemStack(level.registryAccess()).getDamageValue() == 1),
+                "ranged attack did not persist actual bow durability");
+
+        // addFreshEntity is accepted synchronously, while entity-manager visibility is
+        // deferred. Verify the complete projectile path through its actual hit on the target
+        // instead of reading the same-tick entity index (which is not a stable observation API).
+        helper.runAfterDelay(24, () -> {
+            try {
+                require(zombie.getHealth() < zombieHealth,
+                        "real server-owned Arrow did not damage the hostile target: health="
+                                + zombie.getHealth() + "/" + zombieHealth
+                                + ", targetAlive=" + zombie.isAlive()
+                                + ", targetBounds=" + zombie.getBoundingBox()
+                                + ", nearbyArrows=" + level.getEntitiesOfClass(Arrow.class,
+                                    zombie.getBoundingBox().inflate(4.0D),
+                                    arrow -> arrow.getOwner() == npc).size());
+                helper.succeed();
+            } finally {
+                for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+                    if (entity instanceof Arrow arrow && arrow.getOwner() == npc) arrow.discard();
+                }
+                zombie.discard();
+                npc.discard();
+                for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                    for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                        level.setChunkForced(cx, cz, false);
+                    }
+                }
+            }
+        });
     }
 
     private static void verifyEntitySpawn(GameTestHelper helper) {
@@ -431,6 +708,7 @@ public final class ModGameTests {
 
         NpcProfile profile = new NpcProfile(UUID.randomUUID().toString(), "Pickup Test NPC", -1,
                 floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
         data.profiles.put(profile.uuid, profile);
         java.util.UUID npcId = UUID.fromString(profile.uuid);
         npc.setUUID(npcId);
@@ -576,22 +854,25 @@ public final class ModGameTests {
 
     private static void verifyLootOverflow(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        WorldBorder border = level.getWorldBorder();
-        double oldCenterX = border.getCenterX();
-        double oldCenterZ = border.getCenterZ();
-        double oldSize = border.getSize();
-        try {
-            BlockPos dropPosition = helper.absolutePos(new BlockPos(2, 1, 2));
-            // GameTest sites are allocated millions of blocks from spawn; temporarily place
-            // this test site inside a wide test-only border so real ItemEntity insertion works.
-            border.setCenter(dropPosition.getX() + 3.5D, dropPosition.getZ() + 0.5D);
-            border.setSize(128.0D);
-            require(border.isWithinBounds(dropPosition),
-                    "test drop position is outside temporary border: center="
-                            + border.getCenterX() + "," + border.getCenterZ()
-                            + " size=" + border.getSize() + " pos=" + dropPosition);
+        // Keep this test inside the actual 2000 x 2000 play area. A real spawned ItemEntity
+        // outside the survival border is rejected/removed even if addFreshEntity accepts it.
+        BlockPos dropPosition = new BlockPos(750, 65, 750);
+        // Keep the 8-block farm cleanup radius away from the separate item-drop platform;
+        // otherwise clearing the farm footprint removes the drop platform's support block.
+        BlockPos farmCenter = dropPosition.offset(20, 0, 0);
+        int minChunkX = (dropPosition.getX() >> 4) - 1;
+        int maxChunkX = (farmCenter.getX() >> 4) + 1;
+        int minChunkZ = (dropPosition.getZ() >> 4) - 1;
+        int maxChunkZ = (dropPosition.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        level.getChunkAt(dropPosition);
         level.setBlock(dropPosition.below(), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(dropPosition, Blocks.AIR.defaultBlockState(), 3);
+
         NpcProfile profile = new NpcProfile("loot-overflow-test", "Overflow", -1,
                 dropPosition.getX(), dropPosition.getY(), dropPosition.getZ());
         profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
@@ -600,26 +881,22 @@ public final class ModGameTests {
 
         NpcLootCollection.collectOrDrop(level, dropPosition, profile,
                 java.util.Map.of("minecraft:diamond", 1, "minecraft:raw_iron", 3));
-
         require(profile.countItem("minecraft:diamond") == 0
                         && profile.countItem("minecraft:raw_iron") == 0,
                 "overflowing loot was inserted into a full inventory");
-        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
-                dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
-                dropPosition.getX() + 0.9D, dropPosition.getY() + 0.9D, dropPosition.getZ() + 0.9D);
-        long dropped = level.getEntitiesOfClass(ItemEntity.class, bounds,
-                item -> item.isAlive() && (item.getItem().is(Items.DIAMOND)
-                        || item.getItem().is(Items.RAW_IRON))).stream()
-                .mapToLong(item -> item.getItem().getCount()).sum();
-        require(dropped == 4L, "full inventory loot was not dropped into the world; expected=4, found="
-                + dropped + ", nearby=" + level.getEntitiesOfClass(ItemEntity.class, bounds).stream()
-                        .map(item -> BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
-                                + "x" + item.getItem().getCount() + "@" + item.position())
-                        .toList());
 
-        BlockPos farmCenter = helper.absolutePos(new BlockPos(7, 1, 2));
-        BlockPos farmland = farmCenter.below();
-        level.setBlock(farmland, Blocks.FARMLAND.defaultBlockState(), 3);
+        // NpcFarming searches an 8-block radius. Clear the complete test footprint first,
+        // because generated terrain can contain unrelated village crops whose drops would
+        // correctly appear elsewhere in the search radius and invalidate this isolated check.
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                for (int dy = -2; dy <= 3; dy++) {
+                    level.setBlock(farmCenter.offset(dx, dy, dz),
+                            Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+        level.setBlock(farmCenter.below(), Blocks.FARMLAND.defaultBlockState(), 3);
         level.setBlock(farmCenter, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3);
         NpcProfile farmer = new NpcProfile("full-farm-overflow", "Full Farmer", -1,
                 farmCenter.getX(), farmCenter.getY(), farmCenter.getZ());
@@ -633,23 +910,104 @@ public final class ModGameTests {
                 + farmCenter.getY() + "|" + farmCenter.getZ());
         farmer.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
         farmer.lastFarmWorkTick = level.getGameTime() - 1_000L;
-        require(NpcFarming.workFarm(level, farmer), "full-inventory farmer did not harvest mature wheat");
+        require(NpcFarming.workFarm(level, farmer),
+                "full-inventory farmer did not harvest mature wheat");
         require(farmer.countItem("minecraft:wheat") == 0
                         && farmer.countItem("minecraft:wheat_seeds") == 0,
                 "full-inventory farmer silently retained or lost farm drops");
-        long farmDrops = level.getEntitiesOfClass(ItemEntity.class,
-                new net.minecraft.world.phys.AABB(
-                        farmCenter.getX() - 2.0D, farmCenter.getY() - 2.0D, farmCenter.getZ() - 2.0D,
-                        farmCenter.getX() + 3.0D, farmCenter.getY() + 3.0D, farmCenter.getZ() + 3.0D),
-                item -> item.isAlive() && (item.getItem().is(Items.WHEAT)
-                        || item.getItem().is(Items.WHEAT_SEEDS))).stream()
-                .mapToLong(item -> item.getItem().getCount()).sum();
-        require(farmDrops >= 2L, "farm overflow was not dropped as real wheat and seed items");
-            helper.succeed();
-        } finally {
-            border.setCenter(oldCenterX, oldCenterZ);
-            border.setSize(oldSize);
+
+        // Both normal drops and farm overflow are now real ItemEntities. Wait one tick for
+        // the ServerLevel entity manager to publish all addFreshEntity insertions.
+        helper.runAfterDelay(2, () -> {
+            try {
+                net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
+                        dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
+                        dropPosition.getX() + 0.9D, dropPosition.getY() + 0.9D, dropPosition.getZ() + 0.9D);
+                long dropped = loadedItemCount(level, bounds,
+                        item -> item.getItem().is(Items.DIAMOND) || item.getItem().is(Items.RAW_IRON));
+                require(dropped == 4L,
+                        "full inventory loot was not dropped into the world; expected=4, found="
+                                + dropped + ", action=" + profile.lastAction
+                                + ", nearby=" + loadedItemDiagnostics(level, bounds.minX - 2,
+                                        bounds.minY - 2, bounds.minZ - 2,
+                                        bounds.maxX + 2, bounds.maxY + 2, bounds.maxZ + 2));
+
+                double farmMinX = farmCenter.getX() - 2.0D;
+                double farmMinY = farmCenter.getY() - 2.0D;
+                double farmMinZ = farmCenter.getZ() - 2.0D;
+                double farmMaxX = farmCenter.getX() + 3.0D;
+                double farmMaxY = farmCenter.getY() + 3.0D;
+                double farmMaxZ = farmCenter.getZ() + 3.0D;
+                List<ItemEntity> nearbyFarmItems = loadedItems(level, farmMinX, farmMinY, farmMinZ,
+                        farmMaxX, farmMaxY, farmMaxZ);
+                long farmDrops = nearbyFarmItems.stream()
+                        .filter(item -> item.getItem().is(Items.WHEAT)
+                                || item.getItem().is(Items.WHEAT_SEEDS))
+                        .mapToLong(item -> item.getItem().getCount()).sum();
+                require(farmDrops >= 2L,
+                        "farm overflow was not dropped as real wheat and seed items; found="
+                                + farmDrops + ", action=" + farmer.lastAction
+                                + ", pending=" + farmer.structureSites.entrySet().stream()
+                                    .filter(entry -> entry.getKey().startsWith("pending_world_drop:"))
+                                    .toList()
+                                + ", nearby=" + nearbyFarmItems.stream().map(item ->
+                                    BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
+                                            + "x" + item.getItem().getCount() + "@" + item.position())
+                                    .toList());
+                helper.succeed();
+            } finally {
+                for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+                    if (entity instanceof ItemEntity item
+                            && item.getX() >= dropPosition.getX() - 2
+                            && item.getX() <= farmCenter.getX() + 3
+                            && item.getY() >= dropPosition.getY() - 2
+                            && item.getY() <= dropPosition.getY() + 3
+                            && item.getZ() >= dropPosition.getZ() - 2
+                            && item.getZ() <= dropPosition.getZ() + 2) {
+                        item.discard();
+                    }
+                }
+                for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                    for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                        level.setChunkForced(cx, cz, false);
+                    }
+                }
+            }
+        });
+    }
+
+    private static List<ItemEntity> loadedItems(ServerLevel level,
+                                                        double minX, double minY, double minZ,
+                                                        double maxX, double maxY, double maxZ) {
+        List<ItemEntity> result = new java.util.ArrayList<>();
+        if (level == null) return result;
+        for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+            if (!(entity instanceof ItemEntity item) || !item.isAlive()) continue;
+            if (item.getX() < minX || item.getX() > maxX
+                    || item.getY() < minY || item.getY() > maxY
+                    || item.getZ() < minZ || item.getZ() > maxZ) continue;
+            result.add(item);
         }
+        return result;
+    }
+
+    private static long loadedItemCount(ServerLevel level, net.minecraft.world.phys.AABB bounds,
+                                        java.util.function.Predicate<ItemEntity> filter) {
+        long count = 0L;
+        for (ItemEntity item : loadedItems(level, bounds.minX, bounds.minY, bounds.minZ,
+                bounds.maxX, bounds.maxY, bounds.maxZ)) {
+            if (filter.test(item)) count += item.getItem().getCount();
+        }
+        return count;
+    }
+
+    private static List<String> loadedItemDiagnostics(ServerLevel level,
+                                                       double minX, double minY, double minZ,
+                                                       double maxX, double maxY, double maxZ) {
+        return loadedItems(level, minX, minY, minZ, maxX, maxY, maxZ).stream()
+                .map(item -> BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
+                        + "x" + item.getItem().getCount() + "@" + item.position())
+                .toList();
     }
 
     private static void verifyEnchantingProgression(GameTestHelper helper) {
@@ -698,6 +1056,75 @@ public final class ModGameTests {
         helper.succeed();
     }
 
+    private static void verifyEnchantingMaterialCrafting(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+        BlockPos tablePos = base.offset(-1, 1, -1);
+        level.setBlock(tablePos, Blocks.CRAFTING_TABLE.defaultBlockState(), 3);
+
+        NpcProfile profile = new NpcProfile("enchant-material-test", "Enchanter", -1,
+                base.getX(), base.getY(), base.getZ());
+        profile.profession = "builder";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.structureSites.put("workshop",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.structureSites.put("warehouse",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.structureSites.put("smithy",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+
+        // Four books supply one bookshelf (three books) and one vanilla enchanting table.
+        // Fourteen shelves are already held; the NPC must craft the fifteenth shelf and table.
+        profile.addItem("minecraft:bookshelf", 14);
+        profile.addItem("minecraft:sugar_cane", 12);
+        profile.addItem("minecraft:leather", 4);
+        profile.addItem("minecraft:birch_planks", 6);
+        profile.addItem("minecraft:diamond", 2);
+        profile.addItem("minecraft:obsidian", 4);
+        profile.addItem("minecraft:oak_log", 24);
+        profile.addItem("minecraft:cobblestone", 48);
+
+        require("enchanting_hall".equals(NpcSettlementBuilder.nextDesiredFacilityId(profile)),
+                "prepared NPC did not reach the enchanting-hall facility in its progression order");
+        for (int step = 0; step < 10; step++) {
+            require(NpcRecipeCrafting.canProgress(level, profile),
+                    "NPC could not continue the real enchanting material recipe chain at step " + step);
+            require(NpcRecipeCrafting.workAtCraftingTable(level, profile),
+                    "NPC failed a vanilla paper/book/bookshelf/enchanting-table recipe at step " + step
+                            + "; reason=" + profile.lastAction);
+        }
+
+        require(profile.countItem("minecraft:bookshelf") == 15,
+                "enchanting preparation did not produce the fifteenth real bookshelf");
+        require(profile.countItem("minecraft:enchanting_table") == 1,
+                "enchanting preparation did not craft the real enchanting table");
+        require(profile.countItem("minecraft:book") == 0
+                        && profile.countItem("minecraft:paper") == 0
+                        && profile.countItem("minecraft:sugar_cane") == 0
+                        && profile.countItem("minecraft:leather") == 0,
+                "paper and book ingredients were not consumed by vanilla recipes");
+        require(profile.countItem("minecraft:birch_planks") == 0
+                        && profile.countItem("minecraft:diamond") == 0
+                        && profile.countItem("minecraft:obsidian") == 0,
+                "bookshelf/table recipes did not consume the actual wood/diamond/obsidian ingredients");
+        require(NpcSettlementBuilder.canAfford(profile, "enchanting_hall"),
+                "NPC with fifteen real shelves and a real enchanting table could not afford the hall");
+        require(NpcSettlementBuilder.planNextVirtual(profile),
+                "NPC could not reserve and plan the enchanting hall after crafting its special supplies");
+        require(profile.countItem("minecraft:bookshelf") == 0
+                        && profile.countItem("minecraft:enchanting_table") == 0,
+                "enchanting hall construction did not consume all fifteen shelves and the table");
+        require(profile.countItem("minecraft:oak_log") == 0
+                        && profile.countItem("minecraft:cobblestone") == 0,
+                "enchanting hall construction did not consume its material budget");
+        require(profile.countItem("minecraft:diamond") == 0
+                        && profile.countItem("minecraft:obsidian") == 0,
+                "hall construction incorrectly required the already-consumed table ingredients again");
+        helper.succeed();
+    }
+
     private static void verifyEquipmentProgression(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
@@ -730,11 +1157,9 @@ public final class ModGameTests {
                 .toItemStack(level.registryAccess());
         double originalWear = (double) wornPickaxe.getDamageValue() / wornPickaxe.getMaxDamage();
         double upgradedWear = (double) netherite.getDamageValue() / netherite.getMaxDamage();
-        require(!netherite.isEmpty() && netherite.getDamageValue() > 0
-                        && Math.abs(originalWear - upgradedWear) < 0.005D,
-                "smithing did not preserve proportional equipment wear: original="
-                        + originalWear + ", upgraded=" + upgradedWear
-                        + ", damage=" + netherite.getDamageValue() + "/" + netherite.getMaxDamage());
+        require(!netherite.isEmpty() && netherite.getDamageValue() == wornPickaxe.getDamageValue(),
+                "vanilla smithing did not preserve the base item's exact damage component: original="
+                        + wornPickaxe.getDamageValue() + ", upgraded=" + netherite.getDamageValue());
         require(profile.countItem("minecraft:netherite_upgrade_smithing_template") == 0
                         && profile.countItem("minecraft:netherite_ingot") == 0,
                 "smithing did not consume the actual template and netherite ingot");
@@ -759,6 +1184,44 @@ public final class ModGameTests {
                         "minecraft:enchanted_book".equals(stack.itemId)),
                 "anvil did not consume the used enchanted book");
 
+        // Stone tools are repaired with actual cobblestone at the real anvil.
+        ItemStack stonePickaxe = new ItemStack(Items.STONE_PICKAXE);
+        stonePickaxe.setDamageValue(100);
+        profile.equippedTool = "minecraft:stone_pickaxe";
+        profile.equippedToolDamage = stonePickaxe.getDamageValue();
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(
+                stonePickaxe, level.registryAccess());
+        profile.addItem("minecraft:cobblestone", 1);
+        require(NpcEquipmentProgression.canProgress(level, profile),
+                "NPC with damaged stone tools and cobblestone was not eligible for anvil repair");
+        require(NpcEquipmentProgression.workAtFacility(level, profile),
+                "real anvil did not repair the stone pickaxe with cobblestone");
+        ItemStack repairedStone = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        require(repairedStone.getDamageValue() < 100
+                        && profile.countItem("minecraft:cobblestone") == 0,
+                "stone tool repair did not restore durability or consume its real repair material");
+
+        // Wooden tools use an actual plank from the inventory rather than free repair.
+        ItemStack woodenPickaxe = new ItemStack(Items.WOODEN_PICKAXE);
+        woodenPickaxe.setDamageValue(50);
+        profile.equippedTool = "minecraft:wooden_pickaxe";
+        profile.equippedToolDamage = woodenPickaxe.getDamageValue();
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack.encodeSingle(
+                woodenPickaxe, level.registryAccess());
+        profile.addItem("minecraft:oak_planks", 1);
+        require(NpcEquipmentProgression.canProgress(level, profile),
+                "NPC with damaged wooden tools and planks was not eligible for anvil repair");
+        require(NpcEquipmentProgression.workAtFacility(level, profile),
+                "real anvil did not repair the wooden pickaxe with planks");
+        ItemStack repairedWooden = new dev.shuterok.smartplayers.data.NpcStoredStack(
+                profile.equippedTool, 1, profile.equippedToolData, profile.equippedToolDamage)
+                .toItemStack(level.registryAccess());
+        require(repairedWooden.getDamageValue() < 50
+                        && profile.countItem("minecraft:oak_planks") == 0,
+                "wooden tool repair did not restore durability or consume its real plank");
+
         helper.succeed();
     }
 
@@ -780,7 +1243,12 @@ public final class ModGameTests {
         profile.structureSites.put("home_furnace",
                 "built|" + furnacePos.getX() + "|" + furnacePos.getY() + "|" + furnacePos.getZ());
         profile.addItem("minecraft:raw_iron", 2);
+        profile.addItem("minecraft:ancient_debris", 1);
         profile.addItem("minecraft:coal", 1);
+        require(dev.shuterok.smartplayers.sim.NpcLootTable.dropsForBlock(
+                        "minecraft:ancient_debris", RandomSource.create(1L))
+                        .getOrDefault("minecraft:ancient_debris", 0) == 1,
+                "mining ancient debris must yield the actual ancient debris block item");
 
         require(NpcFurnaceProcessing.canProgress(level, profile),
                 "NPC with raw iron, coal and its real home furnace was not eligible");
@@ -812,6 +1280,42 @@ public final class ModGameTests {
                     "raw iron was duplicated while moving through the furnace");
             require(furnace.getItem(0).getCount() == 1,
                     "the furnace lost the second queued raw iron item");
+
+            // Finish the second iron smelt, then pass Ancient Debris through the same
+            // vanilla furnace path; the expected output is netherite scrap, not a fake drop.
+            for (int tick = 0; tick < 240 && furnace.getItem(2).isEmpty(); tick++) {
+                AbstractFurnaceBlockEntity.serverTick(level, furnacePos,
+                        level.getBlockState(furnacePos), furnace);
+            }
+            require(furnace.getItem(2).is(Items.IRON_INGOT),
+                    "second raw iron did not finish smelting before ancient debris");
+            require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                    "NPC could not collect the second vanilla iron ingot");
+            require(profile.countItem("minecraft:iron_ingot") == 2,
+                    "second vanilla iron ingot was lost");
+            require(furnace.getItem(0).isEmpty(),
+                    "furnace input should be empty before loading ancient debris");
+
+            // The test explicitly provisions fresh fuel for the next distinct recipe;
+            // it does not depend on the exact remainder of the previous burn cycle.
+            profile.addItem("minecraft:coal", 1);
+            require(NpcFurnaceProcessing.canProgress(level, profile),
+                    "ancient debris and fuel were not recognized as smeltable furnace inputs");
+            require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                    "NPC could not load actual ancient debris into the home furnace");
+            require(furnace.getItem(0).is(Items.ANCIENT_DEBRIS),
+                    "furnace input did not contain the actual ancient debris item");
+            for (int tick = 0; tick < 240 && furnace.getItem(2).isEmpty(); tick++) {
+                AbstractFurnaceBlockEntity.serverTick(level, furnacePos,
+                        level.getBlockState(furnacePos), furnace);
+            }
+            require(furnace.getItem(2).is(Items.NETHERITE_SCRAP),
+                    "vanilla furnace recipe did not turn ancient debris into netherite scrap");
+            require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
+                    "NPC could not collect netherite scrap from the real furnace");
+            require(profile.countItem("minecraft:netherite_scrap") == 1
+                            && profile.countItem("minecraft:ancient_debris") == 0,
+                    "ancient debris smelting duplicated or lost the resource");
             helper.succeed();
         });
     }
@@ -839,8 +1343,11 @@ public final class ModGameTests {
             for (int width = 1; width <= 2; width++) {
                 for (int height = 1; height <= 3; height++) {
                     BlockPos interior = base.offset(width, height, 0);
+                    // GameTest structures are embedded into the generated test world;
+                    // explicitly clear the six portal cells before testing vanilla ignition.
+                    level.setBlock(interior, Blocks.AIR.defaultBlockState(), 3);
                     require(level.getBlockState(interior).isAir(),
-                            "portal interior was obstructed before ignition: " + interior);
+                            "portal interior could not be cleared before ignition: " + interior);
                 }
             }
 
@@ -865,6 +1372,266 @@ public final class ModGameTests {
             border.setCenter(oldCenterX, oldCenterZ);
             border.setSize(oldSize);
         }
+    }
+
+    private static void verifyNetherStructureBounds(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel();
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                overworld.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "vanilla Nether server level was not available");
+
+        BlockPos origin = new BlockPos(0, 64, 0);
+        require(NpcNetherExpedition.findNearestStructureWithinBounds(
+                        overworld, origin, "fortress") == null,
+                "Nether structure search was allowed in the Overworld");
+        require(NpcNetherExpedition.findNearestStructureWithinBounds(
+                        nether, new BlockPos(121, 64, 0), "fortress") == null,
+                "Nether structure search accepted an origin outside the ±120 travel envelope");
+        require(NpcNetherExpedition.findNearestStructureWithinBounds(
+                        nether, origin, "stronghold") == null,
+                "Nether structure search accepted a structure type outside the allowlist");
+
+        BlockPos fortress = NpcNetherExpedition.findNearestStructureWithinBounds(
+                nether, origin, "fortress");
+        BlockPos bastion = NpcNetherExpedition.findNearestStructureWithinBounds(
+                nether, origin, "bastion_remnant");
+        require(fortress == null || NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, fortress.getX(), fortress.getZ()),
+                "fortress locator returned a target outside the Nether boundary");
+        require(bastion == null || NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, bastion.getX(), bastion.getZ()),
+                "bastion locator returned a target outside the Nether boundary");
+        helper.succeed();
+    }
+
+    private static void verifyNetherPiglinBarter(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel();
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                overworld.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "vanilla Nether server level was not available");
+
+        BlockPos floor = new BlockPos(0, 64, 0);
+        // This fixture intentionally operates at Nether spawn rather than the remote
+        // Overworld GameTest marker. Load the one test chunk explicitly so vanilla
+        // EntityManager keeps the Piglin and NPC registered during subsequent ticks.
+        // Production expedition code never requests this chunk load.
+        nether.setChunkForced(0, 0, true);
+        nether.getChunkAt(floor);
+        // A forced chunk is loaded but is not necessarily entity-ticking when the
+        // GameTest server has no real player in the Nether. Add a temporary NeoForge
+        // FakePlayer in the same chunk so vanilla Piglin brain/EntityManager ticks run.
+        net.minecraft.server.level.ServerPlayer netherTickAnchor =
+                net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(nether);
+        netherTickAnchor.snapTo(8.5D, 65.0D, 8.5D, 0.0F, 0.0F);
+        if (!nether.getPlayers(player -> player == netherTickAnchor).contains(netherTickAnchor)) {
+            nether.addNewPlayer(netherTickAnchor);
+        }
+        var mobGriefingRules = nether.getGameRules();
+        boolean previousMobGriefing = mobGriefingRules.get(
+                net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING);
+        // Vanilla Piglins do not pick up dropped barter gold when mobGriefing is disabled.
+        // Set the rule only for this fixture; production barter follows the real world rule.
+        mobGriefingRules.set(net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING, true, nether.getServer());
+        for (int dx = -4; dx <= 6; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                nether.setBlock(floor.offset(dx, 0, dz), Blocks.BLACKSTONE.defaultBlockState(), 3);
+                // Nether spawn can contain natural ceiling/terrain blocks at this Y.
+                // Clear four blocks of headroom so both mobs and the offered item share
+                // the same floor height instead of being shifted apart by collision.
+                for (int dy = 1; dy <= 4; dy++) {
+                    nether.setBlock(floor.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(
+                nether, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for Piglin barter test");
+        npc.initializeProfile("PiglinBarterTest", -1);
+        npc.setNoAi(true);
+        npc.snapTo(0.5D, 65.0D, 0.5D, 0.0F, 0.0F);
+        require(nether.addFreshEntity(npc), "Nether rejected Piglin barter NPC");
+
+        // Wait several full server ticks so the separately ticking Nether entity manager
+        // has published the NPC before the Piglin fixture is created.
+        // addFreshEntity schedules entity-manager registration for the next world tick.
+        // Perform the barter only after both live entities are visible in the loaded registry.
+        helper.runAfterDelay(5, () -> {
+            for (net.minecraft.world.entity.Entity entity : nether.getAllEntities()) {
+                if (entity instanceof net.minecraft.world.entity.monster.piglin.Piglin nearby
+                        && nearby.isAlive() && nearby.distanceToSqr(npc) <= 100.0D) {
+                    nearby.discard();
+                }
+            }
+
+            net.minecraft.world.entity.monster.piglin.Piglin piglin =
+                    (net.minecraft.world.entity.monster.piglin.Piglin) BuiltInRegistries.ENTITY_TYPE
+                            .getValue(Identifier.parse("minecraft:piglin"))
+                            .create(nether, EntitySpawnReason.EVENT);
+            require(piglin != null && !piglin.isBaby(),
+                    "barter test requires a real adult vanilla Piglin");
+            piglin.setPersistenceRequired();
+            piglin.setCanPickUpLoot(true);
+            piglin.snapTo(2.5D, 65.0D, 0.5D, 180.0F, 0.0F);
+            require(nether.addFreshEntity(piglin), "Nether rejected adult Piglin");
+
+            // The Nether level has its own entity manager; allow its registration cycle to
+            // complete before the authoritative loaded-entity search performs the barter.
+            helper.runAfterDelay(5, () -> {
+                List<net.minecraft.world.entity.monster.piglin.Piglin> visiblePiglins =
+                        NpcNetherExpedition.nearbyAdultPiglins(nether, npc, 12.0D);
+                require(nether.getEntity(piglin.getUUID()) == piglin && visiblePiglins.contains(piglin),
+                        "Piglin fixture was not visible after entity registration; registered="
+                                + (nether.getEntity(piglin.getUUID()) == piglin)
+                                + ", alive=" + piglin.isAlive() + ", removed=" + piglin.isRemoved()
+                                + ", piglinLevel=" + piglin.level().dimension().identifier()
+                                + ", npc=" + npc.position() + ", piglin=" + piglin.position()
+                                + ", lookupCount=" + visiblePiglins.size());
+
+                NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "PiglinBarterTest", -1,
+                        0, 65, 0);
+                profile.dimensionId = NpcDimensionPolicy.NETHER;
+                profile.structureSites.put("nether_expedition_state", "exploring");
+                profile.addItem("minecraft:gold_ingot", 1);
+
+                long barterTick = Math.max(200L, nether.getGameTime() + 200L);
+                NpcNetherExpedition.maintainPiglinBarter(nether, npc, profile, barterTick);
+                require(profile.countItem("minecraft:gold_ingot") == 0,
+                        "NPC did not spend exactly one real gold ingot for the Piglin offer; action="
+                                + profile.lastAction + ", remaining=" + profile.countItem("minecraft:gold_ingot")
+                                + ", state=" + profile.structureSites.get("nether_expedition_state")
+                                + ", dimension=" + nether.dimension().identifier());
+                require(profile.lastAction.contains("real gold ingot"),
+                        "NPC profile did not record the actual Piglin offer");
+
+                List<ItemEntity> offeredGold = new java.util.ArrayList<>();
+                for (net.minecraft.world.entity.Entity entity : nether.getAllEntities()) {
+                    if (entity instanceof ItemEntity item && item.isAlive()
+                            && item.getItem().is(Items.GOLD_INGOT)
+                            && item.distanceToSqr(piglin) <= 16.0D) offeredGold.add(item);
+                }
+                require(offeredGold.size() == 1,
+                        "NPC did not spawn one real gold ItemEntity beside the Piglin");
+
+                helper.runAfterDelay(60, () -> {
+                    require(piglin.getOffhandItem().is(Items.GOLD_INGOT),
+                            "adult Piglin did not pick up and admire the offered gold ingot; offhand="
+                                    + piglin.getOffhandItem() + ", mainhand=" + piglin.getMainHandItem()
+                                    + ", offeredItemAlive=" + offeredGold.getFirst().isAlive()
+                                    + ", offeredItem=" + offeredGold.getFirst().getItem()
+                                    + ", piglinTicks=" + piglin.tickCount
+                                    + ", mobGriefing=" + nether.getGameRules().get(
+                                        net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING)
+                                    + ", itemPosition=" + offeredGold.getFirst().position()
+                                    + ", piglinPosition=" + piglin.position());
+
+                    helper.runAfterDelay(155, () -> {
+                        List<ItemEntity> barterLoot = new java.util.ArrayList<>();
+                        for (net.minecraft.world.entity.Entity entity : nether.getAllEntities()) {
+                            if (entity instanceof ItemEntity item && item.isAlive()
+                                    && !item.getItem().isEmpty() && !item.getItem().is(Items.GOLD_INGOT)
+                                    && item.distanceToSqr(piglin) <= 256.0D) barterLoot.add(item);
+                        }
+                        require(piglin.getOffhandItem().isEmpty()
+                                        && (barterLoot.size() > 0
+                                            || !piglin.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).isEmpty()
+                                            || !piglin.getMainHandItem().is(Items.GOLDEN_SWORD)
+                                                && !piglin.getMainHandItem().is(Items.CROSSBOW)),
+                                "Piglin did not complete its vanilla bartering loot-table roll after admiring gold; "
+                                        + "offhand=" + piglin.getOffhandItem()
+                                        + ", mainhand=" + piglin.getMainHandItem()
+                                        + ", boots=" + piglin.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET)
+                                        + ", droppedLoot=" + barterLoot.size()
+                                        + ", originalGoldAlive=" + offeredGold.getFirst().isAlive());
+                        npc.discard();
+                        piglin.discard();
+                        mobGriefingRules.set(net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING,
+                                previousMobGriefing, nether.getServer());
+                        netherTickAnchor.discard();
+                        nether.setChunkForced(0, 0, false);
+                        helper.succeed();
+                    });
+                });
+            });
+        });
+    }
+
+    private static void verifyNetherSafeDebrisDescent(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel();
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                overworld.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "vanilla Nether server level was not available");
+
+        BlockPos origin = new BlockPos(0, 64, 0);
+        BlockPos currentFloor = origin.below();
+        BlockPos nextFeet = origin.east().below();
+        BlockPos nextHead = nextFeet.above();
+        BlockPos landingFloor = nextFeet.below();
+        nether.setBlock(currentFloor, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(landingFloor, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(nextHead, Blocks.NETHERRACK.defaultBlockState(), 3);
+        nether.setBlock(nextFeet, Blocks.NETHERRACK.defaultBlockState(), 3);
+        nether.setBlock(new BlockPos(4, 12, 4), Blocks.ANCIENT_DEBRIS.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(
+                nether, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created in the vanilla Nether");
+        npc.initializeProfile("NetherDescentTest", -1);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+        require(nether.addFreshEntity(npc), "Nether rejected the descent-test NPC");
+
+        NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "NetherDescentTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        profile.profession = "miner";
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        profile.addItem("minecraft:netherite_upgrade_smithing_template", 1);
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                new ItemStack(Items.DIAMOND_PICKAXE));
+
+        require(nextHead.equals(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, origin, profile)),
+                "safe Nether descent must clear the upper doorway cell first");
+        nether.setBlock(nextHead, Blocks.AIR.defaultBlockState(), 3);
+        require(nextFeet.equals(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, origin, profile)),
+                "safe Nether descent must clear the lower feet cell second");
+        nether.setBlock(nextFeet, Blocks.AIR.defaultBlockState(), 3);
+        require(nextFeet.equals(LiveNpcBrain.findSafeNetherDescentPosition(
+                        nether, npc, origin, profile)),
+                "cleared stair must expose a one-block lower landing");
+
+        nether.setBlock(landingFloor, Blocks.LAVA.defaultBlockState(), 3);
+        require(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, origin, profile) == null
+                        && LiveNpcBrain.findSafeNetherDescentPosition(
+                        nether, npc, origin, profile) == null,
+                "Nether descent must reject a lava landing");
+        nether.setBlock(landingFloor, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(nextFeet, Blocks.NETHERRACK.defaultBlockState(), 3);
+        nether.setBlock(nextHead, Blocks.NETHERRACK.defaultBlockState(), 3);
+        profile.equippedTool = "minecraft:iron_pickaxe";
+        require(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, origin, profile) == null,
+                "ancient debris descent must require a diamond-tier pickaxe");
+
+        // A target at Y=12 must remain reachable from the former Y=24 cutoff.
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        BlockPos midDepthOrigin = new BlockPos(0, 24, 8);
+        BlockPos midDepthFloor = midDepthOrigin.below();
+        BlockPos midDepthFeet = midDepthOrigin.east().below();
+        BlockPos midDepthHead = midDepthFeet.above();
+        BlockPos midDepthLanding = midDepthFeet.below();
+        nether.setBlock(midDepthFloor, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(midDepthLanding, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(midDepthFeet, Blocks.NETHERRACK.defaultBlockState(), 3);
+        nether.setBlock(midDepthHead, Blocks.NETHERRACK.defaultBlockState(), 3);
+        require(midDepthHead.equals(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, midDepthOrigin, profile)),
+                "NPC at Y=24 did not continue descending toward real ancient debris at Y=12");
+
+        npc.discard();
+        helper.succeed();
     }
 
     private static void verifyRichInventory(GameTestHelper helper) {
@@ -906,6 +1673,7 @@ public final class ModGameTests {
                         && "Field-tested helmet".equals(equippedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
                 "equipped armor did not retain its custom name component");
 
+        profile.structureSites.put("gametest_fixture", "true");
         data.profiles.put(profile.uuid, profile);
         data.markNpcDead(profile.uuid, "combat");
         require(profile.richInventory.isEmpty(), "death did not detach the old-life rich inventory");
@@ -1230,9 +1998,9 @@ public final class ModGameTests {
         }
 
         NpcProfile profile = new NpcProfile(
-                "00000000-0000-0000-0000-000000000778", "Workshop Builder", -1,
+                "00000000-0000-0000-0000-000000000778", "Smithy Builder", -1,
                 center.getX(), center.getY() + 1, center.getZ());
-        profile.profession = "builder";
+        profile.profession = "miner";
         profile.homeBuilt = true;
         profile.homeTier = NpcHouseBuilder.MAX_TIER;
         profile.homeX = center.getX();
@@ -1240,8 +2008,8 @@ public final class ModGameTests {
         profile.homeZ = center.getZ();
         profile.homeStyle = "oak";
         profile.homeStoneStyle = "cobblestone";
-        profile.addItem("minecraft:oak_log", 20);
-        profile.addItem("minecraft:cobblestone", 32);
+        profile.addItem("minecraft:oak_log", 18);
+        profile.addItem("minecraft:cobblestone", 40);
 
         WorldBorder border = level.getWorldBorder();
         double oldCenterX = border.getCenterX();
@@ -1251,12 +2019,12 @@ public final class ModGameTests {
             border.setCenter(center.getX(), center.getZ());
             border.setSize(256.0D);
             require(NpcSettlementBuilder.buildNextLive(level, center.above(), profile),
-                    "builder did not start a workshop construction");
+                    "miner did not start a smithy construction");
             require(NpcSettlementBuilder.isConstructing(profile),
-                    "workshop did not store an active construction cursor");
+                    "smithy did not store an active construction cursor");
             BlockPos startedSite = NpcConstructionManager.site(profile);
             require(level.getBlockState(startedSite.offset(-1, 1, -1)).isAir(),
-                    "workshop workstation appeared instantly on construction start");
+                    "smithy workstation appeared instantly on construction start");
             int maximumProgress = 0;
             for (int tick = 0; tick < 512 && NpcSettlementBuilder.isConstructing(profile); tick++) {
                 int before = profile.constructionProgress;
@@ -1265,28 +2033,30 @@ public final class ModGameTests {
                 require(profile.constructionProgress - before <= 3,
                         "workplace placed more than one blueprint block in one work cycle");
             }
-            require(maximumProgress > 3, "workshop construction cursor did not advance");
+            require(maximumProgress > 3, "smithy construction cursor did not advance");
         } finally {
             border.setCenter(oldCenterX, oldCenterZ);
             border.setSize(oldSize);
         }
 
         require(!NpcSettlementBuilder.isConstructing(profile),
-                "workshop did not finish within the bounded work loop");
-        require(NpcSettlementBuilder.hasBuiltFacility(profile, "workshop"),
-                "workshop build state was not committed");
+                "smithy did not finish within the bounded work loop");
+        require(NpcSettlementBuilder.hasBuiltFacility(profile, "smithy"),
+                "smithy build state was not committed");
         require(profile.totalLogs() == 0 && NpcHouseBuilder.totalStone(profile) == 0,
-                "workshop did not consume its material budget");
-        String[] parts = profile.structureSites.get("workshop").split("\\|");
-        require(parts.length == 4, "workshop site coordinates were not persisted");
+                "smithy did not consume its material budget");
+        String[] parts = profile.structureSites.get("smithy").split("\\|");
+        require(parts.length == 4, "smithy site coordinates were not persisted");
         BlockPos site = new BlockPos(Integer.parseInt(parts[1]),
                 Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
-        require(level.getBlockState(site.offset(-1, 1, -1)).is(Blocks.CRAFTING_TABLE),
-                "workshop is missing its crafting table");
-        require(level.getBlockState(site.offset(1, 1, -1)).is(Blocks.STONECUTTER),
-                "workshop is missing its stonecutter");
+        require(level.getBlockState(site.offset(-1, 1, -1)).is(Blocks.BLAST_FURNACE),
+                "smithy is missing its blast furnace");
+        require(level.getBlockState(site.offset(1, 1, -1)).is(Blocks.ANVIL),
+                "smithy is missing its anvil");
+        require(level.getBlockState(site.offset(0, 1, -2)).is(Blocks.SMITHING_TABLE),
+                "smithy construction did not place the real smithing table");
         require(level.getBlockState(site.offset(0, 1, 3)).is(Blocks.OAK_DOOR),
-                "workshop is missing its entrance");
+                "smithy is missing its entrance");
         helper.succeed();
     }
 
@@ -1637,8 +2407,13 @@ public final class ModGameTests {
     private static void verifySimulationTicks(GameTestHelper helper) {
         helper.runAfterDelay(140, () -> {
             SmartPlayersSavedData data = SmartPlayersSavedData.get(helper.getLevel().getServer());
-            require(data.profiles.size() == 100, "NPC profiles disappeared during server ticks");
+            long population = worldNpcProfileCount(data);
+            require(population == NpcSimulation.NPC_COUNT,
+                    "NPC population changed during server ticks: world=" + population
+                            + ", savedProfiles=" + data.profiles.size()
+                            + ", temporaryGameTestFixtures=" + gameTestFixtureCount(data));
             for (NpcProfile profile : data.profiles.values()) {
+                if (isGameTestFixtureProfile(profile)) continue;
                 require(profile.hunger >= 0 && profile.hunger <= 100,
                         "NPC hunger escaped the valid range: " + profile.name);
                 require(profile.health >= 0.0F && profile.health <= 20.0F,
@@ -1698,6 +2473,7 @@ public final class ModGameTests {
                 .encodeSingle(oldHelmet, level.registryAccess());
         require(!profile.helmetData.isBlank(), "could not encode old-life named helmet");
 
+        profile.structureSites.put("gametest_fixture", "true");
         liveData.profiles.put(npcId, profile);
         long deathTick = level.getGameTime();
         liveData.markNpcDead(npcId, "gametest", deathTick);
@@ -1840,16 +2616,22 @@ public final class ModGameTests {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         java.util.Map<String, Integer> startingDecisions = new java.util.HashMap<>();
-        data.profiles.forEach((id, profile) -> startingDecisions.put(id, profile.decisions));
+        data.profiles.forEach((id, profile) -> {
+            if (!isGameTestFixtureProfile(profile)) startingDecisions.put(id, profile.decisions);
+        });
         long startTick = level.getGameTime();
 
         helper.runAfterDelay(12_000, () -> {
             SmartPlayersSavedData current = SmartPlayersSavedData.get(level.getServer());
-            require(current.profiles.size() == NpcSimulation.NPC_COUNT,
-                    "long-running simulation changed the 100-NPC population");
+            long population = worldNpcProfileCount(current);
+            require(population == NpcSimulation.NPC_COUNT,
+                    "long-running simulation changed the 100-NPC population: world=" + population
+                            + ", savedProfiles=" + current.profiles.size()
+                            + ", temporaryGameTestFixtures=" + gameTestFixtureCount(current));
 
             int progressedProfiles = 0;
             for (NpcProfile profile : current.profiles.values()) {
+                if (isGameTestFixtureProfile(profile)) continue;
                 require(profile.hunger >= 0 && profile.hunger <= 100,
                         "long-running simulation produced invalid hunger for " + profile.name);
                 require(profile.health >= 0 && profile.health <= 20,
@@ -1879,7 +2661,7 @@ public final class ModGameTests {
                     .orElseThrow(() -> new IllegalStateException("long-running NPC save encoding failed"));
             SmartPlayersSavedData restored = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, encoded).result()
                     .orElseThrow(() -> new IllegalStateException("long-running NPC save decoding failed"));
-            require(restored.profiles.size() == NpcSimulation.NPC_COUNT,
+            require(worldNpcProfileCount(restored) == NpcSimulation.NPC_COUNT,
                     "long-running save/load lost NPC profiles");
             for (NpcProfile profile : current.profiles.values()) {
                 NpcProfile loaded = restored.profile(profile.uuid);
@@ -1892,6 +2674,21 @@ public final class ModGameTests {
                     "long-running save/load lost regional resource pools");
             helper.succeed();
         });
+    }
+
+    private static boolean isGameTestFixtureProfile(NpcProfile profile) {
+        return profile != null && profile.structureSites != null
+                && "true".equals(profile.structureSites.get("gametest_fixture"));
+    }
+
+    private static long worldNpcProfileCount(SmartPlayersSavedData data) {
+        return data == null ? 0L : data.profiles.values().stream()
+                .filter(profile -> !isGameTestFixtureProfile(profile)).count();
+    }
+
+    private static long gameTestFixtureCount(SmartPlayersSavedData data) {
+        return data == null ? 0L : data.profiles.values().stream()
+                .filter(ModGameTests::isGameTestFixtureProfile).count();
     }
 
     private static void require(boolean condition, String message) {

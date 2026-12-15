@@ -529,6 +529,7 @@ public final class NpcSimulation {
             return;
         }
 
+        boolean requiresPhysicalPresence = NpcNetherExpedition.requiresPhysicalPresence(profile);
         if (live != null) {
             profile.dimensionId = level.dimension().identifier().toString();
             profile.x = live.blockPosition().getX();
@@ -539,17 +540,34 @@ public final class NpcSimulation {
             SmartPlayerEntity activeNpc = live;
             boolean nearActivePlayer = level.players().stream().anyMatch(player ->
                     player.distanceToSqr(activeNpc) <= 64.0D * 64.0D);
-            if (nearActivePlayer) {
+            if (nearActivePlayer || requiresPhysicalPresence) {
+                // Real portal placement, vanilla portal travel and structure loot require
+                // the live entity. Do not discard it merely because a player walked away.
                 profile.lastSimTick = level.getGameTime();
                 return;
             }
 
-            // A loaded entity outside the active-player radius would otherwise stop ticking
-            // while also blocking virtual simulation. Save its state and return it to the profile.
+            // Ordinary life simulation resumes virtually outside the active-player radius.
             live.discard();
         }
 
         long now = level.getGameTime();
+        BlockPos savedPosition = new BlockPos(profile.x, profile.y, profile.z);
+        NpcLootCollection.materializePendingDrops(level, savedPosition, profile, data);
+        if (requiresPhysicalPresence) {
+            BlockPos physicalPosition = new BlockPos(profile.x, profile.y, profile.z);
+            if (level.hasChunkAt(physicalPosition)) {
+                SmartPlayerEntity materialized = materializeNpcEntity(level, profile);
+                if (materialized != null) {
+                    profile.lastSimTick = now;
+                    return;
+                }
+            }
+            // No forced chunk loading and no virtual portal/dimension changes. If the
+            // original chunk is naturally unloaded, the expedition waits for it to load.
+            profile.lastSimTick = now;
+            return;
+        }
         // The uncached biome resolver uses the world's seed and biome source without loading a chunk.
         profile.biomeId = biomeIdAt(level, profile.x, profile.y, profile.z);
         simulateNeeds(level, data, profile, now);
@@ -927,6 +945,27 @@ public final class NpcSimulation {
         if (!profile.hasInventorySpace()) return;
         String biome = profile.biomeId == null ? "minecraft:plains" : profile.biomeId;
 
+        if (NpcRecipeCrafting.needsSugarCane(profile)) {
+            String cane = NpcBiomeResources.sugarCaneForBiome(biome);
+            if (!cane.isBlank() && random.nextInt(100) < 40
+                    && profile.canAddItem(cane, 3)
+                    && NpcResourceLedger.harvest(data, profile, "farm", 1, now)) {
+                profile.addItem(cane, 3);
+                profile.lastAction = "gathered sugar cane for enchanting books while off-screen in " + biome;
+                return;
+            }
+        }
+
+        if (NpcRecipeCrafting.needsLeather(profile)
+                && NpcBiomeResources.hasLeatherSourceForBiome(biome)
+                && random.nextInt(100) < 25
+                && profile.canAddItem("minecraft:leather", 1)
+                && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
+            profile.addItem("minecraft:leather", 1);
+            profile.lastAction = "collected leather for enchanting books while off-screen in " + biome;
+            return;
+        }
+
         if ("farmer".equals(profile.profession)
                 && profile.countItem("minecraft:wheat_seeds") == 0
                 && profile.countItem("minecraft:carrot") == 0
@@ -1145,7 +1184,8 @@ public final class NpcSimulation {
             for (int dz = -8; dz <= 8; dz++) {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
-                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 int minDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? -48 : -8;
                 int maxDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? 8 : 3;
                 for (int dy = minDy; dy <= maxDy; dy++) {

@@ -16,6 +16,12 @@ public final class NpcItemPickupPolicy {
         return Math.max(0, INVENTORY_CAPACITY - Math.max(0, currentItems));
     }
 
+    public static int score(String itemId, NpcProfile profile) {
+        if (profile == null) return Integer.MIN_VALUE;
+        if (NpcRecipeCrafting.needsEnchantingIngredient(profile, itemId)) return 96;
+        return score(itemId, profile.profession, profile.hunger, profile.countItem(itemId));
+    }
+
     public static int score(String itemId, String profession, int hunger, int alreadyOwned) {
         if (itemId == null || itemId.isBlank()) return Integer.MIN_VALUE;
         String id = itemId.toLowerCase(java.util.Locale.ROOT);

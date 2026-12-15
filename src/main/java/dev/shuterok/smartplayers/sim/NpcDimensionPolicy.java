@@ -27,6 +27,11 @@ public final class NpcDimensionPolicy {
         return OVERWORLD.equals(dimensionId) || NETHER.equals(dimensionId);
     }
 
+    /** NPC movement and physical map boundaries are restricted to these two dimensions. */
+    public static boolean isTravelBoundaryDimension(String dimensionId) {
+        return OVERWORLD.equals(dimensionId) || NETHER.equals(dimensionId);
+    }
+
     /** Unknown and legacy dimension values migrate to the Overworld, never to the End. */
     public static String normalizeDimensionId(String dimensionId) {
         if (OVERWORLD.equals(dimensionId) || NETHER.equals(dimensionId)) return dimensionId;

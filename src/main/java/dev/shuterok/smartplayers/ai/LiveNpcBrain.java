@@ -29,6 +29,7 @@ import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -36,6 +37,8 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
@@ -52,6 +55,7 @@ public final class LiveNpcBrain {
     private static final int SEARCH_RADIUS = 12;
     private static final int CHOP_TICKS = 6;
     private static final long HUNGER_INTERVAL = 1200L;
+    private static final String NETHER_DEBRIS_TARGET_KEY = "nether_ancient_debris_target";
 
     private LiveNpcBrain() {
     }
@@ -71,6 +75,7 @@ public final class LiveNpcBrain {
                 .map(key -> key.identifier().toString()).orElse(profile.biomeId);
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
+        NpcLootCollection.materializePendingDrops(level, npc.blockPosition(), profile, data);
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         craftFood(profile);
         craftTools(profile);
@@ -107,10 +112,16 @@ public final class LiveNpcBrain {
         }
         if (currentTarget == null) acquireHostileTarget(level, npc, profile, data);
         currentTarget = npc.getTarget();
+        if (currentTarget instanceof Mob hostile && currentTarget instanceof Enemy
+                && !NpcCombatEngagement.engageUnclaimedEnemy(npc, hostile)) {
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            NpcCombatTaskWatchdog.reset(profile);
+            profile.lastAction = "left a hostile mob already engaged by another entity";
+            data.changed();
+            currentTarget = null;
+        }
         if (currentTarget != null) {
-            if (currentTarget instanceof Monster monster) {
-                NpcCombatEngagement.engageUnclaimedMonster(npc, monster);
-            }
             NpcTaskPlanner.activate(profile, "combat", now);
             boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
                     currentTarget.getUUID().toString(), currentTarget.getHealth(),
@@ -124,6 +135,11 @@ public final class LiveNpcBrain {
                 data.changed();
             } else if (combatProgress) {
                 NpcTaskPlanner.renew(profile, now, 1_200L);
+            }
+            if (npc.getTarget() == currentTarget
+                    && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now)) {
+                npc.getNavigation().stop();
+                data.changed();
             }
             return;
         }
@@ -153,13 +169,16 @@ public final class LiveNpcBrain {
         BlockPos equipmentWork = NpcEquipmentProgression.workPosition(profile);
         boolean needsEquipmentWork = atHomeDimension && equipmentWork != null
                 && level.hasChunkAt(equipmentWork) && NpcEquipmentProgression.canProgress(level, profile);
-        BlockPos furnaceWork = NpcHomeFurnishing.furnaceWorkPosition(profile);
+        BlockPos furnaceWork = NpcFurnaceProcessing.workPosition(level, profile);
         boolean needsSmelting = atHomeDimension && profile.homeFurnished
                 && furnaceWork != null && level.hasChunkAt(furnaceWork)
                 && NpcFurnaceProcessing.canProgress(level, profile);
         BlockPos craftingWork = NpcRecipeCrafting.workPosition(profile);
         boolean needsCrafting = atHomeDimension && craftingWork != null
                 && level.hasChunkAt(craftingWork) && NpcRecipeCrafting.canProgress(level, profile);
+        BlockPos stableWork = NpcStableManager.workPosition(profile);
+        boolean needsStable = atHomeDimension && stableWork != null
+                && level.hasChunkAt(stableWork) && NpcStableManager.canWork(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
@@ -175,6 +194,7 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
+                new NpcTaskPlanner.Candidate("stable", needsStable ? 38 : -1),
                 new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
 
@@ -253,6 +273,32 @@ public final class LiveNpcBrain {
                 handleConstructionWork(level, npc, profile, data);
                 return;
             }
+        }
+
+        if ("stable".equals(selectedTask) && needsStable) {
+            double distance = npc.distanceToSqr(
+                    stableWork.getX() + 0.5D, stableWork.getY(), stableWork.getZ() + 0.5D);
+            if (distance > 4.0D) {
+                moveToPositionIfNeeded(npc, stableWork, 1.0D);
+                if (npc.isNavigationStuck(stableWork, now)) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    NpcTaskPlanner.fail(profile, now);
+                    profile.lastAction = "could not reach the animal stable";
+                } else {
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                }
+                return;
+            }
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            if (NpcStableManager.workAtStable(level, profile)) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
         }
 
         if ("crafting".equals(selectedTask) && needsCrafting) {
@@ -398,19 +444,80 @@ public final class LiveNpcBrain {
         // Professions are preferences, not job locks: every NPC keeps gathering and surviving.
         BlockPos target = npc.getTargetLog();
         if (target != null && (!level.hasChunkAt(target)
-                || !isTargetResource(level.getBlockState(target), profile))) {
+                || !isTargetResource(level, npc, target, profile))) {
             npc.setTargetLog(null);
             target = null;
         }
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
-            target = NpcNetherExpedition.findPortalMaterialTarget(
+            BlockPos debrisTarget = getOrFindAncientDebrisTarget(
+                    level, npc, npc.blockPosition(), profile);
+            if (debrisTarget != null) {
+                if (npc.blockPosition().getY() > debrisTarget.getY()) {
+                    NetherDescentStep descent = findSafeNetherDescentStep(
+                            level, npc, npc.blockPosition(), profile, debrisTarget);
+                    if (descent == null) {
+                        npc.getNavigation().stop();
+                        npc.resetNavigationProgress();
+                        profile.lastAction = "waiting for a safe loaded Nether descent route to ancient debris";
+                        npc.setNextResourceSearch(level.getGameTime() + 200L);
+                        data.changed();
+                        return;
+                    }
+                    if (descent.blockToMine() != null) {
+                        target = descent.blockToMine();
+                    } else {
+                        BlockPos landing = descent.feetPosition();
+                        Path descentPath = npc.getNavigation().createPath(landing, 0);
+                        if (descentPath != null && descentPath.canReach()) {
+                            moveToPositionIfNeeded(npc, landing, 0.8D);
+                            profile.lastAction = "descending a safe spiral staircase toward the located ancient debris";
+                            NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                        } else {
+                            npc.getNavigation().stop();
+                            npc.resetNavigationProgress();
+                            profile.lastAction = "waiting for a safe navigable Nether descent step";
+                            NpcTaskPlanner.fail(profile, level.getGameTime());
+                        }
+                        npc.setNextResourceSearch(level.getGameTime() + 20L);
+                        data.changed();
+                        return;
+                    }
+                } else {
+                    // The NPC has reached the target's layer (or is below it); now mine
+                    // the real block through the ordinary reachable-ore path.
+                    target = debrisTarget;
+                }
+            }
+            if (target == null && NpcRecipeCrafting.needsSugarCane(profile)) {
+                target = findNearestSugarCane(level, npc, npc.blockPosition());
+            }
+            if (target == null && NpcRecipeCrafting.needsObsidian(profile)
+                    && NpcToolCrafting.canMineObsidian(profile.equippedTool)) {
+                target = findNearestObsidian(level, npc.blockPosition());
+            }
+            if (target == null && NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)
+                    && NpcToolCrafting.canMineStone(profile.equippedTool)) {
+                target = findNearestOre(level, npc, npc.blockPosition(), profile);
+            }
+            if (target == null && NpcRecipeCrafting.needsDiamonds(profile)) {
+                if (NpcToolCrafting.canMineDiamondOre(profile.equippedTool)) {
+                    target = findNearestOre(level, npc, npc.blockPosition(), profile);
+                } else if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
+                        && NpcToolCrafting.canMineIronOre(profile.equippedTool)) {
+                    target = findNearestOre(level, npc, npc.blockPosition(), profile);
+                }
+            }
+            if (target == null && NpcRecipeCrafting.needsCobblestoneForMiningPickaxe(profile)
+                    && NpcToolCrafting.canMineStone(profile.equippedTool)) {
+                target = findNearestStone(level, npc, npc.blockPosition());
+            }
+            if (target == null) target = NpcNetherExpedition.findPortalMaterialTarget(
                     level, npc.blockPosition(), profile, SEARCH_RADIUS);
             if (target == null) target = "miner".equals(profile.profession)
-                    && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
-                    ? findNearestOre(level, npc, npc.blockPosition()) : null;
-            if (target == null && profile.equippedTool != null
-                    && profile.equippedTool.endsWith("_pickaxe")
+                    && NpcToolCrafting.isPickaxe(profile.equippedTool)
+                    ? findNearestOre(level, npc, npc.blockPosition(), profile) : null;
+            if (target == null && NpcToolCrafting.isPickaxe(profile.equippedTool)
                     && NpcSettlementBuilder.needsConstructionStone(profile)) {
                 target = findNearestStone(level, npc, npc.blockPosition());
             }
@@ -427,7 +534,7 @@ public final class LiveNpcBrain {
         Path activePath = npc.getNavigation().getPath();
         BlockPos approach = activePath != null && !npc.getNavigation().isDone()
                 && isAdjacentApproach(activePath.getTarget(), target)
-                ? activePath.getTarget() : findReachableApproach(level, npc, target);
+                ? activePath.getTarget() : findReachableApproach(level, npc, target, profile);
         if (approach == null) {
             npc.rejectTargetLog(target, level.getGameTime() + 200L);
             npc.getNavigation().stop();
@@ -461,6 +568,7 @@ public final class LiveNpcBrain {
         npc.getNavigation().stop();
         if (npc.incrementChoppingTicks() < CHOP_TICKS) return;
 
+        boolean descentBlock = isNetherDescentBlockTarget(level, npc, target, profile);
         BlockState state = level.getBlockState(target);
         String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         if (level.destroyBlock(target, false)) {
@@ -472,10 +580,14 @@ public final class LiveNpcBrain {
             NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
             NpcTaskPlanner.complete(profile);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
-            profile.lastAction = "gathered " + blockId;
+            profile.lastAction = descentBlock
+                    ? "cleared a real Nether block for the safe ancient-debris staircase"
+                    : "gathered " + blockId;
+            if ("minecraft:ancient_debris".equals(blockId)) clearCachedAncientDebrisTarget(profile);
             damageTool(npc, profile);
             craftTools(profile);
             equipTool(npc, profile);
+            if (descentBlock) npc.setNextResourceSearch(level.getGameTime() + 1L);
             data.changed();
         }
         npc.setTargetLog(null);
@@ -577,6 +689,20 @@ public final class LiveNpcBrain {
 
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
+        if (NpcWatchtowerDefense.acquireThreat(level, npc, profile)) return true;
+        if (NpcRecipeCrafting.needsLeather(profile)) {
+            for (Animal animal : level.getEntitiesOfClass(Animal.class,
+                    npc.getBoundingBox().inflate(18.0D),
+                    candidate -> !candidate.isBaby()
+                            && (BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType()).getPath().equals("cow")
+                                || BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType()).getPath().equals("mooshroom"))
+                            && !NpcCombatTaskWatchdog.isRejected(profile,
+                                candidate.getUUID().toString(), level.getGameTime()))) {
+                npc.setTarget(animal);
+                profile.lastAction = "hunting a cow for leather needed by the enchanting hall";
+                return true;
+            }
+        }
         int foodReserve = "hunter".equals(profile.profession) ? 8 : 2;
         boolean shouldHunt = profile.totalFood() < foodReserve
                 && ("hunter".equals(profile.profession) || profile.hunger <= 65);
@@ -590,6 +716,24 @@ public final class LiveNpcBrain {
                 profile.lastAction = "hunting for food";
                 return true;
             }
+        }
+
+        // Nether-only acquisition for hostile Enemy classes outside Monster (Hoglins,
+        // Ghasts and other flying/brain-driven threats). The Overworld keeps the proven
+        // Monster target goal and the generic scan never selects ordinary Piglins.
+        if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())) {
+        for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(32.0D),
+                candidate -> candidate != npc && candidate.isAlive()
+                        && candidate instanceof Enemy
+                        && !(candidate instanceof Monster)
+                        && !(candidate instanceof Piglin)
+                        && (candidate.getTarget() == null || candidate.getTarget() == npc)
+                        && !NpcCombatTaskWatchdog.isRejected(profile,
+                                candidate.getUUID().toString(), level.getGameTime()))) {
+            npc.setTarget(hostile);
+            profile.lastAction = "engaging hostile " + hostile.getName().getString();
+            return true;
+        }
         }
 
         for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
@@ -787,39 +931,91 @@ public final class LiveNpcBrain {
         }
     }
 
-    private static boolean isTargetResource(BlockState state, NpcProfile profile) {
-        if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
+    private static boolean isTargetResource(ServerLevel level, SmartPlayerEntity npc,
+                                             BlockPos position, NpcProfile profile) {
+        BlockState state = level.getBlockState(position);
+        if (isNetherDescentBlockTarget(level, npc, position, profile)) return true;
+        if (NpcRecipeCrafting.needsSugarCane(profile) && state.is(Blocks.SUGAR_CANE)) return true;
+
+        String toolId = profile.equippedTool;
+        if (NpcRecipeCrafting.needsObsidian(profile)
+                && NpcToolCrafting.canMineObsidian(toolId)
+                && state.is(Blocks.OBSIDIAN)) return true;
+
+        if (NpcToolCrafting.isPickaxe(toolId)) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+            if (NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)
+                    && NpcToolCrafting.canMineStone(toolId) && path.contains("coal_ore")) return true;
+            if (NpcRecipeCrafting.needsDiamonds(profile)) {
+                if (NpcToolCrafting.canMineDiamondOre(toolId) && path.contains("diamond_ore")) return true;
+                if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
+                        && NpcToolCrafting.canMineIronOre(toolId) && path.contains("iron_ore")) return true;
+            }
+            if (NpcRecipeCrafting.needsCobblestoneForMiningPickaxe(profile)
+                    && NpcToolCrafting.canMineStone(toolId) && state.is(Blocks.STONE)) return true;
             if ("miner".equals(profile.profession)
                     && (path.endsWith("_ore") || "ancient_debris".equals(path)
                         || "glowstone".equals(path))
                     && (!"ancient_debris".equals(path)
-                        || NpcToolCrafting.tierOf(profile.equippedTool) >= 4)) return true;
-            if (NpcNetherExpedition.needsObsidian(profile) && state.is(Blocks.OBSIDIAN)) return true;
+                        || NpcToolCrafting.tierOf(toolId) >= 4)) return true;
+            if (NpcNetherExpedition.needsObsidian(profile)
+                    && NpcToolCrafting.canMineObsidian(toolId) && state.is(Blocks.OBSIDIAN)) return true;
             if (NpcNetherExpedition.needsFlint(profile) && state.is(Blocks.GRAVEL)) return true;
             return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
         }
         return state.is(BlockTags.LOGS);
     }
 
-    private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
+    private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc,
+                                           BlockPos origin, NpcProfile profile) {
+        int heldToolTier = NpcToolCrafting.tierOf(profile.equippedTool);
+        if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
+                && heldToolTier >= 4
+                && profile.countItem("minecraft:ancient_debris")
+                        + profile.countItem("minecraft:netherite_scrap") < 4) {
+            BlockPos debris = getOrFindAncientDebrisTarget(level, npc, origin, profile);
+            if (debris != null && Math.abs(origin.getY() - debris.getY()) <= 8) return debris;
+        }
+
+        boolean needsFuel = NpcFurnaceProcessing.needsCoalForStoredIron(level, profile);
+        boolean enchantingDiamondSearch = NpcRecipeCrafting.needsDiamonds(profile);
+        boolean verticalResourceSearch = needsFuel || enchantingDiamondSearch;
+        int searchRadius = verticalResourceSearch ? 8 : SEARCH_RADIUS;
+        // Diamond/iron ore and furnace fuel may be far below a surface NPC. Scan only
+        // already-loaded vertical columns, and require a horizontal mining face.
+        int minY = verticalResourceSearch
+                ? Math.max(level.getMinY() + 1, origin.getY() - 128)
+                : Math.max(level.getMinY() + 1, origin.getY() - 8);
+        int maxY = Math.min(level.getMaxY() - 1, origin.getY() + 3);
+
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
-        int heldToolTier = npc.getMainHandItem().isEmpty() ? 0
-                : NpcToolCrafting.tierOf(BuiltInRegistries.ITEM.getKey(
-                        npc.getMainHandItem().getItem()).toString());
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
                 if (!NpcDimensionPolicy.withinTravelBounds(
                         level.dimension().identifier().toString(), x, z)
                         || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
-                for (int dy = -8; dy <= 3; dy++) {
-                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos candidate = new BlockPos(x, y, z);
                     if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
                     String path = BuiltInRegistries.BLOCK.getKey(
                             level.getBlockState(candidate).getBlock()).getPath();
+
+                    if (needsFuel) {
+                        if (!path.contains("coal_ore")) continue;
+                    } else if (enchantingDiamondSearch) {
+                        if (NpcToolCrafting.canMineDiamondOre(profile.equippedTool)) {
+                            if (!path.contains("diamond_ore")) continue;
+                        } else if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
+                                && NpcToolCrafting.canMineIronOre(profile.equippedTool)) {
+                            if (!path.contains("iron_ore")) continue;
+                        } else {
+                            continue;
+                        }
+                    }
+                    if (verticalResourceSearch && !hasHorizontalMiningFace(level, candidate)) continue;
                     if ("ancient_debris".equals(path) && heldToolTier < 4) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
@@ -832,6 +1028,15 @@ public final class LiveNpcBrain {
             }
         }
         return best;
+    }
+
+    private static boolean hasHorizontalMiningFace(ServerLevel level, BlockPos ore) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos approach = ore.relative(direction);
+            if (!level.hasChunkAt(approach) || !level.getBlockState(approach).isAir()) continue;
+            if (level.hasChunkAt(approach.above()) && level.getBlockState(approach.above()).isAir()) return true;
+        }
+        return false;
     }
 
     private static BlockPos findNearestStone(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
@@ -850,6 +1055,226 @@ public final class LiveNpcBrain {
                             || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private record NetherDescentStep(BlockPos feetPosition, BlockPos blockToMine) {
+    }
+
+    private static boolean canMineAncientDebris(ServerLevel level, NpcProfile profile) {
+        return level != null && profile != null
+                && NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
+                && "miner".equals(profile.profession)
+                && NpcToolCrafting.tierOf(profile.equippedTool) >= 4
+                && profile.countItem("minecraft:netherite_upgrade_smithing_template") > 0
+                && profile.countItem("minecraft:ancient_debris")
+                        + profile.countItem("minecraft:netherite_scrap") < 4;
+    }
+
+    private static BlockPos readCachedAncientDebrisTarget(ServerLevel level, NpcProfile profile,
+                                                          BlockPos origin) {
+        if (profile == null || profile.structureSites == null) return null;
+        String encoded = profile.structureSites.get(NETHER_DEBRIS_TARGET_KEY);
+        if (encoded == null || encoded.isBlank()) return null;
+        try {
+            String[] parts = encoded.split("\\|", -1);
+            if (parts.length != 3) throw new IllegalArgumentException("Invalid debris position");
+            BlockPos target = new BlockPos(
+                    Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+            long dx = (long) origin.getX() - target.getX();
+            long dz = (long) origin.getZ() - target.getZ();
+            if (!NpcDimensionPolicy.withinTravelBounds(
+                    NpcDimensionPolicy.NETHER, target.getX(), target.getZ())
+                    || dx * dx + dz * dz > (SEARCH_RADIUS + 2L) * (SEARCH_RADIUS + 2L)
+                    || !level.hasChunkAt(target)
+                    || !level.getBlockState(target).is(Blocks.ANCIENT_DEBRIS)) {
+                clearCachedAncientDebrisTarget(profile);
+                return null;
+            }
+            return target.immutable();
+        } catch (RuntimeException exception) {
+            clearCachedAncientDebrisTarget(profile);
+            return null;
+        }
+    }
+
+    private static void writeCachedAncientDebrisTarget(NpcProfile profile, BlockPos target) {
+        if (profile.structureSites == null) profile.structureSites = new java.util.HashMap<>();
+        profile.structureSites.put(NETHER_DEBRIS_TARGET_KEY,
+                target.getX() + "|" + target.getY() + "|" + target.getZ());
+    }
+
+    private static void clearCachedAncientDebrisTarget(NpcProfile profile) {
+        if (profile != null && profile.structureSites != null) {
+            profile.structureSites.remove(NETHER_DEBRIS_TARGET_KEY);
+        }
+    }
+
+    private static BlockPos getOrFindAncientDebrisTarget(ServerLevel level, SmartPlayerEntity npc,
+                                                         BlockPos origin, NpcProfile profile) {
+        if (!canMineAncientDebris(level, profile) || origin == null
+                || !NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, origin.getX(), origin.getZ())) {
+            clearCachedAncientDebrisTarget(profile);
+            return null;
+        }
+        BlockPos cached = readCachedAncientDebrisTarget(level, profile, origin);
+        if (cached != null) return cached;
+        BlockPos found = findNearestAncientDebris(level, npc, origin);
+        if (found != null) writeCachedAncientDebrisTarget(profile, found);
+        return found;
+    }
+
+    private static boolean needsAncientDebrisDescent(ServerLevel level, SmartPlayerEntity npc,
+                                                     BlockPos origin, NpcProfile profile,
+                                                     BlockPos debrisTarget) {
+        if (!canMineAncientDebris(level, profile) || npc == null || origin == null
+                || debrisTarget == null || origin.getY() <= debrisTarget.getY()
+                || !NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, origin.getX(), origin.getZ())
+                || !level.hasChunkAt(origin) || !level.hasChunkAt(origin.below())
+                || !level.hasChunkAt(debrisTarget)
+                || !level.getBlockState(debrisTarget).is(Blocks.ANCIENT_DEBRIS)) return false;
+        BlockPos currentFloor = origin.below();
+        BlockState support = level.getBlockState(currentFloor);
+        return support.isFaceSturdy(level, currentFloor, Direction.UP)
+                && level.getFluidState(currentFloor).isEmpty()
+                && !isNetherDescentHazard(support);
+    }
+
+    private static NetherDescentStep findSafeNetherDescentStep(ServerLevel level,
+                                                                SmartPlayerEntity npc,
+                                                                BlockPos origin,
+                                                                NpcProfile profile,
+                                                                BlockPos debrisTarget) {
+        if (!needsAncientDebrisDescent(level, npc, origin, profile, debrisTarget)) return null;
+
+        Direction[] spiral = {Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH};
+        int preferred = Math.floorMod(origin.getY(), spiral.length);
+        for (int offset = 0; offset < spiral.length; offset++) {
+            Direction direction = spiral[(preferred + offset) % spiral.length];
+            BlockPos feet = origin.relative(direction).below();
+            BlockPos head = feet.above();
+            BlockPos floor = feet.below();
+
+            if (!NpcDimensionPolicy.withinTravelBounds(
+                    NpcDimensionPolicy.NETHER, feet.getX(), feet.getZ())
+                    || !level.hasChunkAt(feet) || !level.hasChunkAt(head)
+                    || !level.hasChunkAt(floor)
+                    || !level.getWorldBorder().isWithinBounds(feet)
+                    || !level.getWorldBorder().isWithinBounds(head)
+                    || !level.getWorldBorder().isWithinBounds(floor)) continue;
+
+            BlockState floorState = level.getBlockState(floor);
+            if (!floorState.isFaceSturdy(level, floor, Direction.UP)
+                    || !level.getFluidState(floor).isEmpty()
+                    || isNetherDescentHazard(floorState)) continue;
+
+            BlockState feetState = level.getBlockState(feet);
+            BlockState headState = level.getBlockState(head);
+            if (!isSafeNetherDescentCell(level, feet, feetState)
+                    || !isSafeNetherDescentCell(level, head, headState)) continue;
+
+            boolean safeSides = true;
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (side == direction || side == direction.getOpposite()) continue;
+                BlockPos sideFeet = feet.relative(side);
+                BlockPos sideHead = head.relative(side);
+                if (!level.hasChunkAt(sideFeet) || !level.hasChunkAt(sideHead)
+                        || isNetherDescentHazard(level.getBlockState(sideFeet))
+                        || isNetherDescentHazard(level.getBlockState(sideHead))
+                        || !level.getFluidState(sideFeet).isEmpty()
+                        || !level.getFluidState(sideHead).isEmpty()) {
+                    safeSides = false;
+                    break;
+                }
+            }
+            if (!safeSides) continue;
+
+            if (!headState.isAir()) return new NetherDescentStep(feet.immutable(), head.immutable());
+            if (!feetState.isAir()) return new NetherDescentStep(feet.immutable(), feet.immutable());
+            return new NetherDescentStep(feet.immutable(), null);
+        }
+        return null;
+    }
+
+    /** Test-facing locator for a loaded, supported and hazard-free descent block. */
+    public static BlockPos findSafeNetherDescentTarget(ServerLevel level, SmartPlayerEntity npc,
+                                                       BlockPos origin, NpcProfile profile) {
+        BlockPos debrisTarget = findNearestAncientDebris(level, npc, origin);
+        NetherDescentStep step = findSafeNetherDescentStep(
+                level, npc, origin, profile, debrisTarget);
+        return step == null ? null : step.blockToMine();
+    }
+
+    /** Test-facing locator for the next lower feet cell after its doorway has been cleared. */
+    public static BlockPos findSafeNetherDescentPosition(ServerLevel level, SmartPlayerEntity npc,
+                                                         BlockPos origin, NpcProfile profile) {
+        BlockPos debrisTarget = findNearestAncientDebris(level, npc, origin);
+        NetherDescentStep step = findSafeNetherDescentStep(
+                level, npc, origin, profile, debrisTarget);
+        return step == null || step.blockToMine() != null ? null : step.feetPosition();
+    }
+
+    private static boolean isNetherDescentBlockTarget(ServerLevel level, SmartPlayerEntity npc,
+                                                      BlockPos position, NpcProfile profile) {
+        BlockPos debrisTarget = readCachedAncientDebrisTarget(
+                level, profile, npc.blockPosition());
+        NetherDescentStep step = findSafeNetherDescentStep(
+                level, npc, npc.blockPosition(), profile, debrisTarget);
+        return step != null && step.blockToMine() != null
+                && step.blockToMine().equals(position);
+    }
+
+    private static boolean isSafeNetherDescentCell(ServerLevel level, BlockPos position,
+                                                   BlockState state) {
+        if (!level.getFluidState(position).isEmpty() || isNetherDescentHazard(state)) return false;
+        if (state.isAir()) return true;
+        return state.is(Blocks.NETHERRACK) || state.is(Blocks.BASALT)
+                || state.is(Blocks.BLACKSTONE) || state.is(Blocks.SOUL_SAND)
+                || state.is(Blocks.SOUL_SOIL) || state.is(Blocks.NETHER_QUARTZ_ORE)
+                || state.is(Blocks.NETHER_GOLD_ORE) || state.is(Blocks.GLOWSTONE);
+    }
+
+    private static boolean isNetherDescentHazard(BlockState state) {
+        return state.is(Blocks.MAGMA_BLOCK) || state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE) || state.is(Blocks.LAVA);
+    }
+
+    /**
+     * Ancient debris is concentrated deep in the Nether rather than beside the roof-level
+     * expedition waypoint. Search its actual generation band separately, but only in
+     * already-loaded chunks and only while a diamond-tier pickaxe can mine it.
+     */
+    private static BlockPos findNearestAncientDebris(ServerLevel level, SmartPlayerEntity npc,
+                                                     BlockPos origin) {
+        int minY = Math.max(level.getMinY() + 1, 8);
+        int maxY = Math.min(level.getMaxY() - 2, 24);
+        if (minY > maxY) return null;
+
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos candidate = new BlockPos(x, y, z);
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(Blocks.ANCIENT_DEBRIS)
+                            || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
+                    double distance = candidate.distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
                         best = candidate;
                         bestDistance = distance;
@@ -943,6 +1368,70 @@ public final class LiveNpcBrain {
         data.changed();
     }
 
+    private static BlockPos findNearestSugarCane(ServerLevel level, SmartPlayerEntity npc,
+                                                   BlockPos origin) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int dy = -3; dy <= 8; dy++) {
+                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(Blocks.SUGAR_CANE)) continue;
+                    BlockPos base = candidate;
+                    for (int height = 0; height < 16; height++) {
+                        BlockPos below = base.below();
+                        if (!level.hasChunkAt(below)
+                                || !level.getBlockState(below).is(Blocks.SUGAR_CANE)) break;
+                        base = below;
+                    }
+                    if (npc.isRejectedTargetLog(base, level.getGameTime())) continue;
+                    double distance = base.distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = base;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static BlockPos findNearestObsidian(ServerLevel level, BlockPos origin) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        int minY = Math.max(level.getMinY() + 1, origin.getY() - 128);
+        int maxY = Math.min(level.getMaxY() - 1, origin.getY() + 4);
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos candidate = new BlockPos(x, y, z);
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(Blocks.OBSIDIAN)
+                            || !hasHorizontalMiningFace(level, candidate)) continue;
+                    double distance = candidate.distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
     private static BlockPos findNearestLog(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -999,7 +1488,9 @@ public final class LiveNpcBrain {
         }
     }
 
-    private static BlockPos findReachableApproach(ServerLevel level, SmartPlayerEntity npc, BlockPos target) {
+    private static BlockPos findReachableApproach(ServerLevel level, SmartPlayerEntity npc,
+                                                   BlockPos target, NpcProfile profile) {
+        if (isNetherDescentBlockTarget(level, npc, target, profile)) return npc.blockPosition();
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         BlockPos[] approaches = {target.north(), target.south(), target.east(), target.west()};
@@ -1062,11 +1553,11 @@ public final class LiveNpcBrain {
             double bestScore = -Double.MAX_VALUE;
             for (ItemEntity candidate : level.getEntitiesOfClass(ItemEntity.class,
                     npc.getBoundingBox().inflate(9.0D),
-                    entity -> entity.isAlive() && !entity.getItem().isEmpty())) {
+                    entity -> entity.isAlive() && !entity.getItem().isEmpty()
+                            && !NpcNetherExpedition.isBarterItem(profile, entity))) {
                 ItemStack stack = candidate.getItem();
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                int score = NpcItemPickupPolicy.score(itemId, profile.profession,
-                        profile.hunger, profile.countItem(itemId));
+                int score = NpcItemPickupPolicy.score(itemId, profile);
                 boolean emergencyFood = profile.hunger <= 65 && NpcProfile.isFood(itemId);
                 if (score < 24 || (!emergencyFood && !profile.canAddStack(candidate.getItem()))) continue;
                 double itemDistance = npc.distanceToSqr(candidate);

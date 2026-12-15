@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.market;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.data.AuctionListing;
+import dev.shuterok.smartplayers.data.NpcClan;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
@@ -32,9 +33,15 @@ public final class NpcMarketplace {
     }
 
     public static void tick(ServerLevel level, SmartPlayersSavedData data) {
-        if (level.getGameTime() % LISTING_INTERVAL_TICKS != 0L) return;
+        long now = level.getGameTime();
+        NpcMarketEconomy.expireListings(level, data, now);
+        if (now % LISTING_INTERVAL_TICKS != 0L) return;
+
         for (NpcProfile profile : data.profiles.values()) {
-            if (profile.alive) postSurplus(profile, data);
+            if (!profile.alive) continue;
+            NpcMarketDemand.updateFinancialPlan(profile, now);
+            recordDemandForProfile(profile, data, now);
+            postSurplus(profile, data, now);
         }
         for (NpcProfile profile : data.profiles.values()) {
             if (!profile.alive) continue;
@@ -43,11 +50,28 @@ public final class NpcMarketplace {
             buyNeededToolMaterial(profile, data);
             buyNeededArmorMaterial(profile, data);
             buyNeededEnchantingMaterials(profile, data);
-            buyUnderpricedUsefulGoods(profile, data);
+            buyUnderpricedUsefulGoods(profile, data, now);
+        }
+        NpcSettlementEconomy.tick(level, data, now);
+    }
+
+    private static void recordDemandForProfile(NpcProfile profile, SmartPlayersSavedData data, long now) {
+        for (String itemId : List.of(
+                "minecraft:wheat_seeds", "minecraft:carrot", "minecraft:potato",
+                "minecraft:bone_meal", "minecraft:oak_sapling", "minecraft:spruce_sapling",
+                "minecraft:torch", "minecraft:coal", "minecraft:arrow", "minecraft:bow",
+                "minecraft:string", "minecraft:leather", "minecraft:flint", "minecraft:feather",
+                "minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:diamond",
+                "minecraft:emerald", "minecraft:lapis_lazuli", "minecraft:obsidian",
+                "minecraft:bookshelf", "minecraft:netherite_ingot", "minecraft:cobblestone",
+                "minecraft:stone_bricks", "minecraft:glass", "minecraft:oak_log",
+                "minecraft:oak_planks", "minecraft:bread", "minecraft:cooked_beef")) {
+            int wanted = NpcMarketDemand.wantedQuantity(profile, itemId);
+            if (wanted > 0) NpcMarketEconomy.recordDemand(data, itemId, wanted, now);
         }
     }
 
-    private static void postSurplus(NpcProfile profile, SmartPlayersSavedData data) {
+    private static void postSurplus(NpcProfile profile, SmartPlayersSavedData data, long now) {
         boolean alreadyHasListing = data.auction.values().stream()
                 .anyMatch(listing -> listing.sellerUuid.equals(profile.uuid));
         if (alreadyHasListing) return;
@@ -70,10 +94,20 @@ public final class NpcMarketplace {
                 continue;
             }
 
-            long price = Math.max(1L, (long) basePrice(itemId) * listingCount);
-            data.createListing(profile.uuid, profile.name, serialized, price);
-            profile.takeItem(itemId, listingCount);
-            profile.lastAction = "listed " + listingCount + " " + itemId + " on /ah";
+            long unitPrice = NpcMarketEconomy.referencePrice(data, itemId, basePrice(itemId), now);
+            long price = Math.max(1L, unitPrice * listingCount);
+            long fee = NpcMarketEconomy.listingFee(price);
+            if (profile.coins < fee) continue;
+            long id = data.createListing(profile.uuid, profile.name, serialized, price,
+                    now, NpcMarketEconomy.LISTING_LIFETIME_TICKS, profile.clanId, fee);
+            if (id < 0L || !profile.takeItem(itemId, listingCount)) {
+                if (id >= 0L) data.removeListing(id);
+                continue;
+            }
+            profile.coins -= fee;
+            NpcMarketEconomy.recordSupply(data, itemId, listingCount, now);
+            profile.lastAction = "listed " + listingCount + " " + itemId
+                    + " on /ah; market fee " + fee + " coins";
             data.changed();
             return;
         }
@@ -194,8 +228,12 @@ public final class NpcMarketplace {
      * underpriced diamond is not ignored merely because a stone recipe is next.
      */
     public static void buyUnderpricedUsefulGoods(NpcProfile buyer, SmartPlayersSavedData data) {
+        buyUnderpricedUsefulGoods(buyer, data, buyer == null ? 0L : buyer.lastSimTick);
+    }
+
+    public static void buyUnderpricedUsefulGoods(NpcProfile buyer, SmartPlayersSavedData data, long now) {
         if (buyer == null || !buyer.alive) return;
-        long spendable = NpcMarketDemand.spendableBudget(buyer.coins);
+        long spendable = NpcMarketDemand.spendableBudget(buyer);
         if (spendable <= 0L) return;
 
         for (AuctionListing listing : cheapestListings(data, buyer.uuid)) {
@@ -204,7 +242,9 @@ public final class NpcMarketplace {
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             int wanted = NpcMarketDemand.wantedQuantity(buyer, itemId);
             if (wanted <= 0) continue;
-            if (!NpcMarketDemand.isBargain(listing.price, stack.getCount(), basePrice(itemId))) continue;
+            int marketUnitPrice = (int) Math.min(Integer.MAX_VALUE,
+                    NpcMarketEconomy.referencePrice(data, itemId, basePrice(itemId), now));
+            if (!NpcMarketDemand.isBargain(listing.price, stack.getCount(), marketUnitPrice)) continue;
 
             int count = Math.min(wanted, stack.getCount());
             // If a whole stack costs less than its item count, partial rounding would leave
@@ -358,7 +398,7 @@ public final class NpcMarketplace {
      * Returns zero for items that do not belong on the NPC market. Low-demand blocks
      * need a full meaningful stack; useful supplies and rare materials have lower floors.
      */
-    static int listingCountFor(NpcProfile profile, String itemId, int amount) {
+    public static int listingCountFor(NpcProfile profile, String itemId, int amount) {
         if (amount <= 0) return 0;
         int minimum = minimumLotSize(itemId);
         if (minimum <= 0) return 0;
@@ -473,11 +513,9 @@ public final class NpcMarketplace {
     private static boolean completeNpcPurchase(NpcProfile buyer, AuctionListing listing,
                                                ItemStack stack, String itemId, int count,
                                                long price, SmartPlayersSavedData data) {
-        if (count <= 0 || count > stack.getCount() || price <= 0L || buyer.coins < price) return false;
-        if (!NpcMarketDemand.canStore(buyer.totalItems(), count)) {
-            // Refuse the transaction rather than charging the NPC for an item its profile cannot hold.
-            return false;
-        }
+        if (buyer == null || listing == null || stack == null
+                || count <= 0 || count > stack.getCount() || price <= 0L || buyer.coins < price
+                || !buyer.canAddItem(itemId, count)) return false;
 
         ItemStack remainder = stack.copyWithCount(stack.getCount() - count);
         String remainderData = "";
@@ -485,35 +523,65 @@ public final class NpcMarketplace {
             try {
                 remainderData = ItemStack.CODEC.encodeStart(JsonOps.INSTANCE, remainder).getOrThrow().toString();
             } catch (RuntimeException exception) {
-                // Refuse the purchase if a remainder cannot be safely persisted.
                 return false;
             }
         }
 
+        int before = buyer.countItem(itemId);
+        long oldBalance = buyer.coins;
         buyer.coins -= price;
         buyer.addItem(itemId, count);
+        int accepted = buyer.countItem(itemId) - before;
+        if (accepted != count) {
+            buyer.takeItem(itemId, Math.max(0, accepted));
+            buyer.coins = oldBalance;
+            return false;
+        }
+
         if (remainder.isEmpty()) {
             data.removeListing(listing.id);
         } else {
             listing.stackData = remainderData;
-            listing.price = Math.max(0L, listing.price - price);
+            listing.price = Math.max(1L, listing.price - price);
             data.changed();
         }
         paySeller(data, listing, price);
+        NpcMarketEconomy.recordTrade(data, itemId, count, Math.max(buyer.lastSimTick, listing.createdAtTick));
+        data.addMailboxMessage(buyer.uuid, "Покупка на /ah: " + count + "x " + itemId
+                + " за " + price + " coins (лот #" + listing.id + ").");
+        if (data.profile(listing.sellerUuid) == null) {
+            data.addMailboxMessage(listing.sellerUuid, "Продан лот #" + listing.id + ": "
+                    + count + "x " + itemId + "; начислено " + NpcMarketEconomy.sellerProceeds(price) + " coins.");
+        }
         data.changed();
         return true;
     }
 
     private static void paySeller(SmartPlayersSavedData data, AuctionListing listing, long amount) {
+        long fee = NpcMarketEconomy.transactionFee(amount);
+        long proceeds = Math.max(0L, amount - fee);
         NpcProfile npcSeller = data.profile(listing.sellerUuid);
         if (npcSeller != null) {
-            npcSeller.coins = SmartPlayersSavedData.saturatingAdd(npcSeller.coins, amount, Long.MAX_VALUE / 2L);
+            data.addNpcCoins(npcSeller.uuid, proceeds);
+            NpcClan clan = listing.sellerClanId == null || listing.sellerClanId.isBlank()
+                    ? data.clans.get(npcSeller.clanId) : data.clans.get(listing.sellerClanId);
+            if (clan != null && fee > 0L) {
+                clan.treasury = SmartPlayersSavedData.saturatingAdd(
+                        clan.treasury, fee / 3L, Long.MAX_VALUE / 2L);
+            }
             return;
         }
         try {
-            data.addBalance(UUID.fromString(listing.sellerUuid), amount);
+            UUID sellerId = UUID.fromString(listing.sellerUuid);
+            data.addBalance(sellerId, proceeds);
         } catch (IllegalArgumentException ignored) {
             // Invalid or legacy seller identity: keep the auction transaction safe.
+        }
+        NpcClan clan = listing.sellerClanId == null || listing.sellerClanId.isBlank()
+                ? null : data.clans.get(listing.sellerClanId);
+        if (clan != null && fee > 0L) {
+            clan.treasury = SmartPlayersSavedData.saturatingAdd(
+                    clan.treasury, fee / 3L, Long.MAX_VALUE / 2L);
         }
     }
 
@@ -537,7 +605,7 @@ public final class NpcMarketplace {
         }
     }
 
-    private static int basePrice(String itemId) {
+    static int basePrice(String itemId) {
         if (itemId.contains("ancient_debris")) return 60;
         if (itemId.contains("netherite")) return 80;
         if (isLog(itemId)) return 1;

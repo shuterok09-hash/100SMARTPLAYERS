@@ -1,12 +1,14 @@
 package dev.shuterok.smartplayers.event;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
+import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
@@ -19,6 +21,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
@@ -38,6 +42,7 @@ import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 
 public final class CommonEvents {
@@ -49,6 +54,14 @@ public final class CommonEvents {
 
     private void processBoundaryWalls() {
         WorldBoundaryWalls.tick();
+    }
+
+    @SubscribeEvent
+    public void onEntityTickPost(EntityTickEvent.Post event) {
+        if (event.getEntity() instanceof net.minecraft.world.entity.monster.hoglin.Hoglin hoglin
+                && !hoglin.level().isClientSide()) {
+            NpcCombatEngagement.retainHoglinBrainTarget(hoglin);
+        }
     }
 
     @SubscribeEvent
@@ -76,6 +89,8 @@ public final class CommonEvents {
         processBoundaryWalls();
         long tick = event.getServer().overworld().getGameTime();
         NpcSimulation.tick(event.getServer(), tick);
+        // Reassert Brain-driven Hoglin targets after the full vanilla level/entity tick.
+        NpcCombatEngagement.retainTrackedHoglinTargets(event.getServer());
         if (tick % 600L == 0L) {
             for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
                 SmartPlayersCommands.sendMapMarkers(player);
@@ -110,7 +125,10 @@ public final class CommonEvents {
         Entity victim = event.getEntity();
         Entity attacker = event.getSource().getEntity();
         if (attacker == null) return;
-        if (attacker instanceof SmartPlayerEntity attackingNpc) {
+        if (attacker instanceof SmartPlayerEntity attackingNpc
+                && event.getSource().getDirectEntity() == attackingNpc) {
+            // Melee hits consume the held weapon through vanilla. Projectile shots have
+            // their own persisted bow durability and must not overwrite the primary tool.
             LiveNpcBrain.onAttackHit(attackingNpc);
         }
 
@@ -202,7 +220,7 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onNpcMonsterDrops(LivingDropsEvent event) {
-        if (!(event.getEntity() instanceof Monster)) return;
+        if (!(event.getEntity() instanceof Enemy)) return;
         if (!(event.getSource().getEntity() instanceof SmartPlayerEntity npc)) return;
         if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
 
@@ -228,11 +246,11 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
-        if (!(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel)) return;
+        if (!(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel level)) return;
         Entity attacker = event.getSource().getEntity();
         Entity victim = event.getEntity();
 
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(event.getEntity().level().getServer());
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         if (attacker instanceof ServerPlayer player) {
             long reward = killReward(victim);
             if (reward > 0L) {
@@ -253,6 +271,12 @@ public final class CommonEvents {
         } else if (attacker instanceof SmartPlayerEntity npc) {
             NpcProfile profile = data.profile(npc.getUUID().toString());
             if (profile != null) {
+                // NPCs are not Player instances, so vanilla's normal XP-orb gate does
+                // not award them experience. Use the same vanilla reward calculation
+                // (including the killer context) and credit the persistent NPC profile.
+                if (victim instanceof Mob killedMob) {
+                    awardMobKillExperience(level, npc, killedMob, profile);
+                }
                 data.addNpcCoins(profile.uuid, killReward(victim));
                 profile.kills++;
                 if (!(victim instanceof Animal)) profile.lastAction = "won a fight";
@@ -344,10 +368,22 @@ public final class CommonEvents {
         NpcArmorCrafting.setDamage(profile, slot, 0);
     }
 
+    /**
+     * Credits the exact vanilla mob-kill XP reward to a persistent NPC profile.
+     * Kept separate so the server event and integration tests use the same calculation.
+     */
+    public static long awardMobKillExperience(net.minecraft.server.level.ServerLevel level,
+                                              SmartPlayerEntity killer, Mob victim,
+                                              NpcProfile profile) {
+        if (level == null || killer == null || victim == null || profile == null) return 0L;
+        int reward = victim.getExperienceReward(level, killer);
+        return reward > 0 ? NpcExperienceProgression.grant(profile, reward) : 0L;
+    }
+
     private static long killReward(Entity victim) {
         if (victim instanceof Player) return 25L;
         if (victim instanceof SmartPlayerEntity) return 15L;
-        if (victim instanceof Monster) return 3L;
+        if (victim instanceof Enemy) return 3L;
         if (victim instanceof Animal) return 2L;
         return 0L;
     }

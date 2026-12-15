@@ -19,7 +19,7 @@ public final class NpcEnchantingProgression {
     private static final String LAPIS = "minecraft:lapis_lazuli";
     private static final int LAPIS_COST = 3;
     private static final int LEVEL_COST = 3;
-    private static final int MIN_BOOKSHELVES = 8;
+    private static final int MIN_BOOKSHELVES = 15;
     private static final List<BlockPos> BOOKSHELF_OFFSETS = List.of(
             new BlockPos(-2, 1, 0), new BlockPos(2, 1, 0),
             new BlockPos(0, 1, -2), new BlockPos(0, 1, 2),

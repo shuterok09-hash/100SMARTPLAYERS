@@ -13,6 +13,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.SmithingRecipe;
+import net.minecraft.world.item.crafting.SmithingRecipeInput;
 import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
@@ -96,35 +100,45 @@ public final class NpcEquipmentProgression {
         return result;
     }
 
+    private record SmithingUpgrade(Gear gear, ItemStack output) {
+    }
+
+    private static SmithingUpgrade matchingNetheriteUpgrade(ServerLevel level, Gear gear) {
+        if (level == null || gear == null || !gear.itemId().contains(":diamond_")) return null;
+        SmithingRecipeInput input = new SmithingRecipeInput(
+                new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE),
+                gear.stack().copy(),
+                new ItemStack(Items.NETHERITE_INGOT));
+        java.util.Optional<RecipeHolder<SmithingRecipe>> matching = level.getServer()
+                .getRecipeManager().getRecipeFor(RecipeType.SMITHING, input, level);
+        if (matching.isEmpty()) return null;
+
+        ItemStack output = matching.get().value().assemble(input);
+        if (output.isEmpty()) return null;
+        String outputId = BuiltInRegistries.ITEM.getKey(output.getItem()).toString();
+        if (!outputId.startsWith("minecraft:netherite_")) return null;
+        return new SmithingUpgrade(gear, output);
+    }
+
     private static boolean canUpgradeToNetherite(NpcProfile profile, ServerLevel level) {
-        return profile.countItem("minecraft:netherite_upgrade_smithing_template") > 0
-                && profile.countItem("minecraft:netherite_ingot") > 0
-                && equippedGear(level, profile).stream().anyMatch(gear -> gear.itemId().contains(":diamond_"));
+        if (profile.countItem("minecraft:netherite_upgrade_smithing_template") <= 0
+                || profile.countItem("minecraft:netherite_ingot") <= 0) return false;
+        for (Gear gear : equippedGear(level, profile)) {
+            if (matchingNetheriteUpgrade(level, gear) != null) return true;
+        }
+        return false;
     }
 
     private static boolean upgradeToNetherite(ServerLevel level, NpcProfile profile) {
         if (!canUpgradeToNetherite(profile, level)) return false;
-        Gear best = equippedGear(level, profile).stream()
-                .filter(gear -> gear.itemId().contains(":diamond_")).findFirst().orElse(null);
-        if (best == null) return false;
+        SmithingUpgrade upgrade = equippedGear(level, profile).stream()
+                .map(gear -> matchingNetheriteUpgrade(level, gear))
+                .filter(java.util.Objects::nonNull)
+                .findFirst().orElse(null);
+        if (upgrade == null) return false;
 
-        String upgradedId = best.itemId().replace(":diamond_", ":netherite_");
-        Item upgradedItem;
-        try {
-            upgradedItem = BuiltInRegistries.ITEM.getValue(Identifier.parse(upgradedId));
-        } catch (RuntimeException exception) {
-            return false;
-        }
-        if (upgradedItem == Items.AIR) return false;
-
-        ItemStack upgraded = new ItemStack(upgradedItem);
-        upgraded.applyComponents(best.stack().getComponentsPatch());
-        int oldMaximum = best.stack().getMaxDamage();
-        int newMaximum = upgraded.getMaxDamage();
-        if (oldMaximum > 0 && newMaximum > 0) {
-            double wear = (double) best.stack().getDamageValue() / oldMaximum;
-            upgraded.setDamageValue(Math.min(newMaximum - 1, (int) Math.floor(wear * newMaximum)));
-        }
+        ItemStack upgraded = upgrade.output();
+        String upgradedId = BuiltInRegistries.ITEM.getKey(upgraded.getItem()).toString();
         String payload = NpcStoredStack.encodeSingle(upgraded, level.registryAccess());
         if (payload.isBlank()) return false;
         if (!profile.takeItem("minecraft:netherite_upgrade_smithing_template", 1)) return false;
@@ -133,8 +147,8 @@ public final class NpcEquipmentProgression {
             return false;
         }
 
-        saveGear(profile, best.slot(), upgradedId, upgraded, payload);
-        profile.lastAction = "upgraded " + upgradedId + " at the smithing table";
+        saveGear(profile, upgrade.gear().slot(), upgradedId, upgraded, payload);
+        profile.lastAction = "upgraded " + upgradedId + " using the vanilla smithing transformation";
         return true;
     }
 
@@ -300,7 +314,7 @@ public final class NpcEquipmentProgression {
         for (Gear gear : equippedGear(level, profile)) {
             if (gear.stack().getMaxDamage() <= 0
                     || gear.stack().getDamageValue() < Math.max(1, gear.stack().getMaxDamage() / 4)) continue;
-            String material = repairMaterial(gear.itemId());
+            String material = repairMaterial(gear.itemId(), profile);
             if (!material.isBlank() && profile.countItem(material) > 0) return true;
         }
         return false;
@@ -312,7 +326,7 @@ public final class NpcEquipmentProgression {
             ItemStack damaged = gear.stack();
             int maximum = damaged.getMaxDamage();
             if (maximum <= 0 || damaged.getDamageValue() < Math.max(1, maximum / 4)) continue;
-            String material = repairMaterial(gear.itemId());
+            String material = repairMaterial(gear.itemId(), profile);
             if (material.isBlank() || profile.countItem(material) <= 0) continue;
 
             ItemStack repaired = damaged.copy();
@@ -330,13 +344,19 @@ public final class NpcEquipmentProgression {
         return false;
     }
 
-    private static String repairMaterial(String itemId) {
-        if (itemId == null) return "";
+    private static String repairMaterial(String itemId, NpcProfile profile) {
+        if (itemId == null || profile == null) return "";
         if (itemId.contains("netherite_")) return "minecraft:netherite_ingot";
         if (itemId.contains("diamond_")) return "minecraft:diamond";
         if (itemId.contains("iron_") || itemId.contains("chainmail_")) return "minecraft:iron_ingot";
         if (itemId.contains("golden_")) return "minecraft:gold_ingot";
         if (itemId.contains("leather_")) return "minecraft:leather";
+        if (itemId.contains("stone_")) return "minecraft:cobblestone";
+        if (itemId.contains("wooden_")) {
+            return profile.itemIds().stream()
+                    .filter(id -> id != null && id.endsWith("_planks") && profile.countItem(id) > 0)
+                    .findFirst().orElse("");
+        }
         return "";
     }
 
