@@ -1155,17 +1155,22 @@ public final class NpcSimulation {
 
     private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {
         if (NpcStrategicPlanner.hasIronArmorGoal(profile)) {
+            if (NpcStrategicPlanner.needsWoodForPickaxe(profile)
+                    || !NpcToolCrafting.hasPickaxeAtTier(profile, 1)) {
+                return findNearbyLog(level, profile, 7);
+            }
             if (NpcStrategicPlanner.needsCobblestone(profile)) {
                 return findNearbyStone(level, profile);
             }
             if (NpcStrategicPlanner.needsIronOre(level, profile)) {
-                return findNearbyOreByPath(level, profile, "iron_ore");
+                return NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                        ? findNearbyOreByPath(level, profile, "iron_ore")
+                        : findNearbyLog(level, profile, 7);
             }
             if (NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)) {
-                return findNearbyOreByPath(level, profile, "coal_ore");
-            }
-            if (NpcStrategicPlanner.requiredPickaxeTier(profile) == 1) {
-                return findNearbyLog(level, profile, 7);
+                return NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                        ? findNearbyOreByPath(level, profile, "coal_ore")
+                        : findNearbyLog(level, profile, 7);
             }
         }
         NpcNetherExpedition.preparePortalMaterials(level, null, profile);
