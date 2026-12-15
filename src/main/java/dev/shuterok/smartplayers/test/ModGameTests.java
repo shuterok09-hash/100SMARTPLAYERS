@@ -130,6 +130,14 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_navigation_clears_natural_obstacle",
                     () -> ModGameTests::verifyNavigationClearsNaturalObstacle);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_PROGRESS =
+            TEST_FUNCTIONS.register("npc_navigation_requires_approach_progress",
+                    () -> ModGameTests::verifyNavigationProgressRequiresApproach);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_REJECTION_MEMORY =
+            TEST_FUNCTIONS.register("npc_navigation_remembers_rejected_resources",
+                    () -> ModGameTests::verifyRejectedTargetMemory);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_SCAFFOLD =
             TEST_FUNCTIONS.register("npc_navigation_places_real_scaffold",
                     () -> ModGameTests::verifyNavigationPlacesRealScaffold);
@@ -246,6 +254,8 @@ public final class ModGameTests {
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
         registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
+        registerTest(event, "npc_navigation_requires_approach_progress", NAVIGATION_PROGRESS, data);
+        registerTest(event, "npc_navigation_remembers_rejected_resources", NAVIGATION_REJECTION_MEMORY, data);
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
@@ -815,6 +825,61 @@ public final class ModGameTests {
         });
     }
 
+    private static void verifyNavigationProgressRequiresApproach(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 1, 2);
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create navigation-progress NPC");
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        BlockPos waypoint = origin.offset(10, 0, 0);
+
+        require(!npc.isNavigationStuck(waypoint, 0L),
+                "fresh navigation target was immediately considered stuck");
+        npc.snapTo(origin.getX() + 1.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(!npc.isNavigationStuck(waypoint, 10L),
+                "genuine movement toward the waypoint was not counted as progress");
+
+        // Deliberately oscillate between two positions. This is movement, but it does
+        // not reduce the best distance to the waypoint and must not reset the watchdog.
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(!npc.isNavigationStuck(waypoint, 20L),
+                "navigation should get a recovery window before the timeout");
+        npc.snapTo(origin.getX() + 1.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(!npc.isNavigationStuck(waypoint, 30L),
+                "oscillation should not trigger before the no-progress timeout");
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(npc.isNavigationStuck(waypoint, 70L),
+                "NPC moving back and forth without approaching its waypoint was not detected as stuck");
+
+        npc.discard();
+        helper.succeed();
+    }
+
+    private static void verifyRejectedTargetMemory(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 1, 2);
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create target-rejection NPC");
+        long now = level.getGameTime();
+        BlockPos firstTree = origin.offset(2, 0, 0);
+        BlockPos secondTree = origin.offset(8, 0, 0);
+
+        npc.rejectTargetLog(firstTree, now + 200L);
+        require(npc.isRejectedTargetLog(firstTree, now),
+                "first unreachable tree was not recorded");
+        npc.rejectTargetLog(secondTree, now + 200L);
+        require(npc.isRejectedTargetLog(firstTree, now),
+                "rejecting a second tree erased the first rejection");
+        require(npc.isRejectedTargetLog(secondTree, now),
+                "second unreachable tree was not recorded");
+        require(!npc.isRejectedTargetLog(firstTree, now + 201L)
+                        && !npc.isRejectedTargetLog(secondTree, now + 201L),
+                "expired resource rejections were not cleared");
+
+        npc.discard();
+        helper.succeed();
+    }
+
     private static void verifyNavigationClearsNaturalObstacle(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
@@ -863,9 +928,15 @@ public final class ModGameTests {
         BlockPos npcFloor = origin.offset(1, 0, 0);
         BlockPos lowerLeaves = origin.offset(2, 1, 0);
         BlockPos upperLeaves = origin.offset(2, 2, 0);
+        // The last standing cell beside the tree is blocked too. A valid route must
+        // be allowed to clear foliage at its final approach, not only in mid-corridor.
+        BlockPos approachLowerLeaves = origin.offset(3, 1, 0);
+        BlockPos approachUpperLeaves = origin.offset(3, 2, 0);
         BlockPos log = origin.offset(4, 1, 0);
         level.setBlock(lowerLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
         level.setBlock(upperLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+        level.setBlock(approachLowerLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+        level.setBlock(approachUpperLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
         level.setBlock(log, Blocks.OAK_LOG.defaultBlockState(), 3);
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
@@ -888,10 +959,13 @@ public final class ModGameTests {
         NpcPathfindingEngine.RouteStep first =
                 NpcPathfindingEngine.previewNextStep(level, npc, profile, log);
         require(NpcPathfindingEngine.canBreakForNavigation(level, lowerLeaves)
-                        && NpcPathfindingEngine.canBreakForNavigation(level, upperLeaves),
-                "natural leaf fixture was not eligible for safe route clearing; lower="
-                        + level.getBlockState(lowerLeaves) + ", upper="
-                        + level.getBlockState(upperLeaves));
+                        && NpcPathfindingEngine.canBreakForNavigation(level, upperLeaves)
+                        && NpcPathfindingEngine.canBreakForNavigation(level, approachLowerLeaves)
+                        && NpcPathfindingEngine.canBreakForNavigation(level, approachUpperLeaves),
+                "natural leaf fixture was not eligible for safe route clearing; corridor="
+                        + level.getBlockState(lowerLeaves) + "/" + level.getBlockState(upperLeaves)
+                        + ", approach=" + level.getBlockState(approachLowerLeaves)
+                        + "/" + level.getBlockState(approachUpperLeaves));
         require(first != null && first.action() == NpcPathfindingEngine.Action.BREAK,
                 "A* did not plan to clear the natural leaf obstruction; step=" + first
                         + ", npc=" + npc.blockPosition() + ", target=" + log
@@ -909,9 +983,33 @@ public final class ModGameTests {
         }
         require(level.getBlockState(lowerLeaves).isAir()
                         && level.getBlockState(upperLeaves).isAir(),
-                "NPC route recovery did not clear both natural leaves; lower="
+                "NPC route recovery did not clear the corridor leaves; lower="
                         + level.getBlockState(lowerLeaves) + ", upper="
                         + level.getBlockState(upperLeaves));
+
+        // Simulate reaching the cleared intermediate cell. The next A* step must
+        // explicitly clear the foliage occupying the only final standing position.
+        npc.getNavigation().stop();
+        npc.snapTo(origin.getX() + 2.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+        NpcPathfindingEngine.RouteStep finalApproach =
+                NpcPathfindingEngine.previewNextStep(level, npc, profile, log);
+        require(finalApproach != null && finalApproach.action() == NpcPathfindingEngine.Action.BREAK
+                        && (approachLowerLeaves.equals(finalApproach.blockTarget())
+                        || approachUpperLeaves.equals(finalApproach.blockTarget())),
+                "A* could not plan to clear foliage at the final tree approach; step=" + finalApproach
+                        + ", lower=" + level.getBlockState(approachLowerLeaves)
+                        + ", upper=" + level.getBlockState(approachUpperLeaves));
+
+        for (int attempt = 0; attempt < 8
+                && (!level.getBlockState(approachLowerLeaves).isAir()
+                || !level.getBlockState(approachUpperLeaves).isAir()); attempt++) {
+            NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
+        }
+        require(level.getBlockState(approachLowerLeaves).isAir()
+                        && level.getBlockState(approachUpperLeaves).isAir(),
+                "NPC did not clear foliage at the final tree approach; lower="
+                        + level.getBlockState(approachLowerLeaves) + ", upper="
+                        + level.getBlockState(approachUpperLeaves));
         require(level.getBlockState(log).is(Blocks.OAK_LOG),
                 "route recovery destroyed the actual resource target");
         require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
