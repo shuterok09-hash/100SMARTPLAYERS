@@ -634,6 +634,8 @@ public final class NpcSimulation {
                 } else {
                     String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
                     if (level.destroyBlock(resource, false)) {
+                        NpcResourceLedger.recordPhysicalBlockHarvest(data, profile, blockId, level.getGameTime());
+                        NpcToolCrafting.damageTool(profile);
                         RandomSource dropRandom = RandomSource.create(
                                 level.getSeed() ^ level.getGameTime() ^ resource.asLong());
                         NpcLootCollection.collectOrDrop(level, resource, profile,
