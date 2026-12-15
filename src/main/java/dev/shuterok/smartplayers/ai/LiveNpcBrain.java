@@ -29,8 +29,7 @@ public final class LiveNpcBrain {
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
 
         long now = level.getGameTime();
-        boolean atHomeDimension = NpcLiveMaintenanceService.prepare(
-                level, npc, profile, data, now);
+        NpcLiveMaintenanceService.prepare(level, npc, profile, data, now);
         NpcActionExecutor.Result combatAction = NpcCombatActionExecutor.execute(
                 level, npc, profile, data, now);
         if (combatAction.handled()) return;
@@ -99,13 +98,6 @@ public final class LiveNpcBrain {
         if (resourceAction.handled()) return;
     }
 
-
-
-
-
-
-
-
     public static void onAttackHit(SmartPlayerEntity npc) {
         NpcEquipmentService.onAttackHit(npc);
     }
@@ -120,14 +112,6 @@ public final class LiveNpcBrain {
         NpcEquipmentService.onDamaged(npc);
     }
 
-
-
-
-
-
-
-
-
     /** Test-facing locator for a loaded, supported and hazard-free descent block. */
     public static BlockPos findSafeNetherDescentTarget(ServerLevel level, SmartPlayerEntity npc,
                                                        BlockPos origin, NpcProfile profile) {
@@ -139,14 +123,6 @@ public final class LiveNpcBrain {
                                                          BlockPos origin, NpcProfile profile) {
         return NpcResourceTargetPlanner.findSafeNetherDescentPosition(level, npc, origin, profile);
     }
-
-    /**
-     * Ancient debris is concentrated deep in the Nether rather than beside the roof-level
-     * expedition waypoint. Search its actual generation band separately, but only in
-     * already-loaded chunks and only while a diamond-tier pickaxe can mine it.
-     */
-
-
 
     private static void wanderNearby(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile) {
         NpcExplorationPlanner.tickLive(level, npc, profile);
