@@ -183,12 +183,9 @@ public final class LiveNpcBrain {
             NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
         }
-        if (NpcPathfindingEngine.mayCollectItemsNow(profile)
-                && handleGroundPickup(level, npc, profile, data)) {
-            NpcTaskPlanner.activate(profile, "pickup", now);
-            NpcTaskPlanner.renew(profile, now, 1_200L);
-            return;
-        }
+        NpcActionExecutor.Result pickupAction = NpcPickupActionExecutor.execute(
+                level, npc, profile, data, now);
+        if (pickupAction.handled()) return;
 
         int foodReserve = "farmer".equals(profile.profession) ? 4 : 2;
         int foodThreshold = "farmer".equals(profile.profession) ? 80 : 65;
@@ -1352,105 +1349,5 @@ public final class LiveNpcBrain {
         NpcExplorationPlanner.tickLive(level, npc, profile);
     }
 
-    private static boolean handleGroundPickup(ServerLevel level, SmartPlayerEntity npc,
-                                               NpcProfile profile, SmartPlayersSavedData data) {
-        long now = level.getGameTime();
-        ItemEntity target = npc.getPickupTarget();
-        if (target != null && (!target.isAlive() || target.getItem().isEmpty()
-                || target.distanceToSqr(npc) > 144.0D)) {
-            npc.setPickupTarget(null);
-            target = null;
-        }
-
-        if (target == null && now >= npc.getNextItemPickupSearch()) {
-            npc.setNextItemPickupSearch(now + 20L);
-            ItemEntity best = null;
-            double bestScore = -Double.MAX_VALUE;
-            for (ItemEntity candidate : level.getEntitiesOfClass(ItemEntity.class,
-                    npc.getBoundingBox().inflate(9.0D),
-                    entity -> entity.isAlive() && !entity.getItem().isEmpty()
-                            && !NpcNetherExpedition.isBarterItem(profile, entity))) {
-                ItemStack stack = candidate.getItem();
-                String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                int score = NpcItemPickupPolicy.score(itemId, profile);
-                boolean emergencyFood = profile.hunger <= 65 && NpcProfile.isFood(itemId);
-                if (emergencyFood) score += 60;
-                if (score < 24 || (!emergencyFood && !profile.canAddStack(candidate.getItem()))) continue;
-                double itemDistance = npc.distanceToSqr(candidate);
-                // The route engine decides whether it can walk, jump, clear or scaffold to this drop.
-                double rank = score * 0.1D - itemDistance;
-                if (rank > bestScore) {
-                    best = candidate;
-                    bestScore = rank;
-                }
-            }
-            npc.setPickupTarget(best);
-            target = best;
-        }
-
-        if (target == null) return false;
-        if (target.distanceToSqr(npc) > 2.25D) {
-            NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToEntity(
-                    level, npc, profile, target, 1.05D);
-            if (route == NpcPathfindingEngine.NavigationResult.BLOCKED) {
-                npc.getNavigation().stop();
-                npc.resetNavigationProgress();
-                npc.setPickupTarget(null);
-                npc.setNextItemPickupSearch(now + 40L);
-                return false;
-            }
-            profile.lastAction = "collecting dropped items";
-            return true;
-        }
-
-        npc.resetNavigationProgress();
-        ItemStack dropped = target.getItem();
-        String itemId = BuiltInRegistries.ITEM.getKey(dropped.getItem()).toString();
-        if (!profile.canAddStack(dropped) && NpcSurvivalNeeds.eatFoodItem(profile, itemId)) {
-            npc.heal(NpcSurvivalNeeds.HEALTH_PER_MEAL);
-            profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
-            dropped.shrink(1);
-            if (dropped.isEmpty()) target.discard();
-            else target.setItem(dropped);
-            npc.setPickupTarget(null);
-            npc.setNextItemPickupSearch(now + 10L);
-            profile.lastAction = "ate " + itemId + " from the ground";
-            data.changed();
-            return true;
-        }
-        int requested = Math.min(dropped.getCount(),
-                profile.inventoryRoomForItem(itemId));
-        if (!dropped.isComponentsPatchEmpty() || dropped.isDamageableItem()) {
-            String encoded = NpcStoredStack.encodeSingle(dropped);
-            long richRoom = Math.max(0, NpcProfile.INVENTORY_SLOTS - profile.usedInventorySlots())
-                    * (long) Math.max(1, dropped.getMaxStackSize());
-            if (!encoded.isBlank() && profile.richInventory != null) {
-                for (NpcStoredStack stored : profile.richInventory) {
-                    if (stored != null && itemId.equals(stored.itemId) && encoded.equals(stored.stackData)) {
-                        richRoom += Math.max(0, Math.min(dropped.getMaxStackSize(), stored.maxStackSize)
-                                - stored.count);
-                    }
-                }
-            }
-            requested = (int) Math.min(dropped.getCount(), richRoom);
-        }
-        ItemStack collectedStack = dropped.copy();
-        collectedStack.setCount(requested);
-        int collected = profile.addStack(collectedStack);
-        if (collected <= 0) {
-            npc.setPickupTarget(null);
-            return false;
-        }
-
-        ItemStack remainder = dropped.copy();
-        remainder.shrink(collected);
-        if (remainder.isEmpty()) target.discard();
-        else target.setItem(remainder);
-        npc.setPickupTarget(null);
-        npc.setNextItemPickupSearch(now + 10L);
-        profile.lastAction = "picked up " + collected + " " + itemId;
-        data.changed();
-        return true;
-    }
 
 }
