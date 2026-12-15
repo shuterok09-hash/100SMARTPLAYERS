@@ -173,6 +173,8 @@ public final class NpcFarming {
             default -> { return; }
         }
         level.setBlock(cropPos, Blocks.AIR.defaultBlockState(), 3);
+        NpcResourceLedger.recordPhysicalHarvest(
+                SmartPlayersSavedData.get(level.getServer()), profile, "farm", 1, level.getGameTime());
         plantAt(level, cropPos, profile);
         profile.lastAction = "harvested and replanted " + cropId + " at the farmstead";
         SmartPlayersSavedData.get(level.getServer()).changed();
