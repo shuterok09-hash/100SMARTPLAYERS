@@ -1210,13 +1210,13 @@ public final class ModGameTests {
                         item -> !item.getItem().isEmpty() && !item.getItem().is(Items.GOLD_INGOT));
                 require(piglin.getOffhandItem().isEmpty()
                                 && (barterLoot.size() > 0
-                                    || !piglin.getBoots().isEmpty()
+                                    || !piglin.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).isEmpty()
                                     || !piglin.getMainHandItem().is(Items.GOLDEN_SWORD)
                                         && !piglin.getMainHandItem().is(Items.CROSSBOW)),
                         "Piglin did not complete its vanilla bartering loot-table roll after admiring gold; "
                                 + "offhand=" + piglin.getOffhandItem()
                                 + ", mainhand=" + piglin.getMainHandItem()
-                                + ", boots=" + piglin.getBoots()
+                                + ", boots=" + piglin.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET)
                                 + ", droppedLoot=" + barterLoot.size()
                                 + ", originalGoldAlive=" + offeredGold.getFirst().isAlive());
                 npc.discard();
