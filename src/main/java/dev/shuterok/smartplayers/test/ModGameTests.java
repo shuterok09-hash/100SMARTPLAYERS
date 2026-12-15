@@ -1417,6 +1417,15 @@ public final class ModGameTests {
         // Production expedition code never requests this chunk load.
         nether.setChunkForced(0, 0, true);
         nether.getChunkAt(floor);
+        // A forced chunk is loaded but is not necessarily entity-ticking when the
+        // GameTest server has no real player in the Nether. Add a temporary NeoForge
+        // FakePlayer in the same chunk so vanilla Piglin brain/EntityManager ticks run.
+        net.minecraft.server.level.ServerPlayer netherTickAnchor =
+                net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(nether);
+        netherTickAnchor.snapTo(8.5D, 65.0D, 8.5D, 0.0F, 0.0F);
+        if (!nether.getPlayers(player -> player == netherTickAnchor).contains(netherTickAnchor)) {
+            nether.addNewPlayer(netherTickAnchor);
+        }
         var mobGriefingRules = nether.getGameRules();
         boolean previousMobGriefing = mobGriefingRules.get(
                 net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING);
@@ -1538,6 +1547,7 @@ public final class ModGameTests {
                         piglin.discard();
                         mobGriefingRules.set(net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING,
                                 previousMobGriefing, nether.getServer());
+                        netherTickAnchor.discard();
                         nether.setChunkForced(0, 0, false);
                         helper.succeed();
                     });
