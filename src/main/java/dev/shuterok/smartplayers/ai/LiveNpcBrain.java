@@ -401,7 +401,7 @@ public final class LiveNpcBrain {
         // Professions are preferences, not job locks: every NPC keeps gathering and surviving.
         BlockPos target = npc.getTargetLog();
         if (target != null && (!level.hasChunkAt(target)
-                || !isTargetResource(level.getBlockState(target), profile))) {
+                || !isTargetResource(level, target, level.getBlockState(target), profile, data))) {
             npc.setTargetLog(null);
             target = null;
         }
@@ -924,8 +924,11 @@ public final class LiveNpcBrain {
                             best = miningTarget;
                             bestDistance = score;
                             if (!miningTarget.equals(debris)) {
-                                profile.structureSites.put("nether_ancient_debris_target",
-                                        debris.getX() + "|" + debris.getY() + "|" + debris.getZ());
+                                if (profile.structureSites == null) {
+                                profile.structureSites = new java.util.LinkedHashMap<>();
+                            }
+                            profile.structureSites.put("nether_ancient_debris_target",
+                                    debris.getX() + "|" + debris.getY() + "|" + debris.getZ());
                             }
                         }
                     }
