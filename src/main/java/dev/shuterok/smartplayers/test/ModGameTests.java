@@ -1313,6 +1313,27 @@ public final class ModGameTests {
                     "virtual executor did not complete exactly one decision tick");
             require(profile.lastSimTick == level.getGameTime(),
                     "virtual executor did not stamp the completed simulation tick");
+
+            // A loaded chunk may produce resources only from real blocks. Add one real
+            // tree after the empty-world assertion and verify the virtual executor can
+            // harvest that block and collect its vanilla loot.
+            int treeX = profile.x + 2;
+            int treeZ = profile.z;
+            BlockPos treeBase = new BlockPos(treeX, floorY, treeZ);
+            level.setBlock(treeBase, Blocks.DIRT.defaultBlockState(), 3);
+            BlockPos realLog = treeBase.above();
+            level.setBlock(realLog, Blocks.OAK_LOG.defaultBlockState(), 3);
+            int itemsBeforeRealHarvest = profile.totalItems();
+            long realHarvestTick = level.getGameTime() + 1L;
+            boolean secondEarlyReturn = NpcVirtualActionExecutor.execute(
+                    level, data, profile,
+                    net.minecraft.util.RandomSource.create(0x51A8L),
+                    realHarvestTick, new BlockPos(profile.x, profile.y, profile.z), true);
+            require(!secondEarlyReturn, "loaded-world resource harvest unexpectedly short-circuited");
+            require(level.getBlockState(realLog).isAir(),
+                    "loaded-world virtual executor did not destroy the selected real log");
+            require(profile.totalLogs() > 0 && profile.totalItems() > itemsBeforeRealHarvest,
+                    "loaded-world virtual executor did not collect real log drops");
         } finally {
             data.profiles.remove(profile.uuid);
             data.changed();
