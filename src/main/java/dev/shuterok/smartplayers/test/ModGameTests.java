@@ -857,7 +857,9 @@ public final class ModGameTests {
         // Keep this test inside the actual 2000 x 2000 play area. A real spawned ItemEntity
         // outside the survival border is rejected/removed even if addFreshEntity accepts it.
         BlockPos dropPosition = new BlockPos(750, 65, 750);
-        BlockPos farmCenter = dropPosition.offset(5, 0, 0);
+        // Keep the 8-block farm cleanup radius away from the separate item-drop platform;
+        // otherwise clearing the farm footprint removes the drop platform's support block.
+        BlockPos farmCenter = dropPosition.offset(20, 0, 0);
         int minChunkX = (dropPosition.getX() >> 4) - 1;
         int maxChunkX = (farmCenter.getX() >> 4) + 1;
         int minChunkZ = (dropPosition.getZ() >> 4) - 1;
