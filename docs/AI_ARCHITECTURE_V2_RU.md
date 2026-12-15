@@ -72,6 +72,8 @@ World / Entity / Profile
 - `NpcFoodActionExecutor`: находит зрелые ягоды/культуры, идёт к ним и отмечает цель успешной только после реального урожая.
 - `NpcResourceActionExecutor`: исполняет уже выбранную цель добычи — навигация, видимый цикл ударов, настоящий дроп, опыт и износ инструмента.
 - `NpcPickupActionExecutor`: оценивает выпавшие рядом предметы, выбирает полезный дроп, идёт к нему и переносит обычные/компонентные ItemStack в инвентарь.
+- `NpcCommandActionExecutor`: исполняет явные команды `stay`, `follow`, `guard` до автономного выбора.
+- `NpcCombatActionExecutor`: проверяет уже обнаруженную угрозу, выбирает бой/игнор/отступление и обслуживает боевой watchdog и дальнюю атаку.
 - `NpcActionExecutor.ActionContract`: runtime-контракт с ID цели, точкой работы, временем запуска, deadline, радиусом прибытия и скоростью.
 - `NpcCombatEvaluator`: оценивает силу, численное преимущество, прямую угрозу и условия местности.
 - `NpcNavigationService`: возвращает достижимые точки подхода, стоимость маршрута и причину отказа.
@@ -126,6 +128,8 @@ World / Entity / Profile
 - [x] Вынести сбор зрелых культур и ягод в `NpcFoodActionExecutor`.
 - [x] Вынести физическое исполнение добычи ресурсов из `LiveNpcBrain` в `NpcResourceActionExecutor`.
 - [x] Вынести сбор выпавших предметов и обработку emergency-food в `NpcPickupActionExecutor`.
+- [x] Вынести `stay`, `follow`, `guard` из `LiveNpcBrain` в `NpcCommandActionExecutor`.
+- [x] Вынести оценку угрозы, retreat, combat watchdog и ranged fire в `NpcCombatActionExecutor`.
 - [x] Ввести `ActionContract` с worksite, временем запуска, deadline, радиусом прибытия и скоростью.
 - [x] Единообразно обрабатывать путь, timeout/stuck, прогресс, завершение и retry для этих задач.
 - [ ] Перенести оставшиеся ранние ветки `return` из монолитного LiveNpcBrain в Action Executor.
