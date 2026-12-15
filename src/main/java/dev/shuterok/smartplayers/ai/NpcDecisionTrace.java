@@ -38,4 +38,21 @@ public final class NpcDecisionTrace {
         profile.lastDecisionTick = now;
         return true;
     }
+    public static String describe(NpcProfile profile) {
+        if (profile == null) return "last decision: unavailable";
+        if (profile.lastDecisionTask == null || profile.lastDecisionTask.isBlank()
+                || "idle".equals(profile.lastDecisionTask) && profile.lastDecisionReason == null) {
+            return "last decision: not recorded";
+        }
+        String reason = profile.lastDecisionReason == null || profile.lastDecisionReason.isBlank()
+                ? "no explanation recorded" : profile.lastDecisionReason;
+        String ranking = profile.lastDecisionRanking == null || profile.lastDecisionRanking.isBlank()
+                ? "no alternatives recorded" : profile.lastDecisionRanking;
+        return "last decision: " + profile.lastDecisionTask
+                + " | score " + profile.lastDecisionScore
+                + " | tick " + profile.lastDecisionTick
+                + " | " + reason
+                + " | candidates: " + ranking;
+    }
+
 }
