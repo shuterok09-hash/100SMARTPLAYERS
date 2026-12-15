@@ -2,8 +2,6 @@ package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
-import dev.shuterok.smartplayers.ai.NpcDimensionPolicy;
-import dev.shuterok.smartplayers.ai.NpcToolCrafting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
