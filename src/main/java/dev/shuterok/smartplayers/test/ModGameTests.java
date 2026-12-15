@@ -7,6 +7,7 @@ import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
+import dev.shuterok.smartplayers.sim.NpcRespawnManager;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import dev.shuterok.smartplayers.sim.NpcFarming;
@@ -91,6 +92,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SIMULATION_SOAK =
             TEST_FUNCTIONS.register("npc_100_profile_survival_soak", () -> ModGameTests::verifySimulationSoak);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DEATH_RESPAWN =
+            TEST_FUNCTIONS.register("npc_death_respawn_recovery", () -> ModGameTests::verifyDeathRespawnRecovery);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROUND_PICKUP =
             TEST_FUNCTIONS.register("npc_ground_item_pickup", () -> ModGameTests::verifyGroundItemPickup);
 
@@ -162,6 +166,11 @@ public final class ModGameTests {
                 environment, Identifier.withDefaultNamespace("empty"), 2_500, 0, true
         );
         registerTest(event, "npc_100_profile_survival_soak", SIMULATION_SOAK, simulationSoakData);
+
+        TestData<Holder<TestEnvironmentDefinition<?>>> deathRespawnData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 1_500, 0, true
+        );
+        registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
@@ -1417,6 +1426,136 @@ public final class ModGameTests {
                 require(profile.health >= 0.0F && profile.health <= 20.0F,
                         "NPC health escaped the valid range: " + profile.name);
             }
+            helper.succeed();
+        });
+    }
+
+
+    /**
+     * Full world-backed death recovery: death snapshot -> NBT save/load -> timed respawn ->
+     * old-life drops materialized exactly once -> same UUID materialized with new-life equipment.
+     */
+    private static void verifyDeathRespawnRecovery(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData liveData = SmartPlayersSavedData.get(level.getServer());
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+
+        String npcId = UUID.randomUUID().toString();
+        NpcProfile profile = new NpcProfile(npcId, "Recovery Test NPC", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.addItem("minecraft:diamond", 5);
+
+        ItemStack oldBow = new ItemStack(Items.BOW);
+        oldBow.setDamageValue(23);
+        require(profile.addStack(oldBow) == 1, "old-life bow was not accepted into NPC inventory");
+
+        ItemStack oldPickaxe = new ItemStack(Items.IRON_PICKAXE);
+        oldPickaxe.setDamageValue(37);
+        profile.equippedTool = "minecraft:iron_pickaxe";
+        profile.equippedToolDamage = 37;
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack
+                .encodeSingle(oldPickaxe, level.registryAccess());
+        require(!profile.equippedToolData.isBlank(), "could not encode old-life equipped pickaxe");
+
+        ItemStack oldHelmet = new ItemStack(Items.DIAMOND_HELMET);
+        oldHelmet.setDamageValue(14);
+        oldHelmet.set(DataComponents.CUSTOM_NAME, Component.literal("Old-life recovery helmet"));
+        profile.helmet = "minecraft:diamond_helmet";
+        profile.helmetDamage = 14;
+        profile.helmetData = dev.shuterok.smartplayers.data.NpcStoredStack
+                .encodeSingle(oldHelmet, level.registryAccess());
+        require(!profile.helmetData.isBlank(), "could not encode old-life named helmet");
+
+        liveData.profiles.put(npcId, profile);
+        long deathTick = level.getGameTime();
+        liveData.markNpcDead(npcId, "gametest", deathTick);
+        require(!profile.alive && profile.deaths == 1 && profile.pendingDeathDrops,
+                "death did not transition the NPC into a queued old-life state");
+        require(profile.inventory.isEmpty() && profile.richInventory.isEmpty(),
+                "death did not detach the old-life inventory");
+
+        var encoded = SmartPlayersSavedData.CODEC.encodeStart(NbtOps.INSTANCE, liveData).result()
+                .orElseThrow(() -> new IllegalStateException("death recovery NBT encoding failed"));
+        SmartPlayersSavedData restoredData = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, encoded).result()
+                .orElseThrow(() -> new IllegalStateException("death recovery NBT decoding failed"));
+        NpcProfile restoredProfile = restoredData.profile(npcId);
+        require(restoredProfile != null && !restoredProfile.alive
+                        && restoredProfile.pendingDeathDrops
+                        && restoredProfile.pendingDeathInventory.getOrDefault("minecraft:diamond", 0) == 5,
+                "save/load lost the dead NPC identity or queued inventory");
+        require(restoredProfile.pendingDeathInventoryStacks.size() == 1
+                        && restoredProfile.pendingDeathInventoryStacks.getFirst().toItemStack().getDamageValue() == 23,
+                "save/load lost the old-life bow durability");
+
+        helper.runAfterDelay(1_200, () -> {
+            NpcRespawnManager.tick(restoredData, level.getGameTime());
+            require(restoredProfile.alive && restoredProfile.respawnCount == 1
+                            && restoredProfile.deaths == 1,
+                    "the same NPC identity did not respawn exactly once at its deadline");
+            require(restoredProfile.health == 20 && restoredProfile.hunger == 100
+                            && restoredProfile.pendingDeathDrops,
+                    "respawn did not restore survival needs or retain old-life drops");
+
+            // New-life possessions must never enter the pending old-life death-drop queue.
+            restoredProfile.addItem("minecraft:emerald", 2);
+            restoredProfile.equippedTool = "minecraft:stone_pickaxe";
+            restoredProfile.equippedToolDamage = 3;
+            restoredProfile.equippedToolData = "";
+
+            NpcSimulation.materializePendingDeathLoot(level, restoredData, restoredProfile);
+            require(!restoredProfile.pendingDeathDrops
+                            && restoredProfile.pendingDeathInventory.isEmpty()
+                            && restoredProfile.pendingDeathInventoryStacks.isEmpty(),
+                    "materialized death-drop queue was not cleared");
+            require(restoredProfile.countItem("minecraft:emerald") == 2,
+                    "old-life drop materialization altered the new-life inventory");
+
+            net.minecraft.world.phys.AABB dropArea = new net.minecraft.world.phys.AABB(
+                    floor.getX() - 2, floor.getY(), floor.getZ() - 2,
+                    floor.getX() + 3, floor.getY() + 16, floor.getZ() + 3);
+            java.util.List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dropArea);
+            int diamonds = drops.stream().filter(drop -> drop.getItem().is(Items.DIAMOND))
+                    .mapToInt(drop -> drop.getItem().getCount()).sum();
+            require(diamonds == 5, "old-life diamonds were lost or duplicated: " + diamonds);
+
+            ItemStack droppedBow = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.BOW)).findFirst().orElse(ItemStack.EMPTY);
+            require(!droppedBow.isEmpty() && droppedBow.getDamageValue() == 23,
+                    "old-life bow was not dropped with its original durability");
+
+            ItemStack droppedPickaxe = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.IRON_PICKAXE)).findFirst().orElse(ItemStack.EMPTY);
+            require(!droppedPickaxe.isEmpty() && droppedPickaxe.getDamageValue() == 37,
+                    "old-life equipped pickaxe was not dropped with its original durability");
+
+            ItemStack droppedHelmet = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.DIAMOND_HELMET)).findFirst().orElse(ItemStack.EMPTY);
+            require(!droppedHelmet.isEmpty() && droppedHelmet.getDamageValue() == 14
+                            && droppedHelmet.has(DataComponents.CUSTOM_NAME)
+                            && "Old-life recovery helmet".equals(
+                                    droppedHelmet.get(DataComponents.CUSTOM_NAME).getString()),
+                    "old-life armor lost its durability or custom name during drop materialization");
+
+            // A second materialization attempt must be a no-op, not a second copy of the old loot.
+            NpcSimulation.materializePendingDeathLoot(level, restoredData, restoredProfile);
+            int diamondsAfterRetry = level.getEntitiesOfClass(ItemEntity.class, dropArea).stream()
+                    .filter(drop -> drop.getItem().is(Items.DIAMOND))
+                    .mapToInt(drop -> drop.getItem().getCount()).sum();
+            require(diamondsAfterRetry == 5,
+                    "retrying death-loot materialization duplicated the old-life diamonds");
+
+            SmartPlayerEntity materialized = NpcSimulation.materializeNpcEntity(level, restoredProfile);
+            require(materialized != null && materialized.getUUID().toString().equals(npcId)
+                            && level.getEntity(materialized.getUUID()) == materialized,
+                    "respawned NPC was not materialized with its original UUID");
+            require(materialized.getHealth() == 20.0F
+                            && materialized.getMainHandItem().is(Items.STONE_PICKAXE)
+                            && materialized.getMainHandItem().getDamageValue() == 3,
+                    "materialized NPC did not receive its new-life health and equipment");
+            require(NpcSimulation.materializeNpcEntity(level, restoredProfile) == null,
+                    "a second materialization created a duplicate NPC entity");
+
             helper.succeed();
         });
     }
