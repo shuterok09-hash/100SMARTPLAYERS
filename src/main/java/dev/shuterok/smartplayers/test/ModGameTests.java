@@ -582,10 +582,25 @@ public final class ModGameTests {
 
     private static void verifyRangedCombat(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
-        for (int dx = -1; dx <= 9; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
+        // GameTest markers are far outside the 2000 x 2000 survival map. Use a dedicated
+        // in-bounds arena so the actual server-owned projectile is not rejected by the border.
+        BlockPos origin = new BlockPos(700, 65, 700);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        level.getChunkAt(origin);
+        for (int dx = -2; dx <= 9; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
                 level.setBlock(origin.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 3);
+                for (int dy = 0; dy <= 3; dy++) {
+                    level.setBlock(origin.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                }
             }
         }
 
@@ -609,6 +624,7 @@ public final class ModGameTests {
         require(zombie != null, "zombie could not be created for ranged combat test");
         zombie.snapTo(origin.getX() + 5.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
         zombie.setNoAi(true);
+        zombie.setPersistenceRequired();
         require(level.addFreshEntity(zombie), "server rejected ranged-combat target");
 
         NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "RangedCombatTest", -1,
@@ -625,27 +641,44 @@ public final class ModGameTests {
         require(profile.richInventory.stream().anyMatch(stack -> "minecraft:bow".equals(stack.itemId)
                         && stack.toItemStack(level.registryAccess()).getDamageValue() == 1),
                 "ranged attack did not persist actual bow durability");
-        // Capture the real projectile synchronously after spawning it. A fast arrow may
-        // already have hit and been discarded by the next server tick.
-        List<Arrow> fired = level.getEntitiesOfClass(Arrow.class,
-                npc.getBoundingBox().inflate(64.0D, 64.0D, 64.0D),
-                arrow -> arrow.getOwner() == npc);
-        require(fired.size() == 1,
-                "ranged combat did not register exactly one server-owned arrow immediately; found "
-                        + fired.size());
-        Arrow arrow = fired.getFirst();
-        require(arrow.getPickupItemStackOrigin().is(Items.ARROW),
-                "server-owned projectile did not retain the real vanilla arrow pickup item: "
-                        + arrow.getPickupItemStackOrigin());
-        helper.runAfterDelay(24, () -> {
-            require(zombie.getHealth() < zombieHealth,
-                    "real arrow projectile did not damage the hostile target: health="
-                            + zombie.getHealth() + "/" + zombieHealth
-                            + ", arrowPosition=" + arrow.position()
-                            + ", arrowVelocity=" + arrow.getDeltaMovement()
-                            + ", arrowRemoved=" + arrow.isRemoved()
-                            + ", targetBounds=" + zombie.getBoundingBox());
-            helper.succeed();
+
+        // addFreshEntity inserts into the entity manager at the next server tick. Check the
+        // real projectile after registration, while it is still in the short firing lane.
+        helper.runAfterDelay(1, () -> {
+            List<Arrow> fired = new java.util.ArrayList<>();
+            for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+                if (entity instanceof Arrow arrow && arrow.isAlive() && arrow.getOwner() == npc) {
+                    fired.add(arrow);
+                }
+            }
+            require(fired.size() == 1,
+                    "ranged combat did not register exactly one server-owned arrow after entity registration; found "
+                            + fired.size());
+            Arrow arrow = fired.getFirst();
+            require(arrow.getPickupItemStackOrigin().is(Items.ARROW),
+                    "server-owned projectile did not retain the real vanilla arrow pickup item: "
+                            + arrow.getPickupItemStackOrigin());
+            helper.runAfterDelay(24, () -> {
+                try {
+                    require(zombie.getHealth() < zombieHealth,
+                            "real arrow projectile did not damage the hostile target: health="
+                                    + zombie.getHealth() + "/" + zombieHealth
+                                    + ", arrowPosition=" + arrow.position()
+                                    + ", arrowVelocity=" + arrow.getDeltaMovement()
+                                    + ", arrowRemoved=" + arrow.isRemoved()
+                                    + ", targetBounds=" + zombie.getBoundingBox());
+                    helper.succeed();
+                } finally {
+                    arrow.discard();
+                    zombie.discard();
+                    npc.discard();
+                    for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                        for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                            level.setChunkForced(cx, cz, false);
+                        }
+                    }
+                }
+            });
         });
     }
 
@@ -824,22 +857,23 @@ public final class ModGameTests {
 
     private static void verifyLootOverflow(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        WorldBorder border = level.getWorldBorder();
-        double oldCenterX = border.getCenterX();
-        double oldCenterZ = border.getCenterZ();
-        double oldSize = border.getSize();
-        try {
-            BlockPos dropPosition = helper.absolutePos(new BlockPos(2, 1, 2));
-            // GameTest sites are allocated millions of blocks from spawn; temporarily place
-            // this test site inside a wide test-only border so real ItemEntity insertion works.
-            border.setCenter(dropPosition.getX() + 3.5D, dropPosition.getZ() + 0.5D);
-            border.setSize(128.0D);
-            require(border.isWithinBounds(dropPosition),
-                    "test drop position is outside temporary border: center="
-                            + border.getCenterX() + "," + border.getCenterZ()
-                            + " size=" + border.getSize() + " pos=" + dropPosition);
+        // Keep this test inside the actual 2000 x 2000 play area. A real spawned ItemEntity
+        // outside the survival border is rejected/removed even if addFreshEntity accepts it.
+        BlockPos dropPosition = new BlockPos(750, 65, 750);
+        BlockPos farmCenter = dropPosition.offset(5, 0, 0);
+        int minChunkX = (dropPosition.getX() >> 4) - 1;
+        int maxChunkX = (farmCenter.getX() >> 4) + 1;
+        int minChunkZ = (dropPosition.getZ() >> 4) - 1;
+        int maxChunkZ = (dropPosition.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        level.getChunkAt(dropPosition);
         level.setBlock(dropPosition.below(), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(dropPosition, Blocks.AIR.defaultBlockState(), 3);
+
         NpcProfile profile = new NpcProfile("loot-overflow-test", "Overflow", -1,
                 dropPosition.getX(), dropPosition.getY(), dropPosition.getZ());
         profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
@@ -848,25 +882,11 @@ public final class ModGameTests {
 
         NpcLootCollection.collectOrDrop(level, dropPosition, profile,
                 java.util.Map.of("minecraft:diamond", 1, "minecraft:raw_iron", 3));
-
         require(profile.countItem("minecraft:diamond") == 0
                         && profile.countItem("minecraft:raw_iron") == 0,
                 "overflowing loot was inserted into a full inventory");
-        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
-                dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
-                dropPosition.getX() + 0.9D, dropPosition.getY() + 0.9D, dropPosition.getZ() + 0.9D);
-        long dropped = loadedItemCount(level, bounds,
-                item -> item.getItem().is(Items.DIAMOND) || item.getItem().is(Items.RAW_IRON));
-        require(dropped == 4L, "full inventory loot was not dropped into the world; expected=4, found="
-                + dropped + ", action=" + profile.lastAction
-                + ", chunkLoaded=" + level.hasChunkAt(dropPosition)
-                + ", border=" + border.getCenterX() + "," + border.getCenterZ() + "/" + border.getSize()
-                + ", nearby=" + loadedItemDiagnostics(level, bounds.minX - 2, bounds.minY - 2,
-                        bounds.minZ - 2, bounds.maxX + 2, bounds.maxY + 2, bounds.maxZ + 2));
 
-        BlockPos farmCenter = helper.absolutePos(new BlockPos(7, 1, 2));
-        BlockPos farmland = farmCenter.below();
-        level.setBlock(farmland, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(farmCenter.below(), Blocks.FARMLAND.defaultBlockState(), 3);
         level.setBlock(farmCenter, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3);
         NpcProfile farmer = new NpcProfile("full-farm-overflow", "Full Farmer", -1,
                 farmCenter.getX(), farmCenter.getY(), farmCenter.getZ());
@@ -880,34 +900,70 @@ public final class ModGameTests {
                 + farmCenter.getY() + "|" + farmCenter.getZ());
         farmer.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
         farmer.lastFarmWorkTick = level.getGameTime() - 1_000L;
-        require(NpcFarming.workFarm(level, farmer), "full-inventory farmer did not harvest mature wheat");
+        require(NpcFarming.workFarm(level, farmer),
+                "full-inventory farmer did not harvest mature wheat");
         require(farmer.countItem("minecraft:wheat") == 0
                         && farmer.countItem("minecraft:wheat_seeds") == 0,
                 "full-inventory farmer silently retained or lost farm drops");
-        double farmMinX = farmCenter.getX() - 2.0D;
-        double farmMinY = farmCenter.getY() - 2.0D;
-        double farmMinZ = farmCenter.getZ() - 2.0D;
-        double farmMaxX = farmCenter.getX() + 3.0D;
-        double farmMaxY = farmCenter.getY() + 3.0D;
-        double farmMaxZ = farmCenter.getZ() + 3.0D;
-        List<ItemEntity> nearbyFarmItems = loadedItems(level, farmMinX, farmMinY, farmMinZ,
-                farmMaxX, farmMaxY, farmMaxZ);
-        long farmDrops = nearbyFarmItems.stream()
-                .filter(item -> item.getItem().is(Items.WHEAT) || item.getItem().is(Items.WHEAT_SEEDS))
-                .mapToLong(item -> item.getItem().getCount()).sum();
-        require(farmDrops >= 2L, "farm overflow was not dropped as real wheat and seed items; found="
-                + farmDrops + ", action=" + farmer.lastAction + ", chunkLoaded=" + level.hasChunkAt(farmCenter)
-                + ", border=" + border.getCenterX() + "," + border.getCenterZ() + "/" + border.getSize()
-                + ", pending=" + farmer.structureSites.entrySet().stream()
-                    .filter(entry -> entry.getKey().startsWith("pending_world_drop:")).toList()
-                + ", nearby=" + nearbyFarmItems.stream().map(item ->
-                    BuiltInRegistries.ITEM.getKey(item.getItem().getItem()) + "x" + item.getItem().getCount()
-                    + "@" + item.position()).toList());
-            helper.succeed();
-        } finally {
-            border.setCenter(oldCenterX, oldCenterZ);
-            border.setSize(oldSize);
-        }
+
+        // Both normal drops and farm overflow are now real ItemEntities. Wait one tick for
+        // the ServerLevel entity manager to publish all addFreshEntity insertions.
+        helper.runAfterDelay(1, () -> {
+            try {
+                net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
+                        dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
+                        dropPosition.getX() + 0.9D, dropPosition.getY() + 0.9D, dropPosition.getZ() + 0.9D);
+                long dropped = loadedItemCount(level, bounds,
+                        item -> item.getItem().is(Items.DIAMOND) || item.getItem().is(Items.RAW_IRON));
+                require(dropped == 4L,
+                        "full inventory loot was not dropped into the world; expected=4, found="
+                                + dropped + ", action=" + profile.lastAction
+                                + ", nearby=" + loadedItemDiagnostics(level, bounds.minX - 2,
+                                        bounds.minY - 2, bounds.minZ - 2,
+                                        bounds.maxX + 2, bounds.maxY + 2, bounds.maxZ + 2));
+
+                double farmMinX = farmCenter.getX() - 2.0D;
+                double farmMinY = farmCenter.getY() - 2.0D;
+                double farmMinZ = farmCenter.getZ() - 2.0D;
+                double farmMaxX = farmCenter.getX() + 3.0D;
+                double farmMaxY = farmCenter.getY() + 3.0D;
+                double farmMaxZ = farmCenter.getZ() + 3.0D;
+                List<ItemEntity> nearbyFarmItems = loadedItems(level, farmMinX, farmMinY, farmMinZ,
+                        farmMaxX, farmMaxY, farmMaxZ);
+                long farmDrops = nearbyFarmItems.stream()
+                        .filter(item -> item.getItem().is(Items.WHEAT)
+                                || item.getItem().is(Items.WHEAT_SEEDS))
+                        .mapToLong(item -> item.getItem().getCount()).sum();
+                require(farmDrops >= 2L,
+                        "farm overflow was not dropped as real wheat and seed items; found="
+                                + farmDrops + ", action=" + farmer.lastAction
+                                + ", pending=" + farmer.structureSites.entrySet().stream()
+                                    .filter(entry -> entry.getKey().startsWith("pending_world_drop:"))
+                                    .toList()
+                                + ", nearby=" + nearbyFarmItems.stream().map(item ->
+                                    BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
+                                            + "x" + item.getItem().getCount() + "@" + item.position())
+                                    .toList());
+                helper.succeed();
+            } finally {
+                for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+                    if (entity instanceof ItemEntity item
+                            && item.getX() >= dropPosition.getX() - 2
+                            && item.getX() <= farmCenter.getX() + 3
+                            && item.getY() >= dropPosition.getY() - 2
+                            && item.getY() <= dropPosition.getY() + 3
+                            && item.getZ() >= dropPosition.getZ() - 2
+                            && item.getZ() <= dropPosition.getZ() + 2) {
+                        item.discard();
+                    }
+                }
+                for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                    for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                        level.setChunkForced(cx, cz, false);
+                    }
+                }
+            }
+        });
     }
 
     private static List<ItemEntity> loadedItems(ServerLevel level,
