@@ -315,7 +315,11 @@ public final class NpcExplorationPlanner {
     private static Survey surveyVirtual(SmartPlayersSavedData data, NpcProfile profile,
                                         String biome, int x, int z, long now,
                                         int distance, boolean newBiome) {
-        int logs = NpcBiomeResources.resourceCapacity(biome, "wood");
+        int woodStock = NpcResourceLedger.availableAt(data, biome, x, z, "wood", now);
+        int oreStock = NpcResourceLedger.availableAt(data, biome, x, z, "ore", now);
+        int stoneStock = NpcResourceLedger.availableAt(data, biome, x, z, "stone", now);
+        int foodStock = NpcResourceLedger.availableAt(data, biome, x, z, "food", now);
+        int logs = Math.min(NpcBiomeResources.resourceCapacity(biome, "wood"), woodStock);
         int iron = 0, coal = 0;
         RandomSource sample = RandomSource.create(data.profiles.size() * 31L
                 ^ biome.hashCode() ^ ((long) x << 32) ^ z);
@@ -324,8 +328,12 @@ public final class NpcExplorationPlanner {
             if ("minecraft:raw_iron".equals(ore)) iron++;
             if ("minecraft:coal".equals(ore)) coal++;
         }
-        int stone = NpcBiomeResources.resourceCapacity(biome, "stone");
-        int food = NpcBiomeResources.resourceCapacity(biome, "food");
+        if (oreStock < 16) {
+            iron = iron * oreStock / 16;
+            coal = coal * oreStock / 16;
+        }
+        int stone = Math.min(NpcBiomeResources.resourceCapacity(biome, "stone"), stoneStock);
+        int food = Math.min(NpcBiomeResources.resourceCapacity(biome, "food"), foodStock);
         int cane = NpcBiomeResources.sugarCaneForBiome(biome).isBlank() ? 0 : 4;
         boolean visited = recentlyVisited(profile,
                 visitKey(profile.dimensionId, new BlockPos(x, profile.y, z), biome), now);
