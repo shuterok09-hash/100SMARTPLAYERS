@@ -166,7 +166,8 @@ public final class NpcPathfindingEngine {
             if (existing != null && !npc.getNavigation().isDone()) {
                 // A long-range vanilla path that keeps moving but never approaches its
                 // destination must be abandoned, not blindly re-issued forever.
-                if (npc.isNavigationStuck(target, level.getGameTime())) {
+                BlockPos waypoint = existing.getNextNodePos();
+                if (npc.isNavigationStuck(waypoint == null ? target : waypoint, level.getGameTime())) {
                     npc.getNavigation().stop();
                     return NavigationResult.BLOCKED;
                 }
@@ -191,10 +192,16 @@ public final class NpcPathfindingEngine {
         }
 
         Path active = npc.getNavigation().getPath();
-        // Watch the real objective on every brain call, including ticks where vanilla
-        // navigation reports its short path as done. Otherwise a failed moveTo can
-        // cause the same first step to be planned and issued forever without a watchdog.
-        if (npc.isNavigationStuck(target, now)) {
+        // While following a multi-step detour, measure progress toward the next actual
+        // path node rather than straight-line distance to the tree. A valid route may
+        // temporarily move sideways or away from the target around a trunk or slope.
+        // When vanilla ends a short path early, fall back to watching the real objective.
+        BlockPos progressWaypoint = target;
+        if (active != null && !npc.getNavigation().isDone()) {
+            BlockPos nextNode = active.getNextNodePos();
+            if (nextNode != null) progressWaypoint = nextNode;
+        }
+        if (npc.isNavigationStuck(progressWaypoint, now)) {
             npc.getNavigation().stop();
             npc.resetNavigationWork();
             return NavigationResult.BLOCKED;
