@@ -6,6 +6,7 @@ import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
 import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.ai.NpcResourceTargetPlanner;
+import dev.shuterok.smartplayers.sim.NpcVirtualActionExecutor;
 import dev.shuterok.smartplayers.ai.NpcFoodActionExecutor;
 import dev.shuterok.smartplayers.ai.NpcPickupActionExecutor;
 import dev.shuterok.smartplayers.ai.NpcCommandActionExecutor;
