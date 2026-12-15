@@ -14,9 +14,6 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
 /**
  * Executes the survival food-gathering objective independently of the live brain.
@@ -28,9 +25,6 @@ public final class NpcFoodActionExecutor {
     private static final long REJECTED_SOURCE_COOLDOWN = 200L;
 
     private NpcFoodActionExecutor() {
-    }
-
-    private record Candidate(BlockPos position, double distanceSquared) {
     }
 
     public static NpcActionExecutor.Result execute(
@@ -100,7 +94,8 @@ public final class NpcFoodActionExecutor {
 
     private static BlockPos findNearestFoodSource(ServerLevel level, SmartPlayerEntity npc,
                                                    NpcProfile profile, BlockPos origin, long now) {
-        List<Candidate> candidates = new ArrayList<>();
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
@@ -109,27 +104,19 @@ public final class NpcFoodActionExecutor {
                 for (int dy = -2; dy <= 4; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     if (!level.hasChunkAt(candidate)
-                            || npc.isRejectedTargetLog(candidate, now)) continue;
-                    if (!isMatureFoodSource(level.getBlockState(candidate))) continue;
+                            || npc.isRejectedTargetLog(candidate, now)
+                            || !isMatureFoodSource(level.getBlockState(candidate))) continue;
 
                     double distance = candidate.distToCenterSqr(
                             origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
-                    candidates.add(new Candidate(candidate.immutable(), distance));
+                    if (distance < bestDistance) {
+                        best = candidate.immutable();
+                        bestDistance = distance;
+                    }
                 }
             }
         }
-
-        candidates.sort(Comparator.comparingDouble(Candidate::distanceSquared));
-        // Limit path previews so food discovery stays bounded when many farms are loaded.
-        int checked = 0;
-        for (Candidate candidate : candidates) {
-            if (checked++ >= 5) break;
-            if (NpcPathfindingEngine.previewNextStep(level, npc, profile, candidate.position()) != null) {
-                return candidate.position();
-            }
-        }
-
-        return null;
+        return best;
     }
 
     private static boolean isMatureFoodSource(BlockState state) {
@@ -150,7 +137,6 @@ public final class NpcFoodActionExecutor {
             NpcResourceLedger.recordPhysicalHarvest(data, profile, "food", 1, level.getGameTime());
             NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:sweet_berries", amount);
             profile.lastAction = "foraged sweet berries";
-            data.changed();
             return true;
         }
 
@@ -182,7 +168,6 @@ public final class NpcFoodActionExecutor {
         if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
         NpcFarming.plantAt(level, position, profile);
         profile.lastAction = "harvested " + cropId;
-        data.changed();
         return true;
     }
 
