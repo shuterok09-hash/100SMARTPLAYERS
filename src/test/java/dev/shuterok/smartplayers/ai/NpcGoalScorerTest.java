@@ -52,6 +52,6 @@ class NpcGoalScorerTest {
 
         assertTrue(NpcGoalScorer.score(builder, "construction", 100) > 100);
         assertEquals(160, NpcGoalScorer.score(builder, "food", 160));
-        assertEquals(34 + 6, NpcGoalScorer.score(builder, "resource_gather", 34));
+        assertEquals(34 + 6 + 14, NpcGoalScorer.score(builder, "resource_gather", 34));
     }
 }
