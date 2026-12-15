@@ -89,7 +89,7 @@ public final class NpcRangedCombat {
         profile.lastAction = "fired a real bow at " + target.getName().getString();
         npc.setDropChance(net.minecraft.world.entity.EquipmentSlot.MAINHAND, 0.0F);
         npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, bow.copy());
-        npc.swing(InteractionHand.MAIN_HAND, true);
+        npc.swing(InteractionHand.MAIN_HAND, bow.getAttackAnimation(), true);
         return true;
     }
 }

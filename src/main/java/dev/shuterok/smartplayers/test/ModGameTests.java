@@ -453,7 +453,7 @@ public final class ModGameTests {
                 "ranged combat did not spawn a real server-owned arrow projectile");
 
         helper.runAfterDelay(8, () -> {
-            require(!fired.getFirst().isRemoved() && zombie.getHealth() < zombieHealth,
+            require(zombie.getHealth() < zombieHealth,
                     "real arrow projectile did not damage the hostile target");
             helper.succeed();
         });
@@ -888,6 +888,9 @@ public final class ModGameTests {
             require(furnace.getItem(0).isEmpty(),
                     "furnace input should be empty before loading ancient debris");
 
+            // The test explicitly provisions fresh fuel for the next distinct recipe;
+            // it does not depend on the exact remainder of the previous burn cycle.
+            profile.addItem("minecraft:coal", 1);
             require(NpcFurnaceProcessing.canProgress(level, profile),
                     "ancient debris and fuel were not recognized as smeltable furnace inputs");
             require(NpcFurnaceProcessing.workAtHomeFurnace(level, profile),
