@@ -200,6 +200,7 @@ public final class NpcFarming {
                     BlockState state = level.getBlockState(pos);
                     if (!state.is(Blocks.SHORT_GRASS) && !state.is(Blocks.TALL_GRASS)) continue;
                     if (!level.destroyBlock(pos, false)) continue;
+                    NpcResourceLedger.recordPhysicalHarvest(data, profile, "food", 1, now);
                     RandomSource random = RandomSource.create(level.getSeed() ^ now ^ pos.asLong());
                     if (random.nextInt(3) == 0) {
                         profile.addItem("minecraft:wheat_seeds", 1);
