@@ -1,21 +1,17 @@
 package dev.shuterok.smartplayers.ai;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
-import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcLootTable;
 import dev.shuterok.smartplayers.sim.NpcResourceLedger;
-import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -107,9 +103,9 @@ public final class NpcResourceActionExecutor {
             profile.structureSites.remove("nether_ancient_debris_target");
         }
 
-        damageTool(npc, profile);
-        LiveNpcBrain.craftTools(profile);
-        LiveNpcBrain.equipTool(npc, profile);
+        NpcEquipmentService.damageTool(npc, profile);
+        NpcEquipmentService.craftTools(profile);
+        NpcEquipmentService.equipTool(npc, profile);
         npc.setTargetLog(null);
         npc.setNextResourceSearch(now + 1L);
         data.changed();
@@ -130,19 +126,5 @@ public final class NpcResourceActionExecutor {
         data.changed();
     }
 
-    private static void damageTool(SmartPlayerEntity npc, NpcProfile profile) {
-        if (profile.equippedTool == null || profile.equippedTool.isBlank()) return;
-        boolean broke = NpcToolCrafting.damageTool(profile);
-        if (broke) {
-            npc.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            return;
-        }
-        ItemStack held = npc.getMainHandItem();
-        int maximum = held.getMaxDamage();
-        if (maximum > 0) {
-            held.setDamageValue(Math.min(maximum - 1, profile.equippedToolDamage));
-            profile.equippedToolData = NpcStoredStack.encodeSingle(held,
-                    ((ServerLevel) npc.level()).registryAccess());
-        }
-    }
+
 }
