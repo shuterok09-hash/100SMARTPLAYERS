@@ -473,15 +473,19 @@ public final class LiveNpcBrain {
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
             if ("strategic_progression".equals(selectedTask)) {
-                if (NpcStrategicPlanner.needsCobblestone(profile)) {
+                if (NpcStrategicPlanner.needsWoodForPickaxe(profile)
+                        || !NpcToolCrafting.hasPickaxeAtTier(profile, 1)) {
+                    target = findNearestLog(level, npc, npc.blockPosition());
+                } else if (NpcStrategicPlanner.needsCobblestone(profile)) {
                     target = findNearestStone(level, npc, npc.blockPosition());
-                } else if (NpcStrategicPlanner.needsIronOre(level, profile)
-                        || NpcStrategicPlanner.requiredPickaxeTier(profile) == 1) {
-                    target = NpcStrategicPlanner.requiredPickaxeTier(profile) == 1
-                            ? findNearestLog(level, npc, npc.blockPosition())
-                            : findNearestOre(level, npc, npc.blockPosition(), profile);
+                } else if (NpcStrategicPlanner.needsIronOre(level, profile)) {
+                    target = NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                            ? findNearestOre(level, npc, npc.blockPosition(), profile)
+                            : findNearestLog(level, npc, npc.blockPosition());
                 } else if (NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)) {
-                    target = findNearestOre(level, npc, npc.blockPosition(), profile);
+                    target = NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                            ? findNearestOre(level, npc, npc.blockPosition(), profile)
+                            : findNearestLog(level, npc, npc.blockPosition());
                 }
             }
             BlockPos debrisTarget = getOrFindAncientDebrisTarget(
@@ -958,6 +962,7 @@ public final class LiveNpcBrain {
         if (isNetherDescentBlockTarget(level, npc, position, profile)) return true;
         if (NpcRecipeCrafting.needsSugarCane(profile) && state.is(Blocks.SUGAR_CANE)) return true;
         String resourcePath = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        if (NpcStrategicPlanner.needsWoodForPickaxe(profile) && state.is(BlockTags.LOGS)) return true;
         if (NpcStrategicPlanner.needsIronOre(level, profile)
                 && NpcToolCrafting.canMineIronOre(profile.equippedTool)
                 && resourcePath.contains("iron_ore")) return true;
