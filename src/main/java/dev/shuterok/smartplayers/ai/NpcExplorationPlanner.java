@@ -57,7 +57,8 @@ public final class NpcExplorationPlanner {
             if (NpcStrategicPlanner.needsIronOre(null, profile)) score += survey.ironOre() * 15;
             if (profile.countItem("minecraft:raw_iron") > 0
                     || profile.countItem("minecraft:iron_ingot") > 0) score += survey.coalOre() * 10;
-            if (NpcStrategicPlanner.requiredPickaxeTier(profile) == 1) score += survey.logs() * 8;
+            if (NpcStrategicPlanner.needsWoodForPickaxe(profile)
+                    || NpcStrategicPlanner.requiredPickaxeTier(profile) == 1) score += survey.logs() * 8;
         } else {
             score += survey.logs() * ("lumberjack".equals(profile.profession) ? 7 : 3);
             score += survey.stone() * ("builder".equals(profile.profession) ? 5 : 2);
