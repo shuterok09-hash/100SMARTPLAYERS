@@ -883,14 +883,11 @@ public final class ModGameTests {
     private static void verifyNavigationClearsNaturalObstacle(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 0, 2);
+        // Use an already-loaded point inside the normal world border. GameTests in this
+        // environment execute concurrently; never move the shared WorldBorder for a fixture.
+        BlockPos origin = new BlockPos(350, 64, 350);
+        level.getChunkAt(origin);
         int floorY = origin.getY();
-        WorldBorder border = level.getWorldBorder();
-        double oldCenterX = border.getCenterX();
-        double oldCenterZ = border.getCenterZ();
-        double oldSize = border.getSize();
-        border.setCenter(origin.getX(), origin.getZ());
-        border.setSize(64.0D);
 
         // Compact 2-block-high corridor kept within one loaded chunk. Side walls and roof
         // are tracked as player construction; only the natural leaves may be cleared.
@@ -1017,21 +1014,16 @@ public final class ModGameTests {
         npc.discard();
         data.profiles.remove(profile.uuid);
         data.changed();
-        border.setCenter(oldCenterX, oldCenterZ);
-        border.setSize(oldSize);
         helper.succeed();
     }
 
     private static void verifyNavigationPlacesRealScaffold(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        BlockPos floor = helper.absolutePos(BlockPos.ZERO).offset(2, 0, 2);
-        WorldBorder border = level.getWorldBorder();
-        double oldCenterX = border.getCenterX();
-        double oldCenterZ = border.getCenterZ();
-        double oldSize = border.getSize();
-        border.setCenter(floor.getX(), floor.getZ());
-        border.setSize(64.0D);
+        // Keep this synchronous fixture inside the real world border and avoid changing
+        // the shared border while other GameTests are dropping and checking ItemEntities.
+        BlockPos floor = new BlockPos(400, 64, 400);
+        level.getChunkAt(floor);
         level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
         BlockPos support = floor.east().above();
         level.setBlock(support.below(), Blocks.STONE.defaultBlockState(), 3);
@@ -1066,8 +1058,6 @@ public final class ModGameTests {
         npc.discard();
         data.profiles.remove(profile.uuid);
         data.changed();
-        border.setCenter(oldCenterX, oldCenterZ);
-        border.setSize(oldSize);
         helper.succeed();
     }
 
