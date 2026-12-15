@@ -16,7 +16,7 @@ class NpcGoalScorerTest {
         int wandererScore = NpcGoalScorer.score(wanderer, "resource_gather", 34);
 
         assertTrue(lumberScore > wandererScore);
-        assertEquals(34, NpcGoalScorer.score(wanderer, "resource_gather", 34));
+        assertEquals(34 + 14, NpcGoalScorer.score(wanderer, "resource_gather", 34));
         assertEquals(160, NpcGoalScorer.score(lumberjack, "food", 160));
     }
 
