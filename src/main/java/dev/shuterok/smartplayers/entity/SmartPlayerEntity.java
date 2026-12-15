@@ -24,6 +24,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -39,6 +40,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     // two unreachable trees alternate forever as each rejection overwrites the last.
     private final Map<BlockPos, Long> rejectedTargetLogs = new LinkedHashMap<>();
     private ItemEntity pickupTarget;
+    private final Map<UUID, Long> rejectedPickupTargets = new LinkedHashMap<>();
     private long nextItemPickupSearch;
     private BlockPos monitoredNavigationTarget;
     private double bestNavigationTargetDistance = Double.POSITIVE_INFINITY;
@@ -195,6 +197,23 @@ public class SmartPlayerEntity extends PathfinderMob {
     public void setPickupTarget(ItemEntity pickupTarget) {
         if (this.pickupTarget != pickupTarget) resetNavigationProgress();
         this.pickupTarget = pickupTarget;
+    }
+
+    public boolean isRejectedPickupTarget(ItemEntity target, long gameTime) {
+        if (target == null || rejectedPickupTargets.isEmpty()) return false;
+        rejectedPickupTargets.entrySet().removeIf(entry -> entry.getValue() <= gameTime);
+        return rejectedPickupTargets.containsKey(target.getUUID());
+    }
+
+    public void rejectPickupTarget(ItemEntity target, long retryAt) {
+        if (target == null) return;
+        rejectedPickupTargets.put(target.getUUID(), Math.max(0L, retryAt));
+        while (rejectedPickupTargets.size() > 32) {
+            Iterator<UUID> oldest = rejectedPickupTargets.keySet().iterator();
+            if (!oldest.hasNext()) break;
+            oldest.next();
+            oldest.remove();
+        }
     }
 
     public long getNextItemPickupSearch() {
