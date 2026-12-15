@@ -583,13 +583,17 @@ public final class LiveNpcBrain {
         NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
                 level, npc, profile, target, 1.0D);
         if (route == NpcPathfindingEngine.NavigationResult.BLOCKED) {
-            npc.rejectTargetLog(target, level.getGameTime() + 200L);
+            long now = level.getGameTime();
+            npc.rejectTargetLog(target, now + 200L);
             npc.getNavigation().stop();
             npc.resetNavigationProgress();
             npc.setTargetLog(null);
-            npc.setNextResourceSearch(level.getGameTime() + 10L);
-            profile.lastAction = "could not find a safe route to the resource; searching another target";
-            NpcTaskPlanner.fail(profile, level.getGameTime());
+            // Reject only this resource, not the entire gathering objective. The next
+            // brain tick immediately searches another tree/ore node instead of idling
+            // through the task planner's exponential failure cooldown.
+            npc.setNextResourceSearch(now + 1L);
+            profile.lastAction = "resource is unreachable; skipping it and searching for another";
+            NpcTaskPlanner.renew(profile, now, 1_200L);
             data.changed();
             return;
         }
@@ -1508,7 +1512,7 @@ public final class LiveNpcBrain {
                     if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
                     // Work from the lowest connected trunk block instead of chasing leaves or the crown.
                     BlockPos trunk = candidate;
-                    for (int depth = 0; depth < 16; depth++) {
+                    for (int depth = 0; depth < 64; depth++) {
                         BlockPos below = trunk.below();
                         if (!level.hasChunkAt(below) || !level.getBlockState(below).is(BlockTags.LOGS)) break;
                         trunk = below;
