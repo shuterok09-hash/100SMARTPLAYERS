@@ -97,7 +97,7 @@ public final class NpcMarketDemand {
             return NpcSettlementBuilder.hasBuiltFacility(buyer, "enchanting_hall")
                     && NpcExperienceProgression.level(buyer) >= 30
                     && NpcEnchantingProgression.hasEnchantableEquipment(buyer)
-                    ? Math.max(0, 6 - buyer.countItem(itemId)) : 0;
+                    ? Math.max(0, 3 - buyer.countItem(itemId)) : 0;
         }
         if ("minecraft:netherite_ingot".equals(itemId)) {
             boolean toolUpgrade = NpcToolCrafting.tierOf(buyer.equippedTool) == 4;
@@ -115,7 +115,7 @@ public final class NpcMarketDemand {
             return Math.max(toolNeed, armorNeed);
         }
         if ("minecraft:emerald".equals(itemId)) {
-            return "trader".equals(profession) ? Math.max(0, 8 - buyer.countItem(itemId)) : 0;
+            return "trader".equals(profession) ? Math.max(0, 4 - buyer.countItem(itemId)) : 0;
         }
         if ("minecraft:gold_ingot".equals(itemId)) {
             int piglinKit = "miner".equals(profession) || "trader".equals(profession) ? 4 : 0;

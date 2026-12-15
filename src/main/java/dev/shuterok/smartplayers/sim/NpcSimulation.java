@@ -529,6 +529,7 @@ public final class NpcSimulation {
             return;
         }
 
+        boolean requiresPhysicalPresence = NpcNetherExpedition.requiresPhysicalPresence(profile);
         if (live != null) {
             profile.dimensionId = level.dimension().identifier().toString();
             profile.x = live.blockPosition().getX();
@@ -539,17 +540,32 @@ public final class NpcSimulation {
             SmartPlayerEntity activeNpc = live;
             boolean nearActivePlayer = level.players().stream().anyMatch(player ->
                     player.distanceToSqr(activeNpc) <= 64.0D * 64.0D);
-            if (nearActivePlayer) {
+            if (nearActivePlayer || requiresPhysicalPresence) {
+                // Real portal placement, vanilla portal travel and structure loot require
+                // the live entity. Do not discard it merely because a player walked away.
                 profile.lastSimTick = level.getGameTime();
                 return;
             }
 
-            // A loaded entity outside the active-player radius would otherwise stop ticking
-            // while also blocking virtual simulation. Save its state and return it to the profile.
+            // Ordinary life simulation resumes virtually outside the active-player radius.
             live.discard();
         }
 
         long now = level.getGameTime();
+        if (requiresPhysicalPresence) {
+            BlockPos physicalPosition = new BlockPos(profile.x, profile.y, profile.z);
+            if (level.hasChunkAt(physicalPosition)) {
+                SmartPlayerEntity materialized = materializeNpcEntity(level, profile);
+                if (materialized != null) {
+                    profile.lastSimTick = now;
+                    return;
+                }
+            }
+            // No forced chunk loading and no virtual portal/dimension changes. If the
+            // original chunk is naturally unloaded, the expedition waits for it to load.
+            profile.lastSimTick = now;
+            return;
+        }
         // The uncached biome resolver uses the world's seed and biome source without loading a chunk.
         profile.biomeId = biomeIdAt(level, profile.x, profile.y, profile.z);
         simulateNeeds(level, data, profile, now);

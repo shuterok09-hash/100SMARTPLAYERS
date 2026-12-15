@@ -260,6 +260,28 @@ public final class NpcNetherExpedition {
                 && profile.health >= 16;
     }
 
+    /**
+     * Portal placement, dimension transit and Nether structure exploration all depend on
+     * real block/entity interactions. Keep the saved NPC materialized while its chunk is
+     * naturally loaded; never substitute virtual inventory/dimension changes for these phases.
+     */
+    public static boolean requiresPhysicalPresence(NpcProfile profile) {
+        if (profile == null) return false;
+        String phase = state(profile);
+        return phase.equals("site_search") || phase.equals("building")
+                || phase.equals("entering") || phase.equals("returning")
+                || phase.equals("exploring")
+                || (phase.equals("idle") && shouldStart(profile));
+    }
+
+    /** Portal frame construction and portal entry may only progress in a ticking real world. */
+    public static boolean requiresLoadedWorld(NpcProfile profile) {
+        if (profile == null) return false;
+        String phase = state(profile);
+        return phase.equals("site_search") || phase.equals("building")
+                || phase.equals("entering") || phase.equals("returning");
+    }
+
     /** Only portal construction, portal transit and a return journey pre-empt ordinary work. */
     public static boolean needsExecution(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null) return false;
@@ -685,11 +707,18 @@ public final class NpcNetherExpedition {
 
     private static boolean walkIntoPortal(SmartPlayerEntity npc, BlockPos portal, long now,
                                           NpcProfile profile) {
-        if (npc.distanceToSqr(portal.getX() + 0.5D, portal.getY() + 0.5D,
-                portal.getZ() + 0.5D) <= 1.0D) {
-            npc.getNavigation().stop();
-            profile.lastAction = "crossing the active Nether portal";
-            return true;
+        if (npc.level() instanceof ServerLevel level
+                && level.getBlockState(portal).is(Blocks.NETHER_PORTAL)) {
+            AABB portalBounds = new AABB(portal.getX(), portal.getY(), portal.getZ(),
+                    portal.getX() + 1.0D, portal.getY() + 1.0D, portal.getZ() + 1.0D);
+            // Distance-to-center alone can stop navigation one full block before contact.
+            // Wait until the NPC's actual bounding box intersects the portal block so
+            // vanilla entity-inside handling, not this controller, performs dimension travel.
+            if (npc.getBoundingBox().intersects(portalBounds)) {
+                npc.getNavigation().stop();
+                profile.lastAction = "inside the active Nether portal; waiting for vanilla transfer";
+                return true;
+            }
         }
         moveTo(npc, portal, now, profile, "walking through the active portal");
         return true;
