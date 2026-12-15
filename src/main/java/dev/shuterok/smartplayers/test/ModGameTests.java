@@ -1224,6 +1224,12 @@ public final class ModGameTests {
                                 + "contract=" + result.contract() + ", blocked=" + blockedCrop
                                 + ", expected=" + reachableCrop + ", rejected="
                                 + npc.isRejectedTargetLog(blockedCrop, level.getGameTime()));
+                require(new BlockPos(origin.getX() + 1, floorY + 1, origin.getZ())
+                                .equals(npc.getCustomNavigationWaypoint())
+                                || npc.getNavigation().getPath() != null,
+                        "verified A* route was neither handed to vanilla navigation nor started with direct "
+                                + "MoveControl; lastAction=" + profile.lastAction
+                                + ", customWaypoint=" + npc.getCustomNavigationWaypoint());
                 require(npc.isRejectedTargetLog(blockedCrop, level.getGameTime()),
                         "unreachable nearby crop was not remembered for retry backoff");
             } finally {
