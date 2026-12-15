@@ -8,7 +8,7 @@ import dev.shuterok.smartplayers.data.NpcMarketStat;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.RegistryOps;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
