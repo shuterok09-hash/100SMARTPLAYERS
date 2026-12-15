@@ -7,6 +7,8 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
+import dev.shuterok.smartplayers.sim.NpcLootCollection;
+import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -160,13 +162,20 @@ public final class CommonEvents {
         NpcProfile hunter = data.profile(npc.getUUID().toString());
         if (hunter == null || !hunter.alive) return;
 
-        // Transfer the actual vanilla loot-table drops to the NPC inventory.
-        // This preserves species-specific drops such as leather, wool, feathers and rabbit hide.
+        // Transfer the actual vanilla loot-table drops through the shared inventory path.
+        // Overflow is dropped at the hunter rather than silently discarded by addItem().
+        int foodUnits = 0;
         for (ItemEntity drop : event.getDrops()) {
             ItemStack stack = drop.getItem();
             if (stack.isEmpty()) continue;
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-            hunter.addItem(itemId, stack.getCount());
+            NpcLootCollection.collectOrDrop((net.minecraft.server.level.ServerLevel) npc.level(),
+                    npc.blockPosition(), hunter, itemId, stack.getCount());
+            if (NpcProfile.isFood(itemId)) foodUnits += stack.getCount();
+        }
+        if (foodUnits > 0) {
+            NpcResourceLedger.recordPhysicalHarvest(data, hunter, "food", foodUnits,
+                    npc.level().getGameTime());
         }
         event.getDrops().clear();
         String animalId = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath();
