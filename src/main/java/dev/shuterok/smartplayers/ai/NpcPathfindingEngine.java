@@ -76,13 +76,17 @@ public final class NpcPathfindingEngine {
     private static long budgetTick = Long.MIN_VALUE;
     private static int searchesThisTick;
 
-    private static final List<SupportMaterial> SUPPORT_MATERIALS = List.of(
-            new SupportMaterial("minecraft:cobblestone", Blocks.COBBLESTONE.defaultBlockState()),
-            new SupportMaterial("minecraft:stone", Blocks.STONE.defaultBlockState()),
-            new SupportMaterial("minecraft:dirt", Blocks.DIRT.defaultBlockState()),
-            new SupportMaterial("minecraft:oak_planks", Blocks.OAK_PLANKS.defaultBlockState()),
-            new SupportMaterial("minecraft:netherrack", Blocks.NETHERRACK.defaultBlockState())
-    );
+    private static List<SupportMaterial> supportMaterials() {
+        // Do not touch the Blocks registry from a class initializer: JUnit loads policy
+        // classes before Minecraft's registries exist, while GameTests call this at runtime.
+        return List.of(
+                new SupportMaterial("minecraft:cobblestone", Blocks.COBBLESTONE.defaultBlockState()),
+                new SupportMaterial("minecraft:stone", Blocks.STONE.defaultBlockState()),
+                new SupportMaterial("minecraft:dirt", Blocks.DIRT.defaultBlockState()),
+                new SupportMaterial("minecraft:oak_planks", Blocks.OAK_PLANKS.defaultBlockState()),
+                new SupportMaterial("minecraft:netherrack", Blocks.NETHERRACK.defaultBlockState())
+        );
+    }
 
     private NpcPathfindingEngine() {
     }
@@ -433,7 +437,7 @@ public final class NpcPathfindingEngine {
                 || !level.getFluidState(position).isEmpty()
                 || !level.getBlockState(position).isAir()
                 || !isSafeFloor(level, position.below())) return false;
-        for (SupportMaterial material : SUPPORT_MATERIALS) {
+        for (SupportMaterial material : supportMaterials()) {
             if (profile.countItem(material.itemId()) > 0) return true;
         }
         return false;
@@ -453,7 +457,7 @@ public final class NpcPathfindingEngine {
 
         npc.getLookControl().setLookAt(position.getX() + 0.5D,
                 position.getY() + 0.5D, position.getZ() + 0.5D);
-        for (SupportMaterial material : SUPPORT_MATERIALS) {
+        for (SupportMaterial material : supportMaterials()) {
             if (profile.countItem(material.itemId()) <= 0 || !profile.takeItem(material.itemId(), 1)) continue;
             if (level.setBlock(position, material.state(), 3)) {
                 SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());

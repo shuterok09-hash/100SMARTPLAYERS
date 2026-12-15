@@ -1564,7 +1564,6 @@ public final class LiveNpcBrain {
                 if (score < 24 || (!emergencyFood && !profile.canAddStack(candidate.getItem()))) continue;
                 double itemDistance = npc.distanceToSqr(candidate);
                 // The route engine decides whether it can walk, jump, clear or scaffold to this drop.
-                // Items already within pickup reach do not need an A* route.
                 double rank = score * 0.1D - itemDistance;
                 if (rank > bestScore) {
                     best = candidate;

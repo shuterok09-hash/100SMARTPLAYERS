@@ -28,7 +28,6 @@ public class SmartPlayerEntity extends PathfinderMob {
     private BlockPos targetLog;
     private int choppingTicks;
     private long nextResourceSearch;
-    private int brainTicker;
     private boolean smartPlayersEquipmentInitialized;
     private long nextAmbientAction;
     private BlockPos rejectedTargetLog;
@@ -80,8 +79,11 @@ public class SmartPlayerEntity extends PathfinderMob {
     @Override
     public void tick() {
         super.tick();
-        if (!this.level().isClientSide() && ++this.brainTicker >= 10) {
-            this.brainTicker = 0;
+        // Spread the 100 live brains across the ten-tick cadence instead of making
+        // every NPC request path searches on the same server tick.
+        if (!this.level().isClientSide()
+                && Math.floorMod(this.level().getGameTime()
+                + this.getUUID().getLeastSignificantBits(), 10L) == 0L) {
             LiveNpcBrain.tick(this);
         }
     }
