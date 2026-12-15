@@ -496,6 +496,10 @@ public final class LiveNpcBrain {
                     && NpcToolCrafting.canMineObsidian(profile.equippedTool)) {
                 target = findNearestObsidian(level, npc.blockPosition());
             }
+            if (target == null && NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)
+                    && NpcToolCrafting.canMineStone(profile.equippedTool)) {
+                target = findNearestOre(level, npc, npc.blockPosition(), profile);
+            }
             if (target == null && NpcRecipeCrafting.needsDiamonds(profile)) {
                 if (NpcToolCrafting.canMineDiamondOre(profile.equippedTool)) {
                     target = findNearestOre(level, npc, npc.blockPosition(), profile);
@@ -940,6 +944,8 @@ public final class LiveNpcBrain {
 
         if (NpcToolCrafting.isPickaxe(toolId)) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+            if (NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)
+                    && NpcToolCrafting.canMineStone(toolId) && path.contains("coal_ore")) return true;
             if (NpcRecipeCrafting.needsDiamonds(profile)) {
                 if (NpcToolCrafting.canMineDiamondOre(toolId) && path.contains("diamond_ore")) return true;
                 if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
@@ -971,11 +977,13 @@ public final class LiveNpcBrain {
             if (debris != null && Math.abs(origin.getY() - debris.getY()) <= 8) return debris;
         }
 
+        boolean needsFuel = NpcFurnaceProcessing.needsCoalForStoredIron(level, profile);
         boolean enchantingDiamondSearch = NpcRecipeCrafting.needsDiamonds(profile);
-        int searchRadius = enchantingDiamondSearch ? 8 : SEARCH_RADIUS;
-        // Diamond ore is normally far below a surface NPC. Scan the full already-loaded
-        // vertical column, but only accept ores with a reachable horizontal mining face.
-        int minY = enchantingDiamondSearch
+        boolean verticalResourceSearch = needsFuel || enchantingDiamondSearch;
+        int searchRadius = verticalResourceSearch ? 8 : SEARCH_RADIUS;
+        // Diamond/iron ore and furnace fuel may be far below a surface NPC. Scan only
+        // already-loaded vertical columns, and require a horizontal mining face.
+        int minY = verticalResourceSearch
                 ? Math.max(level.getMinY() + 1, origin.getY() - 128)
                 : Math.max(level.getMinY() + 1, origin.getY() - 8);
         int maxY = Math.min(level.getMaxY() - 1, origin.getY() + 3);
@@ -995,7 +1003,9 @@ public final class LiveNpcBrain {
                     String path = BuiltInRegistries.BLOCK.getKey(
                             level.getBlockState(candidate).getBlock()).getPath();
 
-                    if (enchantingDiamondSearch) {
+                    if (needsFuel) {
+                        if (!path.contains("coal_ore")) continue;
+                    } else if (enchantingDiamondSearch) {
                         if (NpcToolCrafting.canMineDiamondOre(profile.equippedTool)) {
                             if (!path.contains("diamond_ore")) continue;
                         } else if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
@@ -1004,8 +1014,8 @@ public final class LiveNpcBrain {
                         } else {
                             continue;
                         }
-                        if (!hasHorizontalMiningFace(level, candidate)) continue;
                     }
+                    if (verticalResourceSearch && !hasHorizontalMiningFace(level, candidate)) continue;
                     if ("ancient_debris".equals(path) && heldToolTier < 4) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
