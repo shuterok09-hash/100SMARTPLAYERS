@@ -34,6 +34,29 @@ class NpcVirtualGoalAvailabilityTest {
     }
 
     @Test
+    void virtualSnapshotMapsStationWorksitesAndEligibilityByTaskId() {
+        BlockPos enchanting = new BlockPos(11, 64, 11);
+        BlockPos equipment = new BlockPos(12, 64, 12);
+        BlockPos furnace = new BlockPos(13, 64, 13);
+        BlockPos crafting = new BlockPos(14, 64, 14);
+        NpcVirtualGoalAvailability snapshot = new NpcVirtualGoalAvailability(
+                true, true, false, false, false, false, false, false,
+                true, true, true, true,
+                enchanting, equipment, furnace, crafting, List.of());
+
+        assertEquals(enchanting, snapshot.stationWorksite("enchanting"));
+        assertEquals(equipment, snapshot.stationWorksite("equipment_work"));
+        assertEquals(furnace, snapshot.stationWorksite("smelting"));
+        assertEquals(crafting, snapshot.stationWorksite("crafting"));
+        assertNull(snapshot.stationWorksite("resource_gather"));
+        assertTrue(snapshot.stationEligible("enchanting"));
+        assertTrue(snapshot.stationEligible("equipment_work"));
+        assertTrue(snapshot.stationEligible("smelting"));
+        assertTrue(snapshot.stationEligible("crafting"));
+        assertFalse(snapshot.stationEligible("stable"));
+    }
+
+    @Test
     void missingWorldContextHasNoVirtualWorksitesOrGoals() {
         NpcVirtualGoalAvailability snapshot =
                 NpcVirtualGoalAvailability.capture(null, null, 100L, true);
