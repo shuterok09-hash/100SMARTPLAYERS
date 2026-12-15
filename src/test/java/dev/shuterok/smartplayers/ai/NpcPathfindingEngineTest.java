@@ -37,6 +37,27 @@ class NpcPathfindingEngineTest {
     }
 
     @Test
+    void routePreviewResultDistinguishesBlockedFromDeferredSearches() {
+        var blocked = new NpcPathfindingEngine.RoutePreviewResult(null, false);
+        var deferred = new NpcPathfindingEngine.RoutePreviewResult(null, true);
+        var step = new NpcPathfindingEngine.RouteStep(
+                new net.minecraft.core.BlockPos(1, 64, 0),
+                NpcPathfindingEngine.Action.WALK, null);
+        var route = new NpcPathfindingEngine.RoutePreview(
+                step, new net.minecraft.core.BlockPos(1, 64, 0), 1.0D, 3);
+        var reachable = new NpcPathfindingEngine.RoutePreviewResult(route, false);
+
+        assertFalse(blocked.reachable());
+        assertFalse(blocked.deferred());
+        assertFalse(deferred.reachable());
+        assertTrue(deferred.deferred());
+        assertTrue(reachable.reachable());
+        assertFalse(reachable.deferred());
+        assertThrows(IllegalArgumentException.class,
+                () -> new NpcPathfindingEngine.RoutePreviewResult(route, true));
+    }
+
+    @Test
     void groundItemsDoNotInterruptAnActiveResourceOrConstructionTask() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
 
