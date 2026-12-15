@@ -639,12 +639,28 @@ public final class NpcPathfindingEngine {
     /** Preview the same exact-approach policy used by navigateToPosition. */
     public static RoutePreviewResult previewPositionRouteResult(ServerLevel level, SmartPlayerEntity npc,
                                                                    NpcProfile profile, BlockPos target) {
-        return previewRouteResult(level, npc, profile, target, GoalMode.POSITION);
+        return previewRouteResult(level, npc, profile, target, null, GoalMode.POSITION);
+    }
+
+    /** Preview the same entity-distance worksite policy used by navigateToEntity. */
+    public static RoutePreviewResult previewEntityRouteResult(ServerLevel level, SmartPlayerEntity npc,
+                                                                 NpcProfile profile, ItemEntity target) {
+        if (target == null || !target.isAlive() || target.getItem().isEmpty()) {
+            return new RoutePreviewResult(null, false);
+        }
+        return previewRouteResult(level, npc, profile, target.blockPosition(),
+                target.position(), GoalMode.ENTITY);
     }
 
     private static RoutePreviewResult previewRouteResult(ServerLevel level, SmartPlayerEntity npc,
                                                            NpcProfile profile, BlockPos target,
                                                            GoalMode mode) {
+        return previewRouteResult(level, npc, profile, target, null, mode);
+    }
+
+    private static RoutePreviewResult previewRouteResult(ServerLevel level, SmartPlayerEntity npc,
+                                                           NpcProfile profile, BlockPos target,
+                                                           Vec3 entityPosition, GoalMode mode) {
         if (level == null || npc == null || profile == null || target == null
                 || !level.hasChunkAt(target)) {
             return new RoutePreviewResult(null, false);
@@ -652,7 +668,8 @@ public final class NpcPathfindingEngine {
         if (!takePreviewBudget(level.getGameTime())) {
             return new RoutePreviewResult(null, true);
         }
-        return new RoutePreviewResult(findRoute(level, npc, profile, target, null, mode), false);
+        return new RoutePreviewResult(
+                findRoute(level, npc, profile, target, entityPosition, mode), false);
     }
 
     /**
