@@ -751,7 +751,7 @@ public final class ModGameTests {
         }
         // Keep the obsolete tree to the side; the stone work site is nearby and clear.
         BlockPos oldTreeTarget = origin.offset(0, 1, 2);
-        BlockPos stoneTarget = origin.offset(2, 1, 0);
+        BlockPos stoneTarget = origin.offset(1, 1, 0);
         level.setBlock(oldTreeTarget, Blocks.OAK_LOG.defaultBlockState(), 3);
         level.setBlock(stoneTarget, Blocks.STONE.defaultBlockState(), 3);
 
