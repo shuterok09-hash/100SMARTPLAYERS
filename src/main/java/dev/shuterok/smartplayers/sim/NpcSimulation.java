@@ -904,8 +904,7 @@ public final class NpcSimulation {
 
         String food = NpcBiomeResources.forageFoodForBiome(profile.biomeId, random);
         boolean canStoreForage = !food.isBlank() && profile.canAddItem(food, 1);
-        if (!food.isBlank() && (canStoreForage || profile.hunger <= 65)
-                && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
+        if (!food.isBlank() && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
             if (canStoreForage) profile.addItem(food, 1);
             else {
                 NpcSurvivalNeeds.eatFoodItem(profile, food);
@@ -920,8 +919,7 @@ public final class NpcSimulation {
         // Every profession can hunt when foraging fails; hunter is only a preference.
         food = NpcBiomeResources.meatForBiome(profile.biomeId, random);
         boolean canStoreMeat = profile.canAddItem(food, 1);
-        if ((!canStoreMeat && profile.hunger > 65)
-                || !NpcResourceLedger.harvest(data, profile, "food", 1, now)) return false;
+        if (!NpcResourceLedger.harvest(data, profile, "food", 1, now)) return false;
         if (canStoreMeat) profile.addItem(food, 1);
         else {
             NpcSurvivalNeeds.eatFoodItem(profile, food);
@@ -1346,7 +1344,7 @@ public final class NpcSimulation {
     private static void simulateNeeds(ServerLevel level, SmartPlayersSavedData data,
                                       NpcProfile profile, long now) {
         NpcSurvivalNeeds.advanceHunger(profile, now);
-        if (profile.hunger <= 65 && profile.totalFood() == 0) {
+        if (NpcSurvivalGoalPolicy.needsFood(profile)) {
             gatherOfflineFood(level, profile, data, now);
         }
 
@@ -1373,7 +1371,7 @@ public final class NpcSimulation {
         if (amount <= 0) return false;
         int remaining = amount;
         boolean ate = false;
-        if (!profile.canAddItem(itemId, 1) && profile.hunger <= 65
+        if (!profile.canAddItem(itemId, 1) && NpcSurvivalGoalPolicy.needsFood(profile)
                 && NpcSurvivalNeeds.eatFoodItem(profile, itemId)) {
             profile.health = Math.min(20, profile.health + NpcSurvivalNeeds.HEALTH_PER_MEAL);
             profile.lastAction = "ate " + itemId + " from a nearby harvest";
