@@ -89,4 +89,22 @@ class NpcNetherExpeditionTest {
         assertTrue(NpcNetherExpedition.requiresPhysicalPresence(profile));
         assertTrue(NpcNetherExpedition.requiresLoadedWorld(profile));
     }
+    @Test
+    void diamondAxeCannotQualifyForAnObsidianMiningNetherExpedition() {
+        NpcProfile profile = new NpcProfile("diamond-axe", "Diamond Axe", -1, 0, 64, 0);
+        profile.profession = "builder";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeDimensionId = NpcDimensionPolicy.OVERWORLD;
+        profile.equippedTool = "minecraft:diamond_axe";
+        profile.addItem("minecraft:obsidian", 10);
+        profile.addItem("minecraft:flint_and_steel", 1);
+        profile.addItem("minecraft:bread", 6);
+        profile.hunger = 80;
+        profile.health = 20;
+
+        assertFalse(NpcNetherExpedition.shouldStart(profile));
+        assertFalse(NpcNetherExpedition.requiresPhysicalPresence(profile));
+    }
+
 }
