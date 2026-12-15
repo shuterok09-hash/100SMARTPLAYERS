@@ -1048,13 +1048,14 @@ public final class ModGameTests {
         profile.hunger = 100;
         data.profiles.put(profile.uuid, profile);
 
-        net.minecraft.world.entity.Mob riverHostile = (net.minecraft.world.entity.Mob)
+        net.minecraft.world.entity.Entity riverHostileEntity =
                 BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("minecraft:zombie"))
                         .create(level, EntitySpawnReason.EVENT);
-        if (riverHostile == null) {
+        if (!(riverHostileEntity instanceof net.minecraft.world.entity.Mob riverHostile)) {
+            if (riverHostileEntity != null) riverHostileEntity.discard();
             data.profiles.remove(profile.uuid);
             data.changed();
-            require(false, "could not create river hostile");
+            require(false, "could not create river hostile mob");
             return;
         }
         riverHostile.setNoAi(true);
