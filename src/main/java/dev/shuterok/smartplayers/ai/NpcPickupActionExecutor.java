@@ -65,6 +65,7 @@ public final class NpcPickupActionExecutor {
 
         NpcTaskPlanner.activate(profile, "pickup", now);
         NpcTaskPlanner.renew(profile, now, TASK_TIMEOUT);
+        data.changed();
 
         ItemEntity activeTarget = npc.getPickupTarget() != null
                 ? npc.getPickupTarget() : previousTarget;
