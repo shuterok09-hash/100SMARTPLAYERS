@@ -29,6 +29,7 @@ public final class NpcNetherExpedition {
     private static final String IGNITION = "nether_expedition_ignition";
     private static final String RETURN_PORTAL = "nether_return_portal";
     private static final String RETURN_SCAN = "nether_return_portal_next_scan";
+    private static final String BARTER_ITEM = "nether_barter_item_uuid";
     private static final int FRAME_BLOCKS = 10;
     private static final int MIN_FOOD = 6;
     private static final int RETURN_INVENTORY_SLOTS = 30;
@@ -377,7 +378,7 @@ public final class NpcNetherExpedition {
                 if (original != null) {
                     int targetX = NpcDimensionPolicy.overworldToNether(original.base().getX() + 1);
                     int targetZ = NpcDimensionPolicy.overworldToNether(original.base().getZ() + 1);
-                    BlockPos waypoint = netherWaypoint(level, npc.blockPosition(), targetX,
+                    BlockPos waypoint = netherWaypoint(level, npc, npc.blockPosition(), targetX,
                             original.base().getY(), targetZ);
                     if (waypoint != null) {
                         moveTo(npc, waypoint, now, profile, "returning toward the saved Nether portal");
@@ -385,7 +386,7 @@ public final class NpcNetherExpedition {
                     }
                 }
             } else {
-                BlockPos waypoint = netherWaypoint(level, npc.blockPosition(),
+                BlockPos waypoint = netherWaypoint(level, npc, npc.blockPosition(),
                         portal.getX(), portal.getY(), portal.getZ());
                 if (waypoint != null) {
                     moveTo(npc, waypoint, now, profile, "returning to the saved portal");
@@ -407,6 +408,15 @@ public final class NpcNetherExpedition {
                 || !state(profile).equals("exploring")
                 || profile.countItem("minecraft:gold_ingot") <= 0) return;
         long last = readLong(profile, "nether_last_barter", 0L);
+        String outstandingId = sites(profile).getOrDefault(BARTER_ITEM, "");
+        if (!outstandingId.isBlank()) {
+            ItemEntity outstanding = level.getEntitiesOfClass(ItemEntity.class,
+                    npc.getBoundingBox().inflate(24.0D),
+                    item -> item.isAlive() && outstandingId.equals(item.getUUID().toString()))
+                    .stream().findFirst().orElse(null);
+            if (outstanding != null || now - last < 2_400L) return;
+            sites(profile).remove(BARTER_ITEM);
+        }
         if (now - last < 200L) return;
 
         var piglins = level.getEntitiesOfClass(
@@ -427,7 +437,13 @@ public final class NpcNetherExpedition {
             return;
         }
         writeLong(profile, "nether_last_barter", now);
+        sites(profile).put(BARTER_ITEM, gold.getUUID().toString());
         profile.lastAction = "offered a real gold ingot to a Piglin for vanilla bartering";
+    }
+
+    public static boolean isBarterItem(NpcProfile profile, ItemEntity item) {
+        return profile != null && item != null
+                && item.getUUID().toString().equals(sites(profile).getOrDefault(BARTER_ITEM, ""));
     }
 
     private static boolean expeditionMiner(NpcProfile profile) {
@@ -677,18 +693,69 @@ public final class NpcNetherExpedition {
         return best;
     }
 
-    private static BlockPos netherWaypoint(ServerLevel level, BlockPos origin,
-                                           int targetX, int targetY, int targetZ) {
-        int nextX = origin.getX() + Integer.signum(targetX - origin.getX())
-                * Math.min(4, Math.abs(targetX - origin.getX()));
-        int nextZ = origin.getZ() + Integer.signum(targetZ - origin.getZ())
-                * Math.min(4, Math.abs(targetZ - origin.getZ()));
-        nextX = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextX);
-        nextZ = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextZ);
-        BlockPos probe = new BlockPos(nextX, origin.getY(), nextZ);
-        if (!level.hasChunkAt(probe)) return null;
-        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nextX, nextZ);
-        return new BlockPos(nextX, y, nextZ);
+    private static BlockPos netherWaypoint(ServerLevel level, SmartPlayerEntity npc,
+                                             BlockPos origin, int targetX, int targetY, int targetZ) {
+        int maxStep = Math.min(4, Math.max(Math.abs(targetX - origin.getX()),
+                Math.abs(targetZ - origin.getZ())));
+        for (int step = maxStep; step >= 1; step--) {
+            int directX = origin.getX() + Integer.signum(targetX - origin.getX()) * step;
+            int directZ = origin.getZ() + Integer.signum(targetZ - origin.getZ()) * step;
+            BlockPos best = null;
+            double bestScore = Double.MAX_VALUE;
+            for (int lateralX = -2; lateralX <= 2; lateralX++) {
+                for (int lateralZ = -2; lateralZ <= 2; lateralZ++) {
+                    if (Math.abs(lateralX) + Math.abs(lateralZ) > 3) continue;
+                    int x = directX + lateralX;
+                    int z = directZ + lateralZ;
+                    if (!NpcDimensionPolicy.withinTravelBounds(
+                            NpcDimensionPolicy.NETHER, x, z)) continue;
+                    BlockPos column = new BlockPos(x, origin.getY(), z);
+                    if (!level.hasChunkAt(column)) continue;
+
+                    int surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                    int[] candidates = {origin.getY(), targetY, surface, surface - 1, surface - 2,
+                            surface - 3, surface - 4, origin.getY() + 1, origin.getY() - 1};
+                    for (int y : candidates) {
+                        if (y < level.getMinY() || y + 1 >= level.getMaxY()) continue;
+                        BlockPos feet = new BlockPos(x, y, z);
+                        BlockPos floor = feet.below();
+                        if (!level.hasChunkAt(feet) || !level.hasChunkAt(feet.above())
+                                || !level.hasChunkAt(floor)
+                                || !level.getWorldBorder().isWithinBounds(feet)) continue;
+                        var floorState = level.getBlockState(floor);
+                        if (!level.getBlockState(feet).isAir()
+                                || !level.getBlockState(feet.above()).isAir()
+                                || !level.getFluidState(feet).isEmpty()
+                                || !level.getFluidState(feet.above()).isEmpty()
+                                || !level.getFluidState(floor).isEmpty()
+                                || floorState.is(Blocks.MAGMA_BLOCK)
+                                || floorState.is(Blocks.FIRE) || floorState.is(Blocks.SOUL_FIRE)
+                                || floorState.is(Blocks.CAMPFIRE) || floorState.is(Blocks.SOUL_CAMPFIRE)
+                                || !floorState.isFaceSturdy(level, floor, Direction.UP)) continue;
+                        var path = npc.getNavigation().createPath(feet, 0);
+                        if (path == null || !path.canReach()) continue;
+
+                        long dx = (long) targetX - x;
+                        long dz = (long) targetZ - z;
+                        double detour = lateralX * lateralX + lateralZ * lateralZ;
+                        String biome = level.getBiome(feet).unwrapKey()
+                                .map(key -> key.identifier().toString()).orElse("");
+                        int risk = biome.endsWith(":basalt_deltas") ? 3
+                                : biome.endsWith(":soul_sand_valley") ? 2
+                                : biome.endsWith(":nether_wastes") ? 1 : 0;
+                        double score = dx * (double) dx + dz * (double) dz
+                                + Math.abs(targetY - y) * 2.0D
+                                + detour * 12.0D + risk * 256.0D;
+                        if (score < bestScore) {
+                            best = feet;
+                            bestScore = score;
+                        }
+                    }
+                }
+            }
+            if (best != null) return best;
+        }
+        return null;
     }
 
     private static PortalFrame decodeFrame(NpcProfile profile) {
