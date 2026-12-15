@@ -4,13 +4,19 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
@@ -29,6 +35,11 @@ public final class NpcNetherExpedition {
     private static final String IGNITION = "nether_expedition_ignition";
     private static final String RETURN_PORTAL = "nether_return_portal";
     private static final String RETURN_SCAN = "nether_return_portal_next_scan";
+    private static final String STRUCTURE_TARGET = "nether_structure_target";
+    private static final String STRUCTURE_TARGET_TYPE = "nether_structure_target_type";
+    private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
+    private static final int STRUCTURE_SEARCH_CHUNKS = 8;
+    private static final long STRUCTURE_RESCAN_TICKS = 6_000L;
     private static final int FRAME_BLOCKS = 10;
     private static final int MIN_FOOD = 6;
     private static final int RETURN_INVENTORY_SLOTS = 30;
@@ -243,7 +254,9 @@ public final class NpcNetherExpedition {
         if (phase.equals("idle") && NpcDimensionPolicy.OVERWORLD.equals(current)
                 && shouldStart(profile)) return true;
         return phase.equals("exploring") && NpcDimensionPolicy.isNether(current)
-                && shouldReturn(level, profile);
+                && (shouldReturn(level, profile)
+                || readPosition(profile, STRUCTURE_TARGET) != null
+                || level.getGameTime() >= readLong(profile, STRUCTURE_NEXT_SCAN, 0L));
     }
 
     /**
@@ -264,10 +277,12 @@ public final class NpcNetherExpedition {
         }
 
         if (phase.equals("exploring") && NpcDimensionPolicy.isNether(dimension)) {
-            if (!shouldReturn(level, profile)) return false;
-            setState(profile, "returning");
-            profile.lastAction = "returning to the Overworld portal";
-            return true;
+            if (shouldReturn(level, profile)) {
+                setState(profile, "returning");
+                profile.lastAction = "returning to the Overworld portal";
+                return true;
+            }
+            return tickNetherStructureObjective(level, npc, profile, now);
         }
 
         if (phase.equals("site_search") || phase.equals("building")) {
@@ -399,6 +414,92 @@ public final class NpcNetherExpedition {
         return false;
     }
 
+    /**
+     * Search only the bounded Nether play area for real vanilla fortress and bastion starts.
+     * findNearestMapStructure consults the world's structure data; it does not teleport the NPC,
+     * synthesize a structure, or request chunks outside the map.
+     */
+    public static BlockPos findNearestStructureWithinBounds(ServerLevel level, BlockPos origin,
+                                                              String structureId) {
+        if (level == null || origin == null
+                || !NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
+                || !NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
+                    origin.getX(), origin.getZ())) return null;
+        if (!"fortress".equals(structureId) && !"bastion_remnant".equals(structureId)) return null;
+
+        ResourceKey<Structure> key = ResourceKey.create(Registries.STRUCTURE,
+                Identifier.withDefaultNamespace(structureId));
+        Holder<Structure> structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
+                .getOrThrow(key);
+        BlockPos found = level.findNearestMapStructure(HolderSet.direct(structure), origin,
+                STRUCTURE_SEARCH_CHUNKS, false);
+        if (found == null
+                || !NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
+                    found.getX(), found.getZ())) return null;
+        return found.immutable();
+    }
+
+    private static boolean tickNetherStructureObjective(ServerLevel level, SmartPlayerEntity npc,
+                                                         NpcProfile profile, long now) {
+        BlockPos target = readPosition(profile, STRUCTURE_TARGET);
+        String targetType = sites(profile).getOrDefault(STRUCTURE_TARGET_TYPE, "");
+        if (target == null || (!"fortress".equals(targetType)
+                && !"bastion_remnant".equals(targetType))) {
+            sites(profile).remove(STRUCTURE_TARGET);
+            sites(profile).remove(STRUCTURE_TARGET_TYPE);
+            if (now < readLong(profile, STRUCTURE_NEXT_SCAN, 0L)) return false;
+
+            BlockPos origin = npc.blockPosition();
+            BlockPos fortress = sites(profile).containsKey("nether_fortress_visited")
+                    ? null : findNearestStructureWithinBounds(level, origin, "fortress");
+            BlockPos bastion = sites(profile).containsKey("nether_bastion_visited")
+                    ? null : findNearestStructureWithinBounds(level, origin, "bastion_remnant");
+            if (fortress == null && bastion == null) {
+                writeLong(profile, STRUCTURE_NEXT_SCAN, now + STRUCTURE_RESCAN_TICKS);
+                profile.lastAction = "scouted the bounded Nether area; no unvisited fortress or bastion was found";
+                return false;
+            }
+
+            boolean chooseFortress = fortress != null && (bastion == null
+                    || fortress.distToCenterSqr(origin) <= bastion.distToCenterSqr(origin));
+            target = chooseFortress ? fortress : bastion;
+            targetType = chooseFortress ? "fortress" : "bastion_remnant";
+            writePosition(profile, STRUCTURE_TARGET, target);
+            sites(profile).put(STRUCTURE_TARGET_TYPE, targetType);
+        }
+
+        if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
+                target.getX(), target.getZ())) {
+            sites(profile).remove(STRUCTURE_TARGET);
+            sites(profile).remove(STRUCTURE_TARGET_TYPE);
+            writeLong(profile, STRUCTURE_NEXT_SCAN, now + STRUCTURE_RESCAN_TICKS);
+            profile.lastAction = "discarded a Nether structure target outside the world boundary";
+            return true;
+        }
+
+        double distance = npc.distanceToSqr(target.getX() + 0.5D,
+                target.getY(), target.getZ() + 0.5D);
+        if (distance <= 25.0D) {
+            sites(profile).put("nether_" + targetType + "_visited", "true");
+            sites(profile).remove(STRUCTURE_TARGET);
+            sites(profile).remove(STRUCTURE_TARGET_TYPE);
+            writeLong(profile, STRUCTURE_NEXT_SCAN, now + 1_200L);
+            profile.lastAction = "reached a real Nether " + ("fortress".equals(targetType)
+                    ? "fortress" : "bastion remnant") + " within the world boundary";
+            return true;
+        }
+
+        BlockPos waypoint = netherWaypoint(level, npc.blockPosition(),
+                target.getX(), target.getY(), target.getZ());
+        if (waypoint == null) {
+            profile.lastAction = "waiting for a naturally loaded, safe Nether route";
+            return true;
+        }
+        moveTo(npc, waypoint, now, profile, "traveling toward a discovered Nether "
+                + ("fortress".equals(targetType) ? "fortress" : "bastion remnant"));
+        return true;
+    }
+
     /** During a Nether expedition, barter by dropping a real gold item beside a real Piglin. */
     public static void maintainPiglinBarter(ServerLevel level, SmartPlayerEntity npc,
                                             NpcProfile profile, long now) {
@@ -455,6 +556,7 @@ public final class NpcNetherExpedition {
         BlockPos portal = findNearestPortal(level, npc.blockPosition(), 8);
         if (portal != null) writePosition(profile, RETURN_PORTAL, portal);
         writeLong(profile, RETURN_SCAN, now + 100L);
+        writeLong(profile, STRUCTURE_NEXT_SCAN, now + 100L);
         profile.lastAction = "entered the Nether through a real portal";
     }
 
@@ -683,8 +785,39 @@ public final class NpcNetherExpedition {
         nextZ = NpcDimensionPolicy.clampCoordinate(NpcDimensionPolicy.NETHER, nextZ);
         BlockPos probe = new BlockPos(nextX, origin.getY(), nextZ);
         if (!level.hasChunkAt(probe)) return null;
-        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nextX, nextZ);
-        return new BlockPos(nextX, y, nextZ);
+
+        // A Nether heightmap can point at the bedrock ceiling or a lava sea. Choose a
+        // locally loaded, walkable position near the NPC's current Y instead of routing
+        // every expedition waypoint to the top of the dimension.
+        int maxY = level.getMaxY() - 2;
+        int minY = level.getMinY() + 1;
+        int preferredY = Math.max(minY, Math.min(maxY, origin.getY()));
+        for (int delta = 0; delta <= 24; delta++) {
+            int above = preferredY + delta;
+            if (above <= maxY && safeNetherStandingPosition(level, new BlockPos(nextX, above, nextZ))) {
+                return new BlockPos(nextX, above, nextZ);
+            }
+            int below = preferredY - delta;
+            if (delta > 0 && below >= minY
+                    && safeNetherStandingPosition(level, new BlockPos(nextX, below, nextZ))) {
+                return new BlockPos(nextX, below, nextZ);
+            }
+        }
+        return null;
+    }
+
+    private static boolean safeNetherStandingPosition(ServerLevel level, BlockPos feet) {
+        BlockPos head = feet.above();
+        BlockPos floor = feet.below();
+        if (!level.hasChunkAt(feet) || !level.hasChunkAt(head) || !level.hasChunkAt(floor)) return false;
+        var feetState = level.getBlockState(feet);
+        var headState = level.getBlockState(head);
+        var floorState = level.getBlockState(floor);
+        return !feetState.blocksMotion() && !headState.blocksMotion()
+                && level.getFluidState(feet).isEmpty() && level.getFluidState(head).isEmpty()
+                && floorState.blocksMotion() && level.getFluidState(floor).isEmpty()
+                && !floorState.is(Blocks.MAGMA_BLOCK)
+                && !feetState.is(Blocks.FIRE) && !feetState.is(Blocks.SOUL_FIRE);
     }
 
     private static PortalFrame decodeFrame(NpcProfile profile) {
