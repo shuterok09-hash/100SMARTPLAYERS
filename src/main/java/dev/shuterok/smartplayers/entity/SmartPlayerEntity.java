@@ -19,6 +19,7 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -35,7 +36,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     private ItemEntity pickupTarget;
     private long nextItemPickupSearch;
     private BlockPos monitoredNavigationTarget;
-    private BlockPos lastNavigationPosition;
+    private Vec3 lastNavigationPosition;
     private long lastNavigationProgressTick;
     private BlockPos pathfindingGoal;
     private BlockPos navigationWorkTarget;
@@ -184,12 +185,16 @@ public class SmartPlayerEntity extends PathfinderMob {
         BlockPos watched = target.immutable();
         if (monitoredNavigationTarget == null || !monitoredNavigationTarget.equals(watched)) {
             monitoredNavigationTarget = watched;
-            lastNavigationPosition = blockPosition();
+            lastNavigationPosition = position();
             lastNavigationProgressTick = gameTime;
             return false;
         }
-        BlockPos current = blockPosition();
-        if (lastNavigationPosition == null || current.distSqr(lastNavigationPosition) >= 1L) {
+
+        // Navigation recovery must observe sub-block movement too. Integer block
+        // positions can stay unchanged while a mob is actively steering around an
+        // obstacle, which otherwise produces a false stuck timeout.
+        Vec3 current = position();
+        if (lastNavigationPosition == null || current.distanceToSqr(lastNavigationPosition) >= 0.04D) {
             lastNavigationPosition = current;
             lastNavigationProgressTick = gameTime;
             return false;
