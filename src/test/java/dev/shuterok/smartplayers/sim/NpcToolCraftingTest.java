@@ -216,4 +216,93 @@ class NpcToolCraftingTest {
         assertEquals(13, farmer.totalLogs());
     }
 
+    @Test
+    void vanillaMiningRequirementsDistinguishPickaxesFromOtherTools() {
+        assertTrue(NpcToolCrafting.canMineIronOre("minecraft:stone_pickaxe"));
+        assertTrue(NpcToolCrafting.canMineIronOre("minecraft:iron_pickaxe"));
+        assertFalse(NpcToolCrafting.canMineIronOre("minecraft:wooden_pickaxe"));
+        assertFalse(NpcToolCrafting.canMineIronOre("minecraft:diamond_axe"));
+
+        assertTrue(NpcToolCrafting.canMineDiamondOre("minecraft:iron_pickaxe"));
+        assertTrue(NpcToolCrafting.canMineDiamondOre("minecraft:diamond_pickaxe"));
+        assertFalse(NpcToolCrafting.canMineDiamondOre("minecraft:stone_pickaxe"));
+        assertFalse(NpcToolCrafting.canMineDiamondOre("minecraft:diamond_axe"));
+
+        assertTrue(NpcToolCrafting.canMineObsidian("minecraft:diamond_pickaxe"));
+        assertTrue(NpcToolCrafting.canMineObsidian("minecraft:netherite_pickaxe"));
+        assertFalse(NpcToolCrafting.canMineObsidian("minecraft:iron_pickaxe"));
+        assertFalse(NpcToolCrafting.canMineObsidian("minecraft:diamond_axe"));
+    }
+
+    @Test
+    void builderTemporarilyEquipsCollectedPickaxeAndPreservesItsRoleToolWear() {
+        NpcProfile builder = new NpcProfile("builder-pickaxe", "Builder", -1, 0, 64, 0);
+        builder.profession = "builder";
+        builder.equippedTool = "minecraft:diamond_axe";
+        builder.equippedToolDamage = 37;
+        builder.addItem("minecraft:iron_pickaxe", 1);
+
+        assertTrue(NpcToolCrafting.preparePickaxe(builder, 3));
+        assertEquals("minecraft:iron_pickaxe", builder.equippedTool);
+        assertTrue(builder.richInventory.stream().anyMatch(stack ->
+                "minecraft:diamond_axe".equals(stack.itemId) && stack.damage == 37));
+        assertTrue(NpcToolCrafting.hasPickaxeAtTier(builder, 3));
+    }
+
+    @Test
+    void builderCanCraftIronPickaxeFromStoredIngotsWithoutFreeTools() {
+        NpcProfile builder = new NpcProfile("builder-iron-pickaxe", "Builder", -1, 0, 64, 0);
+        builder.profession = "builder";
+        builder.equippedTool = "minecraft:diamond_axe";
+        builder.addItem("minecraft:iron_ingot", 3);
+        builder.addItem("minecraft:stick", 2);
+
+        assertTrue(NpcToolCrafting.preparePickaxe(builder, 3));
+        assertEquals("minecraft:iron_pickaxe", builder.equippedTool);
+        assertEquals(0, builder.countItem("minecraft:iron_ingot"));
+        assertEquals(0, builder.countItem("minecraft:stick"));
+        assertEquals(1, builder.countItem("minecraft:diamond_axe"));
+    }
+
+    @Test
+    void builderCanCraftDiamondPickaxeFromTheThreeReservedMiningDiamonds() {
+        NpcProfile builder = new NpcProfile("builder-diamond-pickaxe", "Builder", -1, 0, 64, 0);
+        builder.profession = "builder";
+        builder.equippedTool = "minecraft:iron_axe";
+        builder.addItem("minecraft:diamond", 3);
+        builder.addItem("minecraft:stick", 2);
+
+        assertTrue(NpcToolCrafting.preparePickaxe(builder, 4));
+        assertEquals("minecraft:diamond_pickaxe", builder.equippedTool);
+        assertEquals(0, builder.countItem("minecraft:diamond"));
+        assertEquals(0, builder.countItem("minecraft:stick"));
+        assertTrue(NpcToolCrafting.canMineObsidian(builder.equippedTool));
+        assertEquals(1, builder.countItem("minecraft:iron_axe"));
+    }
+
+    @Test
+    void enchantingHallReservesFiveDiamondsUntilARealDiamondPickaxeExists() {
+        NpcProfile builder = new NpcProfile("builder-enchanting-tools", "Builder", -1, 0, 64, 0);
+        builder.profession = "builder";
+        builder.homeBuilt = true;
+        builder.homeFurnished = true;
+        builder.structureSites.put("workshop", "built|20|64|20");
+        builder.structureSites.put("warehouse", "built|30|64|20");
+        builder.structureSites.put("smithy", "built|40|64|20");
+        builder.addItem("minecraft:bookshelf", 15);
+        builder.addItem("minecraft:book", 1);
+        builder.addItem("minecraft:diamond", 5);
+        builder.addItem("minecraft:stick", 2);
+
+        assertEquals(5, NpcRecipeCrafting.requiredDiamondsForEnchantingTable(builder));
+        assertFalse(NpcRecipeCrafting.needsDiamonds(builder));
+        assertTrue(NpcRecipeCrafting.needsObsidian(builder));
+
+        assertTrue(NpcToolCrafting.preparePickaxe(builder, 4));
+        assertEquals("minecraft:diamond_pickaxe", builder.equippedTool);
+        assertEquals(2, builder.countItem("minecraft:diamond"));
+        assertEquals(2, NpcRecipeCrafting.requiredDiamondsForEnchantingTable(builder));
+        assertFalse(NpcRecipeCrafting.needsDiamonds(builder));
+    }
+
 }
