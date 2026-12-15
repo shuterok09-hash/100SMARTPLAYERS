@@ -434,6 +434,11 @@ public final class ModGameTests {
         require(NpcCombatEngagement.engageUnclaimedMonster(npc, zombie),
                 "NPC did not make an idle hostile mob retaliate");
         require(zombie.getTarget() == npc, "hostile mob did not target the NPC after engagement");
+        // Isolate the subsequent Hoglin scenario: the first zombie is also a valid
+        // vanilla Monster target and must not remain available to the second NPC's
+        // ordinary NearestAttackableTargetGoal during this same GameTest.
+        zombie.discard();
+        npc.discard();
 
         SmartPlayerEntity hoglinOpponent =
                 ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
