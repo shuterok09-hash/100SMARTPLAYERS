@@ -120,17 +120,18 @@ class NpcToolCraftingTest {
     }
 
     @Test
-    void diamondToolUpgradesToNetheriteThroughSmithingIngredient() {
+    void diamondToolOnlyUpgradesAtARealSmithingTable() {
         NpcProfile miner = new NpcProfile("miner", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
         miner.equippedTool = "minecraft:diamond_pickaxe";
         miner.equippedToolDamage = 781;
         miner.addItem("minecraft:netherite_ingot", 1);
 
-        assertTrue(NpcToolCrafting.craftBestTool(miner));
-        assertEquals("minecraft:netherite_pickaxe", miner.equippedTool);
-        assertEquals(1016, miner.equippedToolDamage);
-        assertEquals(0, miner.countItem("minecraft:netherite_ingot"));
+        assertFalse(NpcToolCrafting.craftBestTool(miner),
+                "inventory materials alone must not bypass the real smithing-table task");
+        assertEquals("minecraft:diamond_pickaxe", miner.equippedTool);
+        assertEquals(781, miner.equippedToolDamage);
+        assertEquals(1, miner.countItem("minecraft:netherite_ingot"));
     }
 
     @Test

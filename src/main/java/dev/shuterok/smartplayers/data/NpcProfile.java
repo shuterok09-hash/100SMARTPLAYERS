@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.data;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 
@@ -190,6 +191,7 @@ public final class NpcProfile {
                 || path.equals("flint_and_steel") || path.equals("carrot_on_a_stick")
                 || path.equals("warped_fungus_on_a_stick") || path.equals("elytra")
                 || path.equals("mace") || path.equals("brush")
+                || path.equals("enchanted_book")
                 || path.equals("beetroot_soup") || path.equals("mushroom_stew")
                 || path.equals("rabbit_stew") || path.equals("suspicious_stew")
                 || path.endsWith("_boat")
@@ -289,12 +291,17 @@ public final class NpcProfile {
     }
 
     public boolean canAddStack(ItemStack stack) {
+        return canAddStack(stack, null);
+    }
+
+    /** Capacity check for registry-backed data components such as vanilla enchantments. */
+    public boolean canAddStack(ItemStack stack, HolderLookup.Provider registries) {
         if (stack == null || stack.isEmpty()) return false;
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         if (stack.isComponentsPatchEmpty() && !stack.isDamageableItem()) {
             return inventoryRoomForItem(itemId) > 0;
         }
-        String encoded = NpcStoredStack.encodeSingle(stack);
+        String encoded = NpcStoredStack.encodeSingle(stack, registries);
         if (encoded.isBlank()) return false;
         int limit = Math.max(1, stack.getMaxStackSize());
         long room = Math.max(0, INVENTORY_SLOTS - usedInventorySlots()) * (long) limit;
@@ -349,6 +356,11 @@ public final class NpcProfile {
     /** Adds plain resources as counts, but stores full serialized ItemStacks when components matter. */
     /** Adds a real ItemStack, preserving its full component/damage state and vanilla stack limit. */
     public int addStack(ItemStack stack) {
+        return addStack(stack, null);
+    }
+
+    /** Stores a full ItemStack using the live registry provider when component values need it. */
+    public int addStack(ItemStack stack, HolderLookup.Provider registries) {
         if (stack == null || stack.isEmpty()) return 0;
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         int maxStack = Math.max(1, Math.min(64, stack.getMaxStackSize()));
@@ -359,7 +371,7 @@ public final class NpcProfile {
             return Math.max(0, countItem(itemId) - before);
         }
 
-        final String encoded = NpcStoredStack.encodeSingle(stack);
+        final String encoded = NpcStoredStack.encodeSingle(stack, registries);
         if (encoded.isBlank()) return 0;
         if (richInventory == null) richInventory = new ArrayList<>();
 

@@ -744,7 +744,8 @@ public final class ModGameTests {
         ItemStack book = EnchantmentHelper.createBook(new EnchantmentInstance(efficiency, 2));
         require(book.is(Items.ENCHANTED_BOOK) && EnchantmentHelper.hasAnyEnchantments(book),
                 "vanilla enchantment-book factory did not create an actual enchanted book");
-        require(profile.addStack(book) == 1, "NPC inventory rejected the actual enchanted book");
+        require(profile.addStack(book, level.registryAccess()) == 1,
+                "NPC inventory rejected the actual enchanted book with live registry access");
         require(NpcEquipmentProgression.canProgress(level, profile),
                 "real anvil did not recognize an applicable enchanted book");
         require(NpcEquipmentProgression.workAtFacility(level, profile),

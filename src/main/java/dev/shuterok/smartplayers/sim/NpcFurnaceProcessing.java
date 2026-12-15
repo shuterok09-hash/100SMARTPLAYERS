@@ -45,20 +45,24 @@ public final class NpcFurnaceProcessing {
         ItemStack output = furnace.getItem(RESULT_SLOT);
         if (!output.isEmpty()) {
             String outputId = BuiltInRegistries.ITEM.getKey(output.getItem()).toString();
-            int room = profile.inventoryRoomForItem(outputId);
-            if (room >= output.getCount()) {
-                ItemStack extracted = furnace.removeItem(RESULT_SLOT, output.getCount());
-                if (extracted.getCount() == output.getCount()) {
-                    int before = profile.countItem(outputId);
-                    profile.addItem(outputId, extracted.getCount());
-                    if (profile.countItem(outputId) - before == extracted.getCount()) {
-                        profile.lastAction = "collected smelted " + outputId + " from the home furnace";
-                        return true;
-                    }
-                    furnace.setItem(RESULT_SLOT, extracted);
-                } else if (!extracted.isEmpty()) {
-                    furnace.setItem(RESULT_SLOT, extracted);
+            int transferCount = output.getCount();
+            // Credit the saved inventory before touching the furnace result slot. If the
+            // capacity check or add fails, the real vanilla output remains in place.
+            if (profile.canAddItem(outputId, transferCount)) {
+                int before = profile.countItem(outputId);
+                profile.addItem(outputId, transferCount);
+                int accepted = profile.countItem(outputId) - before;
+                if (accepted == transferCount) {
+                    ItemStack remainder = output.copy();
+                    remainder.shrink(transferCount);
+                    furnace.setItem(RESULT_SLOT, remainder.isEmpty() ? ItemStack.EMPTY : remainder);
+                    furnace.setChanged();
+                    level.sendBlockUpdated(furnace.getBlockPos(), furnace.getBlockState(),
+                            furnace.getBlockState(), 3);
+                    profile.lastAction = "collected smelted " + outputId + " from the home furnace";
+                    return true;
                 }
+                if (accepted > 0) profile.takeItem(outputId, accepted);
             }
         }
 

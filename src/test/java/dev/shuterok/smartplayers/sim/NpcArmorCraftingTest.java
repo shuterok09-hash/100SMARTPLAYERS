@@ -40,16 +40,17 @@ class NpcArmorCraftingTest {
     }
 
     @Test
-    void armorUpgradesUseRealNetheriteIngotsAndPreserveWear() {
+    void diamondArmorOnlyUpgradesAtARealSmithingTable() {
         NpcProfile npc = new NpcProfile("npc-diamond", "Diamond", -1, 0, 64, 0);
         npc.helmet = "minecraft:diamond_helmet";
         npc.helmetDamage = 181;
         npc.addItem("minecraft:netherite_ingot", 1);
 
-        assertTrue(NpcArmorCrafting.craftBestArmor(npc));
-        assertEquals("minecraft:netherite_helmet", npc.helmet);
-        assertTrue(npc.helmetDamage > 0);
-        assertEquals(0, npc.countItem("minecraft:netherite_ingot"));
+        assertFalse(NpcArmorCrafting.craftBestArmor(npc),
+                "inventory materials alone must not bypass the real smithing-table task");
+        assertEquals("minecraft:diamond_helmet", npc.helmet);
+        assertEquals(181, npc.helmetDamage);
+        assertEquals(1, npc.countItem("minecraft:netherite_ingot"));
     }
 
     @Test

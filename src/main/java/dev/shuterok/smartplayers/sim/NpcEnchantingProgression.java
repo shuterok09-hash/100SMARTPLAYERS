@@ -152,7 +152,7 @@ public final class NpcEnchantingProgression {
             profile.lastAction = "enchanting failed: could not serialize the enchanted ItemStack";
             return false;
         }
-        if ("book".equals(target.slot()) && !profile.canAddStack(enchanted)) {
+        if ("book".equals(target.slot()) && !profile.canAddStack(enchanted, level.registryAccess())) {
             profile.lastAction = "enchanting deferred: no inventory space for the enchanted book";
             return false;
         }
@@ -170,7 +170,7 @@ public final class NpcEnchantingProgression {
         switch (target.slot()) {
             case "book" -> {
                 if (!profile.takeItem("minecraft:book", 1)
-                        || profile.addStack(enchanted) != 1) {
+                        || profile.addStack(enchanted, level.registryAccess()) != 1) {
                     // The save record is authoritative; rollback the exact XP amount if a
                     // same-tick inventory mutation invalidated the preflight capacity check.
                     profile.addItem(LAPIS, LAPIS_COST);
