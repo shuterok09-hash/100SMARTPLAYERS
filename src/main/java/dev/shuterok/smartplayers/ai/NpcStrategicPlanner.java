@@ -133,9 +133,11 @@ public final class NpcStrategicPlanner {
 
         if (needsWoodForPickaxe(profile)) {
             String log = NpcBiomeResources.logForBiome(profile.biomeId);
-            if (log.isBlank() || !profile.canAddItem(log, 2)
-                    || !NpcResourceLedger.harvest(data, profile, "wood", 2, now)) return false;
-            profile.addItem(log, 2);
+            int amount = Math.min(2, Math.min(profile.inventoryRoomForItem(log),
+                    NpcResourceLedger.available(data, profile, "wood", now)));
+            if (log.isBlank() || amount <= 0
+                    || !NpcResourceLedger.harvest(data, profile, "wood", amount, now)) return false;
+            profile.addItem(log, amount);
             profile.lastAction = "gathered logs to craft the required mining pickaxe";
             return true;
         }
@@ -144,9 +146,11 @@ public final class NpcStrategicPlanner {
             if (!NpcToolCrafting.isPickaxe(profile.equippedTool)
                     || NpcToolCrafting.tierOf(profile.equippedTool) < 1) {
                 String log = NpcBiomeResources.logForBiome(profile.biomeId);
-                if (log.isBlank() || !profile.canAddItem(log, 2)
-                        || !NpcResourceLedger.harvest(data, profile, "wood", 2, now)) return false;
-                profile.addItem(log, 2);
+                int logs = Math.min(2, Math.min(profile.inventoryRoomForItem(log),
+                        NpcResourceLedger.available(data, profile, "wood", now)));
+                if (log.isBlank() || logs <= 0
+                        || !NpcResourceLedger.harvest(data, profile, "wood", logs, now)) return false;
+                profile.addItem(log, logs);
                 profile.lastAction = "gathered real wood reserves for a mining pickaxe";
                 return true;
             }
