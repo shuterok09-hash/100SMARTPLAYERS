@@ -66,6 +66,7 @@ World / Entity / Profile
 
 - `NpcDecisionContext`: неизменяемый снимок фактов NPC для одного цикла ранжирования (профессия, голод, запасы, заполненность инвентаря, дом, активная цель и cooldown-ы).
 - `NpcLiveGoalAvailability`: собирает доступные задачи и рабочие позиции в единый неизменяемый snapshot до ранжирования.
+- `NpcSurvivalGoalPolicy`: задаёт одинаковые для live и virtual пороги голода и резервы еды.
 - `PerceptionService`: собирает ограниченный снимок ситуации из уже загруженных чанков.
 - `NpcGoalManager`: хранит долгосрочную цель и зависимости.
 - `NpcDecisionController`: ранжирует доступные цели по utility score, применяет cooldown и гистерезис и возвращает объяснение выбора.
@@ -134,6 +135,8 @@ World / Entity / Profile
 ### Этап C — единый Decision Engine
 - [x] Добавить неизменяемый `NpcDecisionContext`, фиксирующий факты профиля на один проход выбора цели.
 - [x] Добавить `NpcLiveGoalAvailability`, отделяющий обнаружение доступных задач/станций от их utility-оценки.
+- [x] Подключить `NpcSimulation` напрямую к тому же `NpcDecisionController` и сохранять trace выбранной виртуальной цели.
+- [x] Вынести общие пороги food-goal для live/virtual в `NpcSurvivalGoalPolicy`; покрыть farmer/обычную профессию и граничные значения unit-тестами.
 - [x] Вынести ранжирование целей в `NpcDecisionController`; `NpcTaskPlanner` теперь отвечает за жизненный цикл, deadline и retry backoff.
 - [x] Возвращать score, полный рейтинг кандидатов и текстовую причину выбора; сохранить совместимость старого вызова `NpcTaskPlanner.select`.
 - [x] Вынести исполнение задач у станций (`stable`, `crafting`, `smelting`, `equipment_work`, `enchanting`) в `NpcActionExecutor`.
@@ -155,7 +158,7 @@ World / Entity / Profile
 - [x] Свести `LiveNpcBrain` к совместимому фасаду (~60 строк): синхронизация профиля, вызов maintenance и передача управления orchestrator.
 - [x] Заменить каскад диспетчерских ранних `return` на `NpcActionPipeline` с явными приоритетами и контрактом `handled/not handled`.
 - [ ] Расширить единый `ActionContract` на добычу, бой, команды и pickup; добавить критерии отмены и прогресса для каждого типа действия.
-- [ ] Объединить стратегическую оценку Live/Virtual.
+- [ ] Унифицировать сбор кандидатов и стратегические зависимости Live/Virtual: сейчас scoring и goal lifecycle общие, но источники feasibility и базовые приоритеты исполнения по-прежнему раздельные.
 
 ### Этап D — долгие симуляции
 - тесты 100 NPC на длительном времени;
