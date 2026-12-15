@@ -37,7 +37,8 @@ class NpcStrategicPlannerTest {
         NpcProfile profile = furnishedMiner();
         profile.helmet = "minecraft:iron_helmet";
         profile.chestplate = "minecraft:diamond_chestplate";
-        profile.addItem("minecraft:iron_leggings", 1);
+        profile.richInventory.add(new dev.shuterok.smartplayers.data.NpcStoredStack(
+                "minecraft:iron_leggings", 1, "", 0));
         profile.richInventory.add(new dev.shuterok.smartplayers.data.NpcStoredStack(
                 "minecraft:iron_boots", 1, "", 0));
 
