@@ -413,7 +413,8 @@ public final class ModGameTests {
                 "NPC did not make an idle hostile mob retaliate");
         require(zombie.getTarget() == npc, "hostile mob did not target the NPC after engagement");
 
-        Hoglin hoglin = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("minecraft:hoglin"))
+        Hoglin hoglin = (Hoglin) BuiltInRegistries.ENTITY_TYPE
+                .getValue(Identifier.parse("minecraft:hoglin"))
                 .create(level, EntitySpawnReason.EVENT);
         require(hoglin != null, "Hoglin could not be created for Nether combat test");
         hoglin.snapTo(origin.getX() + 5.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
