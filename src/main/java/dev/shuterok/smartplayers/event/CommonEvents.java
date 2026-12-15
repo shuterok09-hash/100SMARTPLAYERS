@@ -7,6 +7,7 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
+import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
@@ -26,6 +27,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
@@ -197,6 +199,24 @@ public final class CommonEvents {
         event.getDrops().clear();
         String animalId = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath();
         hunter.lastAction = "collected drops from " + animalId;
+        data.changed();
+    }
+
+    @SubscribeEvent
+    public void onNpcExperienceDrop(LivingExperienceDropEvent event) {
+        if (!(event.getEntity().getLastHurtByMob() instanceof SmartPlayerEntity npc)) return;
+        if (!(event.getEntity() instanceof net.minecraft.world.entity.monster.Enemy)
+                && !(event.getEntity() instanceof Animal)) return;
+        if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile profile = data.profile(npc.getUUID().toString());
+        int experience = Math.max(0, event.getDroppedExperience());
+        if (profile == null || !profile.alive || experience <= 0) return;
+
+        NpcExperienceProgression.grant(profile, experience);
+        event.setDroppedExperience(0);
+        profile.lastAction = "absorbed " + experience + " real vanilla experience from a kill";
         data.changed();
     }
 

@@ -38,6 +38,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
@@ -594,6 +595,20 @@ public final class LiveNpcBrain {
             }
         }
 
+        if (NpcNetherExpedition.protectsPiglins(profile)
+                && NpcDimensionPolicy.isNether(level.dimension().identifier().toString())) {
+            Mob hostile = level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(14.0D),
+                    candidate -> isEngageableNetherEnemy(candidate, npc, profile, level.getGameTime()))
+                    .stream().min(java.util.Comparator.comparingDouble(npc::distanceToSqr))
+                    .orElse(null);
+            if (hostile != null) {
+                npc.setTarget(hostile);
+                profile.lastAction = "engaging a hostile Nether mob: "
+                        + BuiltInRegistries.ENTITY_TYPE.getKey(hostile.getType()).getPath();
+                return true;
+            }
+        }
+
         for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
                 npc.getBoundingBox().inflate(16.0D),
                 candidate -> candidate != npc && candidate.isAlive()
@@ -617,6 +632,19 @@ public final class LiveNpcBrain {
             }
         }
         return false;
+    }
+
+    private static boolean isEngageableNetherEnemy(Mob candidate, SmartPlayerEntity npc,
+                                                     NpcProfile profile, long now) {
+        if (candidate == null || !candidate.isAlive() || !(candidate instanceof Enemy)
+                || candidate == npc || candidate instanceof Piglin
+                || NpcCombatTaskWatchdog.isRejected(profile,
+                        candidate.getUUID().toString(), now)) return false;
+        String id = BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType()).getPath();
+        // Endermen and peaceful/neutral Piglins are not expedition targets unless already provoked.
+        if ("enderman".equals(id)) return false;
+        LivingEntity currentTarget = candidate.getTarget();
+        return currentTarget == null || currentTarget == npc;
     }
 
 

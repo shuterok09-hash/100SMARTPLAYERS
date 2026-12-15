@@ -118,13 +118,15 @@ public final class NpcFurnaceProcessing {
     private static int countSmeltable(NpcProfile profile) {
         return profile.countItem("minecraft:raw_iron")
                 + profile.countItem("minecraft:raw_gold")
-                + profile.countItem("minecraft:raw_copper");
+                + profile.countItem("minecraft:raw_copper")
+                + profile.countItem("minecraft:ancient_debris");
     }
 
     private static String nextSmeltable(NpcProfile profile) {
         if (profile.countItem("minecraft:raw_iron") > 0) return "minecraft:raw_iron";
         if (profile.countItem("minecraft:raw_gold") > 0) return "minecraft:raw_gold";
         if (profile.countItem("minecraft:raw_copper") > 0) return "minecraft:raw_copper";
+        if (profile.countItem("minecraft:ancient_debris") > 0) return "minecraft:ancient_debris";
         return "";
     }
 
@@ -143,6 +145,7 @@ public final class NpcFurnaceProcessing {
             case "minecraft:raw_iron" -> Items.RAW_IRON;
             case "minecraft:raw_gold" -> Items.RAW_GOLD;
             case "minecraft:raw_copper" -> Items.RAW_COPPER;
+            case "minecraft:ancient_debris" -> Items.ANCIENT_DEBRIS;
             default -> Items.AIR;
         };
     }
