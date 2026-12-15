@@ -788,7 +788,17 @@ public final class ModGameTests {
             require(stoneTarget.equals(npc.getTargetLog()),
                     "NPC discarded the obsolete tree target but did not immediately select stone; target="
                             + npc.getTargetLog() + ", searchAt=" + npc.getNextResourceSearch()
-                            + ", now=" + level.getGameTime() + ", action=" + profile.lastAction);
+                            + ", now=" + level.getGameTime() + ", action=" + profile.lastAction
+                            + ", npcPos=" + npc.blockPosition()
+                            + ", stoneState=" + level.getBlockState(stoneTarget)
+                            + ", stoneLoaded=" + level.hasChunkAt(stoneTarget)
+                            + ", inBounds=" + dev.shuterok.smartplayers.sim.NpcDimensionPolicy.withinTravelBounds(level.dimension().identifier().toString(), stoneTarget.getX(), stoneTarget.getZ())
+                            + ", goal=" + profile.strategicGoal + ", task=" + profile.activeTask
+                            + ", pickaxe1=" + dev.shuterok.smartplayers.sim.NpcToolCrafting.hasPickaxeAtTier(profile, 1)
+                            + ", woodNeeded=" + NpcStrategicPlanner.needsWoodForPickaxe(profile)
+                            + ", stoneNeeded=" + NpcStrategicPlanner.needsCobblestone(profile)
+                            + ", ironNeeded=" + NpcStrategicPlanner.needsIronOre(level, profile)
+                            + ", inventory=" + profile.inventory);
             require(level.getBlockState(oldTreeTarget).is(Blocks.OAK_LOG),
                     "NPC mined the now-unneeded tree instead of following the next dependency");
         } catch (RuntimeException | Error failure) {
