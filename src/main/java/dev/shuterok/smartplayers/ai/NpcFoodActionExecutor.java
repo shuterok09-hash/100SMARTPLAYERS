@@ -75,16 +75,22 @@ public final class NpcFoodActionExecutor {
 
         NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
                 level, npc, profile, source, contract.speed());
-        if (route == NpcPathfindingEngine.NavigationResult.BLOCKED
-                || (route != NpcPathfindingEngine.NavigationResult.ARRIVED
-                    && npc.isNavigationStuck(source, now))) {
+        boolean routeBlocked = route == NpcPathfindingEngine.NavigationResult.BLOCKED;
+        boolean navigationStuck = route != NpcPathfindingEngine.NavigationResult.ARRIVED
+                && npc.isNavigationStuck(source, now);
+        if (routeBlocked || navigationStuck) {
             npc.rejectTargetLog(source, now + REJECTED_SOURCE_COOLDOWN);
             npc.setPathfindingGoal(null);
             npc.getNavigation().stop();
             npc.resetNavigationProgress();
-            fail(profile, data, now, "changed task after an unreachable food source");
+            String reason = routeBlocked
+                    ? "food A* execution returned BLOCKED from " + npc.blockPosition()
+                            + " toward " + source
+                    : "food navigation made no approach progress from " + npc.blockPosition()
+                            + " toward " + source;
+            fail(profile, data, now, reason);
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
-                    contract, "food source is unreachable");
+                    contract, reason);
         }
         if (route != NpcPathfindingEngine.NavigationResult.ARRIVED) {
             NpcTaskPlanner.renew(profile, now, ACTION_TIMEOUT);
