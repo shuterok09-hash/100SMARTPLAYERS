@@ -1442,7 +1442,17 @@ public final class ModGameTests {
         // test is simulating a save/restore boundary.
         SmartPlayersSavedData liveData = new SmartPlayersSavedData();
         BlockPos floor = helper.absolutePos(BlockPos.ZERO);
-        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+        // Give the real spawn-position resolver a broad, unobstructed platform. The loot
+        // entities are deliberately left on the same platform to exercise drop/respawn overlap.
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                BlockPos pad = floor.offset(dx, 0, dz);
+                level.setBlock(pad, Blocks.STONE.defaultBlockState(), 3);
+                for (int dy = 1; dy <= 3; dy++) {
+                    level.setBlock(pad.above(dy), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
 
         String npcId = UUID.randomUUID().toString();
         NpcProfile profile = new NpcProfile(npcId, "Recovery Test NPC", -1,
@@ -1549,9 +1559,22 @@ public final class ModGameTests {
                     "retrying death-loot materialization duplicated the old-life diamonds");
 
             SmartPlayerEntity materialized = NpcSimulation.materializeNpcEntity(level, restoredProfile);
-            require(materialized != null && materialized.getUUID().toString().equals(npcId)
+            if (materialized == null) {
+                BlockPos probe = new BlockPos(restoredProfile.x, restoredProfile.y, restoredProfile.z);
+                BlockPos feet = new BlockPos(restoredProfile.x,
+                        level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                restoredProfile.x, restoredProfile.z), restoredProfile.z);
+                throw new IllegalStateException("respawned NPC was not materialized; alive="
+                        + restoredProfile.alive + ", uuid=" + restoredProfile.uuid
+                        + ", existing=" + level.getEntity(UUID.fromString(npcId))
+                        + ", probeLoaded=" + level.hasChunkAt(probe)
+                        + ", feet=" + feet + ", feetBlock=" + level.getBlockState(feet)
+                        + ", headBlock=" + level.getBlockState(feet.above())
+                        + ", floorBlock=" + level.getBlockState(feet.below()));
+            }
+            require(materialized.getUUID().toString().equals(npcId)
                             && level.getEntity(materialized.getUUID()) == materialized,
-                    "respawned NPC was not materialized with its original UUID");
+                    "respawned NPC was materialized with a different UUID or not indexed in the level");
             require(materialized.getHealth() == 20.0F
                             && materialized.getMainHandItem().is(Items.STONE_PICKAXE)
                             && materialized.getMainHandItem().getDamageValue() == 3,
