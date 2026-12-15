@@ -70,6 +70,7 @@ public final class NpcFarming {
             };
             if (crop.isAir() || !profile.takeItem(seed, 1)) continue;
             level.setBlock(cropPos, crop, 3);
+            profile.hasPlantedCrop = true;
             profile.lastAction = "planted " + cropBlockForSeed(seed);
             return true;
         }

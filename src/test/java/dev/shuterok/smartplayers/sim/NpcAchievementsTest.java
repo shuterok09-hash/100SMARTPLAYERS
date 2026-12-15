@@ -9,13 +9,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NpcAchievementsTest {
     @Test
-    void achievementsFollowNpcInventoryEquipmentAndSettlementProgress() {
+    void achievementsFollowActualItemsEquipmentAndNpcMilestones() {
         NpcProfile npc = new NpcProfile("npc-achievement", "Oak", -1, 0, 64, 0);
         npc.addItem("minecraft:oak_log", 1);
         npc.addItem("minecraft:cobblestone", 3);
-        npc.equippedTool = "minecraft:stone_pickaxe";
+        npc.addItem("minecraft:stone_pickaxe", 1);
         npc.homeTier = 1;
+        npc.homeBuilt = true;
         npc.kills = 1;
+        npc.hasPlantedCrop = true;
         npc.structureSites.put("farmstead", "built|10|64|10");
 
         Map<String, String> earned = NpcAchievements.eligible(npc);
@@ -30,17 +32,36 @@ class NpcAchievementsTest {
     }
 
     @Test
-    void higherTierMilestonesRecognizeIronDiamondsAndArmor() {
+    void higherTierMilestonesRecognizeIronDiamondsAndIronArmor() {
         NpcProfile npc = new NpcProfile("npc-gear", "Miner", -1, 0, 64, 0);
         npc.equippedTool = "minecraft:diamond_pickaxe";
         npc.helmet = "minecraft:iron_helmet";
-        npc.addItem("minecraft:raw_iron", 2);
+        npc.addItem("minecraft:iron_ingot", 2);
 
         Map<String, String> earned = NpcAchievements.eligible(npc);
 
         assertEquals("Acquire Hardware", earned.get("acquire_hardware"));
         assertEquals("Diamonds!", earned.get("diamonds"));
         assertEquals("Suit Up", earned.get("suit_up"));
+    }
+
+    @Test
+    void houseOrBetterGearDoesNotFakeEarlyAdvancements() {
+        NpcProfile npc = new NpcProfile("npc-false-positive", "Builder", -1, 0, 64, 0);
+        npc.homeTier = 3;
+        npc.equippedTool = "minecraft:diamond_pickaxe";
+        npc.helmet = "minecraft:leather_helmet";
+        npc.structureSites.put("farmstead", "built|10|64|10");
+
+        Map<String, String> earned = NpcAchievements.eligible(npc);
+
+        assertFalse(earned.containsKey("getting_wood"));
+        assertFalse(earned.containsKey("stone_age"));
+        assertFalse(earned.containsKey("getting_an_upgrade"));
+        assertFalse(earned.containsKey("suit_up"));
+        assertFalse(earned.containsKey("a_seedy_place"));
+        assertTrue(earned.containsKey("home"));
+        assertTrue(earned.containsKey("settlement"));
     }
 
     @Test
