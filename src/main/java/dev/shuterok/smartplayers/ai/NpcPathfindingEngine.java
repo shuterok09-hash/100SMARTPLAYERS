@@ -132,7 +132,7 @@ public final class NpcPathfindingEngine {
     public static boolean mayCollectItemsNow(NpcProfile profile) {
         if (profile == null) return false;
         String task = profile.activeTask == null ? "idle" : profile.activeTask;
-        boolean emergencyFood = profile.hunger <= 65 && profile.totalFood() < 2;
+        boolean emergencyFood = NpcSurvivalGoalPolicy.needsFood(profile);
         return "idle".equals(task) || "pickup".equals(task) || emergencyFood;
     }
 
