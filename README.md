@@ -60,7 +60,7 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 ### Economy and auction
 - Persistent player wallets and NPC wallets.
 - Rewards for mining natural ores, logs and common stone blocks, plus combat; blocks placed by entities do not pay out again when mined.
-- Player commands: /money, /ah, /ah sell <price>, /ah buy <id>, and /ah cancel <id>.
+- /ah opens a six-row server-authoritative inventory GUI with search by item/seller, categories, sorting, pages, purchase confirmation, own listings, cancel confirmation and mailbox delivery. Quick commands remain available: /ah sell <price>, /ah buy <id>, /ah cancel <id>, /ah search <text>, and /ah mailbox.
 - NPCs list only surplus resources after reserving food, shelter materials and crafting ingredients. They can buy logs, food, tool-upgrade materials and armor materials from other NPCs or players; partial purchases preserve the remainder of an auction listing.
 
 ### Map integration
