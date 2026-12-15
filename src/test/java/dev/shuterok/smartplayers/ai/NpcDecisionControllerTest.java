@@ -87,6 +87,22 @@ class NpcDecisionControllerTest {
     }
 
     @Test
+    void fullInventoryMakesGatheringUnavailableEvenIfCallerOffersIt() {
+        NpcProfile profile = new NpcProfile("full", "Full", -1, 0, 64, 0);
+        for (int i = 0; i < NpcProfile.INVENTORY_SLOTS; i++) {
+            profile.addItem("test:item_" + i, 1);
+        }
+
+        NpcDecisionController.Decision decision = NpcDecisionController.decide(profile, 1,
+                new NpcDecisionController.Candidate("resource_gather", 100),
+                new NpcDecisionController.Candidate("explore", 1));
+
+        assertEquals("explore", decision.taskId());
+        assertFalse(decision.rankedGoals().stream()
+                .anyMatch(goal -> "resource_gather".equals(goal.id())));
+    }
+
+    @Test
     void missingProfileReturnsAnIdleDecision() {
         NpcDecisionController.Decision decision = NpcDecisionController.decide(null, 1,
                 new NpcDecisionController.Candidate("explore", 1));
