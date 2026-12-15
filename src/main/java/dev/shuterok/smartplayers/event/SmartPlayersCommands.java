@@ -5,6 +5,7 @@ import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.arguments.IntegerArgument;
 import dev.shuterok.smartplayers.data.NpcClan;
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.ai.NpcDecisionTrace;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -166,6 +167,7 @@ public final class SmartPlayersCommands {
                         ? profile.homeX + " " + profile.homeY + " " + profile.homeZ : "not built")
                         + " | last action: " + profile.lastAction
         ), false);
+        source.sendSuccess(() -> Component.literal(NpcDecisionTrace.describe(profile)), false);
         return 1;
     }
 
