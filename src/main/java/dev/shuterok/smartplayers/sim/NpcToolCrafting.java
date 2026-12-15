@@ -26,15 +26,15 @@ public final class NpcToolCrafting {
         // The enchanting-table chain needs a real mining tool, not the NPC's preferred
         // profession tool. Keep the pickaxe equipped while the committed material task
         // is active; the previous axe/hoe/sword is stored and restored later by role.
-        if (NpcRecipeCrafting.needsObsidian(profile)) {
-            if (preparePickaxe(profile, 4)) return true;
-            if (isPickaxe(profile.equippedTool)) return true;
-        }
         if (NpcRecipeCrafting.needsDiamonds(profile)) {
             if (preparePickaxe(profile, 3)) return true;
             if (!canMineIronOre(profile.equippedTool) && preparePickaxe(profile, 2)) return true;
             if (isPickaxe(profile.equippedTool)) return true;
             if (preparePickaxe(profile, 1)) return true;
+        }
+        if (NpcRecipeCrafting.needsObsidian(profile)) {
+            if (preparePickaxe(profile, 4)) return true;
+            if (isPickaxe(profile.equippedTool)) return true;
         }
 
         String suffix = preferredToolSuffix(profile.profession);
