@@ -408,7 +408,7 @@ public final class LiveNpcBrain {
                     level, npc.blockPosition(), profile, SEARCH_RADIUS);
             if (target == null) target = "miner".equals(profile.profession)
                     && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
-                    ? findNearestOre(level, npc, npc.blockPosition()) : null;
+                    ? findNearestOre(level, npc, npc.blockPosition(), profile) : null;
             if (target == null && profile.equippedTool != null
                     && profile.equippedTool.endsWith("_pickaxe")
                     && NpcSettlementBuilder.needsConstructionStone(profile)) {
@@ -802,12 +802,19 @@ public final class LiveNpcBrain {
         return state.is(BlockTags.LOGS);
     }
 
-    private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
-        BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
+    private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc,
+                                           BlockPos origin, NpcProfile profile) {
         int heldToolTier = npc.getMainHandItem().isEmpty() ? 0
                 : NpcToolCrafting.tierOf(BuiltInRegistries.ITEM.getKey(
                         npc.getMainHandItem().getItem()).toString());
+        if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
+                && heldToolTier >= 4
+                && profile.countItem("minecraft:netherite_scrap") < 4) {
+            BlockPos debris = findNearestAncientDebris(level, npc, origin);
+            if (debris != null) return debris;
+        }
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
@@ -850,6 +857,43 @@ public final class LiveNpcBrain {
                             || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Ancient debris is concentrated deep in the Nether rather than beside the roof-level
+     * expedition waypoint. Search its actual generation band separately, but only in
+     * already-loaded chunks and only while a diamond-tier pickaxe can mine it.
+     */
+    private static BlockPos findNearestAncientDebris(ServerLevel level, SmartPlayerEntity npc,
+                                                     BlockPos origin) {
+        int minY = Math.max(level.getMinY() + 1, 8);
+        int maxY = Math.min(level.getMaxY() - 2, 24);
+        if (minY > maxY) return null;
+
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos candidate = new BlockPos(x, y, z);
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(Blocks.ANCIENT_DEBRIS)
+                            || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
+                    double distance = candidate.distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
                         best = candidate;
                         bestDistance = distance;
