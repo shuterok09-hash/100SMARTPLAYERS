@@ -69,6 +69,8 @@ World / Entity / Profile
 - `NpcGoalManager`: хранит долгосрочную цель и зависимости.
 - `NpcDecisionController`: ранжирует доступные цели по utility score, применяет cooldown и гистерезис и возвращает объяснение выбора.
 - `NpcActionExecutor`: исполняет ограниченные контракты работы у станций и строительных проектов; контролирует путь к точке, deadline, прогресс, завершение и отказ.
+- `NpcNetherExpeditionActionExecutor`: продвигает persistent state machine экспедиции в Незер.
+- `NpcHomeFurnishingActionExecutor`: готовит материалы, запускает стрижку овец при нехватке шерсти, возвращает NPC домой и ставит следующий предмет мебели.
 - `NpcFoodActionExecutor`: находит зрелые ягоды/культуры, идёт к ним и отмечает цель успешной только после реального урожая.
 - `NpcResourceActionExecutor`: исполняет уже выбранную цель добычи — навигация, видимый цикл ударов, настоящий дроп, опыт и износ инструмента.
 - `NpcPickupActionExecutor`: оценивает выпавшие рядом предметы, выбирает полезный дроп, идёт к нему и переносит обычные/компонентные ItemStack в инвентарь.
@@ -130,6 +132,8 @@ World / Entity / Profile
 - [x] Вынести сбор выпавших предметов и обработку emergency-food в `NpcPickupActionExecutor`.
 - [x] Вынести `stay`, `follow`, `guard` из `LiveNpcBrain` в `NpcCommandActionExecutor`.
 - [x] Вынести оценку угрозы, retreat, combat watchdog и ranged fire в `NpcCombatActionExecutor`.
+- [x] Вынести выполнение экспедиции в Незер в `NpcNetherExpeditionActionExecutor`.
+- [x] Вынести обустройство дома и возврат к точке установки мебели в `NpcHomeFurnishingActionExecutor`.
 - [x] Ввести `ActionContract` с worksite, временем запуска, deadline, радиусом прибытия и скоростью.
 - [x] Единообразно обрабатывать путь, timeout/stuck, прогресс, завершение и retry для этих задач.
 - [ ] Перенести оставшиеся ранние ветки `return` из монолитного LiveNpcBrain в Action Executor.
