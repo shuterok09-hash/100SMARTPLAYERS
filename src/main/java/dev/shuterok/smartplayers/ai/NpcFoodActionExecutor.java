@@ -54,7 +54,7 @@ public final class NpcFoodActionExecutor {
                     null, "food action context is incomplete");
         }
 
-        FoodSourceSelection selection = findNearestFoodSource(level, npc, npc.blockPosition(), now);
+        FoodSourceSelection selection = findNearestFoodSource(level, npc, profile, npc.blockPosition(), now);
         if (selection.deferred()) {
             NpcTaskPlanner.renew(profile, now, ACTION_TIMEOUT);
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.RUNNING,
@@ -112,7 +112,7 @@ public final class NpcFoodActionExecutor {
     }
 
     private static FoodSourceSelection findNearestFoodSource(ServerLevel level, SmartPlayerEntity npc,
-                                                               BlockPos origin, long now) {
+                                                               NpcProfile profile, BlockPos origin, long now) {
         // Keep following a previously selected crop/berry while it remains valid. This
         // avoids spending a new A* search every tick during a long walk to the same farm.
         BlockPos activeGoal = npc.getPathfindingGoal();
