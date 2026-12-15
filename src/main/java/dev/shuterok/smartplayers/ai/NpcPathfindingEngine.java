@@ -592,6 +592,18 @@ public final class NpcPathfindingEngine {
      */
     public static RoutePreviewResult previewRouteResult(ServerLevel level, SmartPlayerEntity npc,
                                                            NpcProfile profile, BlockPos target) {
+        return previewRouteResult(level, npc, profile, target, GoalMode.BLOCK);
+    }
+
+    /** Preview the same exact-approach policy used by navigateToPosition. */
+    public static RoutePreviewResult previewPositionRouteResult(ServerLevel level, SmartPlayerEntity npc,
+                                                                   NpcProfile profile, BlockPos target) {
+        return previewRouteResult(level, npc, profile, target, GoalMode.POSITION);
+    }
+
+    private static RoutePreviewResult previewRouteResult(ServerLevel level, SmartPlayerEntity npc,
+                                                           NpcProfile profile, BlockPos target,
+                                                           GoalMode mode) {
         if (level == null || npc == null || profile == null || target == null
                 || !level.hasChunkAt(target)) {
             return new RoutePreviewResult(null, false);
@@ -599,8 +611,7 @@ public final class NpcPathfindingEngine {
         if (!takeSearchBudget(level.getGameTime())) {
             return new RoutePreviewResult(null, true);
         }
-        return new RoutePreviewResult(
-                findRoute(level, npc, profile, target, null, GoalMode.BLOCK), false);
+        return new RoutePreviewResult(findRoute(level, npc, profile, target, null, mode), false);
     }
 
     /**
