@@ -225,22 +225,34 @@ public final class NpcPathfindingEngine {
             npc.setPathfindingGoal(target);
         }
 
+        BlockPos customWaypoint = npc.getCustomNavigationWaypoint();
+        if (customWaypoint != null && npc.blockPosition().equals(customWaypoint)) {
+            npc.setCustomNavigationWaypoint(null);
+            customWaypoint = null;
+        }
+
         Path active = npc.getNavigation().getPath();
         // While following a multi-step detour, measure progress toward the next actual
-        // path node rather than straight-line distance to the tree. A valid route may
-        // temporarily move sideways or away from the target around a trunk or slope.
-        // When vanilla ends a short path early, fall back to watching the real objective.
+        // path node rather than straight-line distance to the tree. If vanilla cannot
+        // create a path for one verified A* edge, MoveControl follows that adjacent edge
+        // directly and this separate waypoint keeps the same anti-oscillation watchdog.
         BlockPos progressWaypoint = target;
         if (active != null && !npc.getNavigation().isDone()) {
             BlockPos nextNode = active.getNextNodePos();
             if (nextNode != null) progressWaypoint = nextNode;
+        } else if (customWaypoint != null) {
+            progressWaypoint = customWaypoint;
         }
         if (npc.isNavigationStuck(progressWaypoint, now)) {
             npc.getNavigation().stop();
+            npc.setCustomNavigationWaypoint(null);
             npc.resetNavigationWork();
             return NavigationResult.BLOCKED;
         }
         if (active != null && !npc.getNavigation().isDone()) {
+            return NavigationResult.MOVING;
+        }
+        if (customWaypoint != null) {
             return NavigationResult.MOVING;
         }
 
@@ -284,8 +296,20 @@ public final class NpcPathfindingEngine {
         boolean started = npc.getNavigation().moveTo(destination.getX() + 0.5D,
                 destination.getY(), destination.getZ() + 0.5D, speed);
         if (!started) {
+            // The custom A* planner has already validated this adjacent edge against
+            // loaded blocks, fluids, floor support and clearance. Some vanilla
+            // GroundPathNavigation implementations still refuse to create a path for
+            // a single local step (notably in sparse/test chunks); do not discard a
+            // verified route solely because the second pathfinder disagrees.
             npc.getNavigation().stop();
-            return NavigationResult.BLOCKED;
+            npc.setCustomNavigationWaypoint(destination);
+            if (next.action() == Action.JUMP) {
+                npc.getJumpControl().jump();
+            }
+            npc.getMoveControl().setWantedPosition(destination.getX() + 0.5D,
+                    destination.getY(), destination.getZ() + 0.5D, speed);
+            profile.lastAction = "following a verified local A* step with direct movement control";
+            return NavigationResult.MOVING;
         }
         return NavigationResult.MOVING;
     }
