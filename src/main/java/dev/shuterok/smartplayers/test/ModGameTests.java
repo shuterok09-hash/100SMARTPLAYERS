@@ -53,6 +53,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.hoglin.Hoglin;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.monster.Ghast;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
@@ -436,14 +437,15 @@ public final class ModGameTests {
                 "Hoglin must be a live vanilla Enemy implementation");
         hoglin.snapTo(origin.getX() + 23.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
         require(level.addFreshEntity(hoglin), "server rejected hostile Hoglin entity");
-        hoglin.setTarget(null);
-        require(hoglinOpponent.isAlive() && hoglin.isAlive() && hoglin.getTarget() == null,
-                "Hoglin test fixture was not alive and idle before engagement: npcAlive="
-                        + hoglinOpponent.isAlive() + ", hoglinAlive=" + hoglin.isAlive()
-                        + ", existingTarget=" + hoglin.getTarget());
+        hoglin.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        require(hoglinOpponent.isAlive() && hoglin.isAlive()
+                        && hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).isEmpty(),
+                "Hoglin test fixture was not alive and idle before engagement");
         boolean hoglinEngaged = NpcCombatEngagement.engageUnclaimedEnemy(hoglinOpponent, hoglin);
-        require(hoglinEngaged,
-                "NPC did not select idle Hoglin Enemy for engagement");
+        require(hoglinEngaged
+                        && hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
+                            .filter(target -> target == hoglinOpponent).isPresent(),
+                "NPC did not write the vanilla Hoglin Brain ATTACK_TARGET memory");
         hoglinOpponent.setTarget(hoglin);
         float hoglinHealth = hoglin.getHealth();
         require(hoglinOpponent.doHurtTarget(level, hoglin),
@@ -451,8 +453,9 @@ public final class ModGameTests {
         helper.runAfterDelay(2, () -> {
             require(hoglin.getHealth() < hoglinHealth,
                     "real NPC melee attack did not damage the Hoglin");
-            require(hoglin.getTarget() == hoglinOpponent,
-                    "vanilla Hoglin Brain did not retaliate against the NPC that hit it");
+            require(hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
+                            .filter(target -> target == hoglinOpponent).isPresent(),
+                    "Hoglin Brain did not retain the NPC as its vanilla attack target");
 
             SmartPlayerEntity ghastOpponent =
                     ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
