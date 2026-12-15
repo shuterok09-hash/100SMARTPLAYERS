@@ -19,6 +19,7 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -36,7 +37,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     private ItemEntity pickupTarget;
     private long nextItemPickupSearch;
     private BlockPos monitoredNavigationTarget;
-    private BlockPos lastNavigationPosition;
+    private Vec3 lastNavigationPosition;
     private long lastNavigationProgressTick;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
@@ -179,12 +180,17 @@ public class SmartPlayerEntity extends PathfinderMob {
         BlockPos watched = target.immutable();
         if (monitoredNavigationTarget == null || !monitoredNavigationTarget.equals(watched)) {
             monitoredNavigationTarget = watched;
-            lastNavigationPosition = blockPosition();
+            lastNavigationPosition = position();
             lastNavigationProgressTick = gameTime;
             return false;
         }
-        BlockPos current = blockPosition();
-        if (lastNavigationPosition == null || current.distSqr(lastNavigationPosition) >= 1L) {
+
+        // Track the entity's real coordinates rather than blockPosition(). An NPC can
+        // move around inside one block for many ticks while navigating around leaves,
+        // corners or other tight obstacles; integer block positions incorrectly report
+        // that as zero progress and trigger a false stuck recovery.
+        Vec3 current = position();
+        if (lastNavigationPosition == null || current.distanceToSqr(lastNavigationPosition) >= 0.04D) {
             lastNavigationPosition = current;
             lastNavigationProgressTick = gameTime;
             return false;
