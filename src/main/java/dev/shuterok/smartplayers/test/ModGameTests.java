@@ -138,6 +138,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_STRUCTURE_SCOUTING =
             TEST_FUNCTIONS.register("npc_nether_structure_bounds", () -> ModGameTests::verifyNetherStructureBounds);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_PIGLIN_BARTER =
+            TEST_FUNCTIONS.register("npc_nether_piglin_barter", () -> ModGameTests::verifyNetherPiglinBarter);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_DEBRIS_DESCENT =
             TEST_FUNCTIONS.register("npc_nether_safe_debris_descent", () -> ModGameTests::verifyNetherSafeDebrisDescent);
 
@@ -223,6 +226,7 @@ public final class ModGameTests {
         registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
         registerTest(event, "npc_vanilla_nether_portal_frame", NETHER_PORTAL, furnaceData);
         registerTest(event, "npc_nether_structure_bounds", NETHER_STRUCTURE_SCOUTING, data);
+        registerTest(event, "npc_nether_piglin_barter", NETHER_PIGLIN_BARTER, data);
         registerTest(event, "npc_nether_safe_debris_descent", NETHER_DEBRIS_DESCENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
@@ -1132,6 +1136,94 @@ public final class ModGameTests {
                         NpcDimensionPolicy.NETHER, bastion.getX(), bastion.getZ()),
                 "bastion locator returned a target outside the Nether boundary");
         helper.succeed();
+    }
+
+    private static void verifyNetherPiglinBarter(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel();
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                overworld.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "vanilla Nether server level was not available");
+
+        BlockPos floor = new BlockPos(0, 63, 0);
+        require(nether.hasChunkAt(floor), "Nether barter test chunk is not naturally loaded");
+        for (int dx = -4; dx <= 6; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                nether.setBlock(floor.offset(dx, 0, dz), Blocks.BLACKSTONE.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(
+                nether, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for Piglin barter test");
+        npc.initializeProfile("PiglinBarterTest", -1);
+        npc.setNoAi(true);
+        npc.snapTo(0.5D, 64.0D, 0.5D, 0.0F, 0.0F);
+        require(nether.addFreshEntity(npc), "Nether rejected Piglin barter NPC");
+
+        // Isolate this transaction from naturally spawned Nether piglins in the test chunk.
+        for (net.minecraft.world.entity.monster.piglin.Piglin nearby :
+                nether.getEntitiesOfClass(net.minecraft.world.entity.monster.piglin.Piglin.class,
+                        npc.getBoundingBox().inflate(10.0D))) {
+            nearby.discard();
+        }
+
+        net.minecraft.world.entity.monster.piglin.Piglin piglin =
+                (net.minecraft.world.entity.monster.piglin.Piglin) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:piglin"))
+                        .create(nether, EntitySpawnReason.EVENT);
+        require(piglin != null && !piglin.isBaby(),
+                "barter test requires a real adult vanilla Piglin");
+        piglin.setPersistenceRequired();
+        piglin.setCanPickUpLoot(true);
+        piglin.snapTo(2.5D, 64.0D, 0.5D, 180.0F, 0.0F);
+        require(nether.addFreshEntity(piglin), "Nether rejected adult Piglin");
+
+        NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "PiglinBarterTest", -1,
+                0, 64, 0);
+        profile.dimensionId = NpcDimensionPolicy.NETHER;
+        profile.structureSites.put("nether_expedition_state", "exploring");
+        profile.addItem("minecraft:gold_ingot", 1);
+
+        long barterTick = Math.max(200L, nether.getGameTime() + 200L);
+        NpcNetherExpedition.maintainPiglinBarter(nether, npc, profile, barterTick);
+        require(profile.countItem("minecraft:gold_ingot") == 0,
+                "NPC did not spend exactly one real gold ingot for the Piglin offer");
+        require(profile.lastAction.contains("real gold ingot"),
+                "NPC profile did not record the actual Piglin offer");
+
+        List<ItemEntity> offeredGold = nether.getEntitiesOfClass(ItemEntity.class,
+                piglin.getBoundingBox().inflate(4.0D),
+                item -> item.getItem().is(Items.GOLD_INGOT));
+        require(offeredGold.size() == 1,
+                "NPC did not spawn one real gold ItemEntity beside the Piglin");
+
+        helper.runAfterDelay(16, () -> {
+            require(piglin.getOffhandItem().is(Items.GOLD_INGOT),
+                    "adult Piglin did not pick up and admire the offered gold ingot; offhand="
+                            + piglin.getOffhandItem() + ", mainhand=" + piglin.getMainHandItem()
+                            + ", offeredItemAlive=" + offeredGold.getFirst().isAlive()
+                            + ", offeredItem=" + offeredGold.getFirst().getItem());
+
+            helper.runAfterDelay(155, () -> {
+                List<ItemEntity> barterLoot = nether.getEntitiesOfClass(ItemEntity.class,
+                        piglin.getBoundingBox().inflate(16.0D),
+                        item -> !item.getItem().isEmpty() && !item.getItem().is(Items.GOLD_INGOT));
+                require(piglin.getOffhandItem().isEmpty()
+                                && (barterLoot.size() > 0
+                                    || !piglin.getBoots().isEmpty()
+                                    || !piglin.getMainHandItem().is(Items.GOLDEN_SWORD)
+                                        && !piglin.getMainHandItem().is(Items.CROSSBOW)),
+                        "Piglin did not complete its vanilla bartering loot-table roll after admiring gold; "
+                                + "offhand=" + piglin.getOffhandItem()
+                                + ", mainhand=" + piglin.getMainHandItem()
+                                + ", boots=" + piglin.getBoots()
+                                + ", droppedLoot=" + barterLoot.size()
+                                + ", originalGoldAlive=" + offeredGold.getFirst().isAlive());
+                npc.discard();
+                piglin.discard();
+                helper.succeed();
+            });
+        });
     }
 
     private static void verifyNetherSafeDebrisDescent(GameTestHelper helper) {
