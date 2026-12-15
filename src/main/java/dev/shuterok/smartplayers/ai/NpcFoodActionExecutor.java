@@ -51,7 +51,7 @@ public final class NpcFoodActionExecutor {
                     null, "food action context is incomplete");
         }
 
-        BlockPos source = findNearestFoodSource(level, npc, npc.blockPosition(), now);
+        BlockPos source = findNearestFoodSource(level, npc, profile, npc.blockPosition(), now);
         if (source == null) {
             fail(profile, data, now, "no reachable mature food source was found");
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
@@ -99,7 +99,7 @@ public final class NpcFoodActionExecutor {
     }
 
     private static BlockPos findNearestFoodSource(ServerLevel level, SmartPlayerEntity npc,
-                                                   BlockPos origin, long now) {
+                                                   NpcProfile profile, BlockPos origin, long now) {
         List<Candidate> candidates = new ArrayList<>();
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
@@ -124,18 +124,12 @@ public final class NpcFoodActionExecutor {
         int checked = 0;
         for (Candidate candidate : candidates) {
             if (checked++ >= 5) break;
-            if (NpcPathfindingEngine.previewNextStep(level, npc, profileProxy(npc, level), candidate.position()) != null) {
+            if (NpcPathfindingEngine.previewNextStep(level, npc, profile, candidate.position()) != null) {
                 return candidate.position();
             }
         }
 
-        // If the route preview budget has no route for nearby crops, let ordinary
-        // navigation perform a bounded attempt rather than marking all food unavailable.
-        return candidates.isEmpty() ? null : candidates.getFirst().position();
-    }
-
-    private static NpcProfile profileProxy(SmartPlayerEntity npc, ServerLevel level) {
-        return SmartPlayersSavedData.get(level.getServer()).profile(npc.getUUID().toString());
+        return null;
     }
 
     private static boolean isMatureFoodSource(BlockState state) {
