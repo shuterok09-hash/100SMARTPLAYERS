@@ -1421,8 +1421,6 @@ public final class ModGameTests {
         });
     }
 
-    private static void require(boolean condition, String message) {
-
     /**
      * Exercises the real server tick hook for long enough to cycle the full 100-NPC
      * offline cursor repeatedly, then checks inventory bounds and a persisted snapshot.
@@ -1485,6 +1483,7 @@ public final class ModGameTests {
         });
     }
 
+    private static void require(boolean condition, String message) {
         if (!condition) throw new IllegalStateException(message);
     }
 }
