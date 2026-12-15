@@ -134,6 +134,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RAISED_TREE_APPROACH =
             TEST_FUNCTIONS.register("npc_raised_tree_approach",
                     () -> ModGameTests::verifyRaisedTreeApproach);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RIVER_HOSTILE_NON_INTERRUPT =
+            TEST_FUNCTIONS.register("npc_river_hostile_does_not_interrupt_gathering",
+                    () -> ModGameTests::verifyRiverHostileDoesNotInterruptGathering);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_PROGRESS =
             TEST_FUNCTIONS.register("npc_navigation_requires_approach_progress",
@@ -987,6 +990,120 @@ public final class ModGameTests {
             });
         } catch (RuntimeException | AssertionError exception) {
             npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            throw exception;
+        }
+    }
+
+    /**
+     * A hostile target in water must not pull the NPC away from a safe, reachable tree
+     * when it is not directly attacking. This exercises the complete live decision loop.
+     */
+    private static void verifyRiverHostileDoesNotInterruptGathering(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(920, floorY, 920);
+        level.getChunkAt(origin);
+
+        for (int dx = -2; dx <= 10; dx++) {
+            for (int dz = -2; dz <= 8; dz++) {
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        // A contained, source-water pool keeps the hostile in water and outside the NPC's dry work area.
+        for (int x = 1; x <= 5; x++) {
+            for (int z = 1; z <= 5; z++) {
+                level.setBlock(origin.offset(x, 1, z), Blocks.WATER.defaultBlockState(), 3);
+            }
+        }
+        for (int y = 1; y <= 2; y++) {
+            for (int z = 1; z <= 5; z++) {
+                level.setBlock(origin.offset(0, y, z), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(origin.offset(6, y, z), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+            for (int x = 1; x <= 5; x++) {
+                level.setBlock(origin.offset(x, y, 0), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(origin.offset(x, y, 6), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos treeBase = origin.offset(8, 0, 0);
+        level.setBlock(treeBase, Blocks.DIRT.defaultBlockState(), 3);
+        BlockPos treeTrunk = treeBase.above();
+        level.setBlock(treeTrunk, Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(treeTrunk.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+        level.setBlock(treeTrunk.above(2), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "River Threat Test", -1,
+                origin.getX(), floorY + 1, origin.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.profession = "lumberjack";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.hunger = 100;
+        data.profiles.put(profile.uuid, profile);
+
+        net.minecraft.world.entity.Mob riverHostile =
+                net.minecraft.world.entity.EntityType.ZOMBIE.create(level, EntitySpawnReason.EVENT);
+        if (riverHostile == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create river hostile");
+            return;
+        }
+        riverHostile.setNoAi(true);
+        riverHostile.snapTo(origin.getX() + 1.5D, floorY + 1.0D,
+                origin.getZ() + 1.5D, 0.0F, 0.0F);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create river-threat NPC");
+            return;
+        }
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
+
+        try {
+            require(level.addFreshEntity(riverHostile), "server rejected river hostile");
+            require(level.addFreshEntity(npc), "server rejected river-threat NPC");
+            require(level.getFluidState(riverHostile.blockPosition()).is(net.minecraft.tags.FluidTags.WATER),
+                    "test hostile did not spawn in source water");
+            // Force the initial perception to consider this exact non-attacking water target.
+            npc.setTarget(riverHostile);
+
+            helper.runAfterDelay(260, () -> {
+                try {
+                    require(profile.totalLogs() > 0,
+                            "NPC abandoned gathering instead of harvesting the nearby tree; lastAction="
+                                    + profile.lastAction + ", decision=" + profile.lastDecisionReason
+                                    + ", position=" + npc.blockPosition());
+                    require(!level.getBlockState(treeTrunk).is(Blocks.OAK_LOG),
+                            "NPC did not harvest the tree while the hostile remained in the river; lastAction="
+                                    + profile.lastAction + ", target=" + npc.getTarget());
+                    require(npc.getTarget() != riverHostile,
+                            "NPC kept the non-attacking river hostile as its combat target");
+                    require(riverHostile.isAlive(),
+                            "NPC attacked the optional river hostile instead of ignoring it");
+                } finally {
+                    npc.discard();
+                    riverHostile.discard();
+                    data.profiles.remove(profile.uuid);
+                    data.changed();
+                }
+                helper.succeed();
+            });
+        } catch (RuntimeException | AssertionError exception) {
+            npc.discard();
+            riverHostile.discard();
             data.profiles.remove(profile.uuid);
             data.changed();
             throw exception;
