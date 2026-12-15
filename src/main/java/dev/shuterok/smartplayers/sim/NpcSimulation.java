@@ -1086,6 +1086,9 @@ public final class NpcSimulation {
     }
 
     private static BlockPos findProfessionResource(ServerLevel level, NpcProfile profile) {
+        BlockPos portalMaterial = NpcNetherExpedition.findPortalMaterialTarget(
+                level, new BlockPos(profile.x, profile.y, profile.z), profile, 8);
+        if (portalMaterial != null) return portalMaterial;
         if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
             if ("miner".equals(profile.profession)) {
                 BlockPos ore = findNearbyOre(level, profile);
@@ -1130,9 +1133,12 @@ public final class NpcSimulation {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
                 if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
-                for (int dy = -8; dy <= 3; dy++) {
+                int minDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? -48 : -8;
+                int maxDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? 8 : 3;
+                for (int dy = minDy; dy <= maxDy; dy++) {
                     BlockPos candidate = new BlockPos(x, profile.y + dy, z);
-                    if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)) continue;
+                    if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)
+                            || !level.hasChunkAt(candidate)) continue;
                     String path = BuiltInRegistries.BLOCK.getKey(level.getBlockState(candidate).getBlock()).getPath();
                     boolean ancientDebris = "ancient_debris".equals(path);
                     if (!path.endsWith("_ore") && !ancientDebris) continue;

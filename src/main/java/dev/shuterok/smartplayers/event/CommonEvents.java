@@ -201,6 +201,32 @@ public final class CommonEvents {
     }
 
     @SubscribeEvent
+    public void onNpcMonsterDrops(LivingDropsEvent event) {
+        if (!(event.getEntity() instanceof Monster)) return;
+        if (!(event.getSource().getEntity() instanceof SmartPlayerEntity npc)) return;
+        if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile hunter = data.profile(npc.getUUID().toString());
+        if (hunter == null || !hunter.alive) return;
+
+        int collected = 0;
+        for (ItemEntity drop : event.getDrops()) {
+            ItemStack stack = drop.getItem();
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            NpcLootCollection.collectOrDrop(level, npc.blockPosition(), hunter, itemId, stack.getCount());
+            collected += stack.getCount();
+        }
+        event.getDrops().clear();
+        if (collected > 0) {
+            String mobId = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath();
+            hunter.lastAction = "collected real loot from " + mobId;
+            data.changed();
+        }
+    }
+
+    @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel)) return;
         Entity attacker = event.getSource().getEntity();

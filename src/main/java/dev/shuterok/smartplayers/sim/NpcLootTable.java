@@ -17,6 +17,11 @@ public final class NpcLootTable {
         String path = blockId.substring(blockId.indexOf(':') + 1);
 
         if ("ancient_debris".equals(path)) return Map.of("minecraft:netherite_scrap", 1);
+        if ("gravel".equals(path)) {
+            return random.nextFloat() < 0.10F
+                    ? Map.of("minecraft:flint", 1) : Map.of("minecraft:gravel", 1);
+        }
+        if ("glowstone".equals(path)) return Map.of("minecraft:glowstone_dust", 2 + random.nextInt(3));
         if (!path.endsWith("_ore")) return Map.of(blockId, 1);
 
         if (path.contains("coal")) return Map.of("minecraft:coal", 1 + random.nextInt(2));

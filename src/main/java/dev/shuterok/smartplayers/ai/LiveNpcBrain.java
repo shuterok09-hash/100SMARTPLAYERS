@@ -26,6 +26,8 @@ import dev.shuterok.smartplayers.sim.NpcSurvivalNeeds;
 import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
 import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
+import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
+import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -89,7 +91,13 @@ public final class LiveNpcBrain {
         }
         maintainHunger(level, npc, profile);
         long now = level.getGameTime();
+        NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
         LivingEntity currentTarget = npc.getTarget();
+        if (NpcNetherExpedition.protectsPiglins(profile) && currentTarget instanceof Piglin) {
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            currentTarget = null;
+        }
         if (currentTarget != null && NpcCombatTaskWatchdog.isRejected(
                 profile, currentTarget.getUUID().toString(), now)) {
             npc.setTarget(null);
@@ -153,7 +161,9 @@ public final class LiveNpcBrain {
                 && level.hasChunkAt(craftingWork) && NpcRecipeCrafting.canProgress(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
-                new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 120 : 92) : -1),
+                new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
+                new NpcTaskPlanner.Candidate("nether_expedition",
+                        NpcNetherExpedition.needsExecution(level, profile) ? 138 : -1),
                 new NpcTaskPlanner.Candidate("construction",
                         atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
@@ -166,6 +176,14 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
                 new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
+
+        if ("nether_expedition".equals(selectedTask)
+                && NpcNetherExpedition.needsExecution(level, profile)) {
+            NpcNetherExpedition.tickLive(level, npc, profile, now);
+            data.changed();
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            return;
+        }
 
         if ("construction".equals(selectedTask) && atHomeDimension
                 && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile))) {
@@ -385,7 +403,9 @@ public final class LiveNpcBrain {
         }
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
-            target = "miner".equals(profile.profession)
+            target = NpcNetherExpedition.findPortalMaterialTarget(
+                    level, npc.blockPosition(), profile, SEARCH_RADIUS);
+            if (target == null) target = "miner".equals(profile.profession)
                     && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
                     ? findNearestOre(level, npc, npc.blockPosition()) : null;
             if (target == null && profile.equippedTool != null
@@ -770,9 +790,12 @@ public final class LiveNpcBrain {
         if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
             if ("miner".equals(profile.profession)
-                    && (path.endsWith("_ore") || "ancient_debris".equals(path))
+                    && (path.endsWith("_ore") || "ancient_debris".equals(path)
+                        || "glowstone".equals(path))
                     && (!"ancient_debris".equals(path)
                         || NpcToolCrafting.tierOf(profile.equippedTool) >= 4)) return true;
+            if (NpcNetherExpedition.needsObsidian(profile) && state.is(Blocks.OBSIDIAN)) return true;
+            if (NpcNetherExpedition.needsFlint(profile) && state.is(Blocks.GRAVEL)) return true;
             return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
         }
         return state.is(BlockTags.LOGS);
@@ -838,7 +861,7 @@ public final class LiveNpcBrain {
 
     private static boolean isOre(BlockState state) {
         String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-        return path.endsWith("_ore") || path.equals("ancient_debris");
+        return path.endsWith("_ore") || path.equals("ancient_debris") || path.equals("glowstone");
     }
 
     private static void craftFood(NpcProfile profile) {
