@@ -511,17 +511,17 @@ public final class LiveNpcBrain {
             if ("strategic_progression".equals(selectedTask)) {
                 if (NpcStrategicPlanner.needsWoodForPickaxe(profile)
                         || !NpcToolCrafting.hasPickaxeAtTier(profile, 1)) {
-                    target = findNearestLog(level, npc, npc.blockPosition());
+                    target = findNearestLog(level, npc, profile, npc.blockPosition());
                 } else if (NpcStrategicPlanner.needsCobblestone(profile)) {
                     target = findNearestStone(level, npc, npc.blockPosition());
                 } else if (NpcStrategicPlanner.needsIronOre(level, profile)) {
                     target = NpcToolCrafting.hasPickaxeAtTier(profile, 2)
                             ? findNearestOre(level, npc, npc.blockPosition(), profile)
-                            : findNearestLog(level, npc, npc.blockPosition());
+                            : findNearestLog(level, npc, profile, npc.blockPosition());
                 } else if (NpcFurnaceProcessing.needsCoalForStoredIron(level, profile)) {
                     target = NpcToolCrafting.hasPickaxeAtTier(profile, 2)
                             ? findNearestOre(level, npc, npc.blockPosition(), profile)
-                            : findNearestLog(level, npc, npc.blockPosition());
+                            : findNearestLog(level, npc, profile, npc.blockPosition());
                 }
             }
             BlockPos debrisTarget = "strategic_progression".equals(selectedTask) ? null
@@ -601,7 +601,7 @@ public final class LiveNpcBrain {
                 target = findNearestStone(level, npc, npc.blockPosition());
             }
             if (target == null && !"strategic_progression".equals(selectedTask))
-                target = findNearestLog(level, npc, npc.blockPosition());
+                target = findNearestLog(level, npc, profile, npc.blockPosition());
             npc.setNextResourceSearch(level.getGameTime() + 100L);
             npc.setTargetLog(target);
         }
@@ -1552,9 +1552,11 @@ public final class LiveNpcBrain {
         return best;
     }
 
-    private static BlockPos findNearestLog(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
-        BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
+    private static BlockPos findNearestLog(ServerLevel level, SmartPlayerEntity npc,
+                                               NpcProfile profile, BlockPos origin) {
+        // First collect and rank distinct tree trunks cheaply. A tree is not accepted
+        // merely because its log is close: the route planner must find a real worksite.
+        java.util.Map<BlockPos, Double> candidates = new java.util.HashMap<>();
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
@@ -1565,25 +1567,38 @@ public final class LiveNpcBrain {
 
                 for (int dy = -3; dy <= 8; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
-                    if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
                     // Work from the lowest connected trunk block instead of chasing leaves or the crown.
                     BlockPos trunk = candidate;
                     for (int depth = 0; depth < 64; depth++) {
                         BlockPos below = trunk.below();
-                        if (!level.hasChunkAt(below) || !level.getBlockState(below).is(BlockTags.LOGS)) break;
+                        if (!level.hasChunkAt(below)
+                                || !level.getBlockState(below).is(BlockTags.LOGS)) break;
                         trunk = below;
                     }
                     if (npc.isRejectedTargetLog(trunk, level.getGameTime())) continue;
                     double distance = trunk.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
-                    if (distance < bestDistance) {
-                        best = trunk;
-                        bestDistance = distance;
-                    }
+                    candidates.merge(trunk.immutable(), distance, Math::min);
                 }
             }
         }
-        return best;
+
+        java.util.List<java.util.Map.Entry<BlockPos, Double>> ranked =
+                new java.util.ArrayList<>(candidates.entrySet());
+        ranked.sort(java.util.Map.Entry.comparingByValue());
+
+        // Limit expensive reachability previews. A* handles small height changes,
+        // side approaches and safe foliage clearing before the tree is committed.
+        int checked = 0;
+        for (java.util.Map.Entry<BlockPos, Double> candidate : ranked) {
+            if (checked++ >= 5) break;
+            if (NpcPathfindingEngine.previewNextStep(level, npc, profile, candidate.getKey()) != null) {
+                return candidate.getKey();
+            }
+        }
+        return null;
     }
 
     private static boolean isAdjacentApproach(BlockPos approach, BlockPos target) {
