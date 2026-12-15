@@ -90,6 +90,20 @@ public final class NpcProfile {
     /** Per-task exponential backoff after repeated unreachable or failed objectives. */
     public Map<String, Long> taskCooldowns = new HashMap<>();
     public Map<String, Integer> taskFailures = new HashMap<>();
+    /** Long-lived goal survives individual mining, smelting and crafting subtasks. */
+    public String strategicGoal = "";
+    public long strategicGoalSinceTick;
+    /** Abstract furnace burn progress for off-screen material processing (one coal = 8 items). */
+    public int virtualFurnaceSmeltItemsRemaining;
+    /** Persisted scouting destination shared by live navigation and off-screen travel. */
+    public String explorationTargetDimension = "";
+    public int explorationTargetX;
+    public int explorationTargetY;
+    public int explorationTargetZ;
+    public long explorationTargetExpiresAt;
+    public long explorationNextScanTick;
+    /** Recently visited 32x32 regions, keyed by dimension/region/biome to discourage loops. */
+    public Map<String, Long> explorationVisitTicks = new HashMap<>();
     public int kills;
     public int deaths;
     public int respawnCount;
