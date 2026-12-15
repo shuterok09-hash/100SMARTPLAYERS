@@ -468,6 +468,10 @@ public final class LiveNpcBrain {
         if (target != null && (!level.hasChunkAt(target)
                 || !isTargetResource(level, npc, target, profile))) {
             npc.setTargetLog(null);
+            // A phase change can make the old resource obsolete (for example, once the
+            // wooden pickaxe is crafted). Search for the next dependency immediately;
+            // retaining the previous 100-tick scan cooldown leaves the NPC idle.
+            npc.setNextResourceSearch(level.getGameTime());
             target = null;
         }
 
@@ -620,8 +624,13 @@ public final class LiveNpcBrain {
             equipTool(npc, profile);
             if (descentBlock) npc.setNextResourceSearch(level.getGameTime() + 1L);
             data.changed();
+        } else {
+            npc.rejectTargetLog(target, level.getGameTime() + 200L);
+            profile.lastAction = "could not harvest " + blockId + "; searching for another resource";
         }
         npc.setTargetLog(null);
+        // Mining is a completed subtask, not a reason to idle for the old search interval.
+        npc.setNextResourceSearch(level.getGameTime() + 1L);
     }
 
 
