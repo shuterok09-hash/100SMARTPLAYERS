@@ -806,27 +806,14 @@ public final class ModGameTests {
         net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
                 dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
                 dropPosition.getX() + 0.9D, dropPosition.getY() + 0.9D, dropPosition.getZ() + 0.9D);
-        long dropped = level.getAllEntities().stream()
-                .filter(ItemEntity.class::isInstance)
-                .map(ItemEntity.class::cast)
-                .filter(item -> item.isAlive()
-                        && item.getX() >= bounds.minX && item.getX() <= bounds.maxX
-                        && item.getY() >= bounds.minY && item.getY() <= bounds.maxY
-                        && item.getZ() >= bounds.minZ && item.getZ() <= bounds.maxZ
-                        && (item.getItem().is(Items.DIAMOND) || item.getItem().is(Items.RAW_IRON)))
-                .mapToLong(item -> item.getItem().getCount()).sum();
+        long dropped = loadedItemCount(level, bounds,
+                item -> item.getItem().is(Items.DIAMOND) || item.getItem().is(Items.RAW_IRON));
         require(dropped == 4L, "full inventory loot was not dropped into the world; expected=4, found="
                 + dropped + ", action=" + profile.lastAction
                 + ", chunkLoaded=" + level.hasChunkAt(dropPosition)
                 + ", border=" + border.getCenterX() + "," + border.getCenterZ() + "/" + border.getSize()
-                + ", nearby=" + level.getAllEntities().stream()
-                        .filter(ItemEntity.class::isInstance).map(ItemEntity.class::cast)
-                        .filter(item -> item.getX() >= bounds.minX - 2 && item.getX() <= bounds.maxX + 2
-                                && item.getY() >= bounds.minY - 2 && item.getY() <= bounds.maxY + 2
-                                && item.getZ() >= bounds.minZ - 2 && item.getZ() <= bounds.maxZ + 2)
-                        .map(item -> BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
-                                + "x" + item.getItem().getCount() + "@" + item.position())
-                        .toList());
+                + ", nearby=" + loadedItemDiagnostics(level, bounds.minX - 2, bounds.minY - 2,
+                        bounds.minZ - 2, bounds.maxX + 2, bounds.maxY + 2, bounds.maxZ + 2));
 
         BlockPos farmCenter = helper.absolutePos(new BlockPos(7, 1, 2));
         BlockPos farmland = farmCenter.below();
@@ -854,13 +841,8 @@ public final class ModGameTests {
         double farmMaxX = farmCenter.getX() + 3.0D;
         double farmMaxY = farmCenter.getY() + 3.0D;
         double farmMaxZ = farmCenter.getZ() + 3.0D;
-        List<ItemEntity> nearbyFarmItems = level.getAllEntities().stream()
-                .filter(ItemEntity.class::isInstance).map(ItemEntity.class::cast)
-                .filter(item -> item.isAlive()
-                        && item.getX() >= farmMinX && item.getX() <= farmMaxX
-                        && item.getY() >= farmMinY && item.getY() <= farmMaxY
-                        && item.getZ() >= farmMinZ && item.getZ() <= farmMaxZ)
-                .toList();
+        List<ItemEntity> nearbyFarmItems = loadedItems(level, farmMinX, farmMinY, farmMinZ,
+                farmMaxX, farmMaxY, farmMaxZ);
         long farmDrops = nearbyFarmItems.stream()
                 .filter(item -> item.getItem().is(Items.WHEAT) || item.getItem().is(Items.WHEAT_SEEDS))
                 .mapToLong(item -> item.getItem().getCount()).sum();
@@ -877,6 +859,40 @@ public final class ModGameTests {
             border.setCenter(oldCenterX, oldCenterZ);
             border.setSize(oldSize);
         }
+    }
+
+    private static List<ItemEntity> loadedItems(ServerLevel level,
+                                                        double minX, double minY, double minZ,
+                                                        double maxX, double maxY, double maxZ) {
+        List<ItemEntity> result = new java.util.ArrayList<>();
+        if (level == null) return result;
+        for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+            if (!(entity instanceof ItemEntity item) || !item.isAlive()) continue;
+            if (item.getX() < minX || item.getX() > maxX
+                    || item.getY() < minY || item.getY() > maxY
+                    || item.getZ() < minZ || item.getZ() > maxZ) continue;
+            result.add(item);
+        }
+        return result;
+    }
+
+    private static long loadedItemCount(ServerLevel level, net.minecraft.world.phys.AABB bounds,
+                                        java.util.function.Predicate<ItemEntity> filter) {
+        long count = 0L;
+        for (ItemEntity item : loadedItems(level, bounds.minX, bounds.minY, bounds.minZ,
+                bounds.maxX, bounds.maxY, bounds.maxZ)) {
+            if (filter.test(item)) count += item.getItem().getCount();
+        }
+        return count;
+    }
+
+    private static List<String> loadedItemDiagnostics(ServerLevel level,
+                                                       double minX, double minY, double minZ,
+                                                       double maxX, double maxY, double maxZ) {
+        return loadedItems(level, minX, minY, minZ, maxX, maxY, maxZ).stream()
+                .map(item -> BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
+                        + "x" + item.getItem().getCount() + "@" + item.position())
+                .toList();
     }
 
     private static void verifyEnchantingProgression(GameTestHelper helper) {
