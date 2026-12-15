@@ -1178,6 +1178,12 @@ public final class ModGameTests {
         piglin.setCanPickUpLoot(true);
         piglin.snapTo(2.5D, 64.0D, 0.5D, 180.0F, 0.0F);
         require(nether.addFreshEntity(piglin), "Nether rejected adult Piglin");
+        List<net.minecraft.world.entity.monster.piglin.Piglin> visiblePiglins =
+                nether.getEntitiesOfClass(net.minecraft.world.entity.monster.piglin.Piglin.class,
+                        npc.getBoundingBox().inflate(12.0D),
+                        candidate -> candidate.isAlive() && !candidate.isBaby());
+        require(visiblePiglins.contains(piglin),
+                "Piglin fixture was not visible to the NPC's live-entity query");
 
         NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "PiglinBarterTest", -1,
                 0, 64, 0);

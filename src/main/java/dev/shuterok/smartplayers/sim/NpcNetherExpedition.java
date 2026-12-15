@@ -661,15 +661,24 @@ public final class NpcNetherExpedition {
 
         var piglins = level.getEntitiesOfClass(
                 net.minecraft.world.entity.monster.piglin.Piglin.class,
-                npc.getBoundingBox().inflate(8.0D),
+                npc.getBoundingBox().inflate(12.0D),
                 piglin -> piglin.isAlive() && !piglin.isBaby());
-        if (piglins.isEmpty()) return;
+        if (piglins.isEmpty()) {
+            profile.lastAction = "barter deferred: no adult Piglin is present in the loaded area";
+            return;
+        }
         var piglin = piglins.stream()
                 .min(java.util.Comparator.comparingDouble(npc::distanceToSqr))
                 .orElse(null);
-        if (piglin == null) return;
+        if (piglin == null) {
+            profile.lastAction = "barter deferred: no valid adult Piglin target";
+            return;
+        }
 
-        if (!profile.takeItem("minecraft:gold_ingot", 1)) return;
+        if (!profile.takeItem("minecraft:gold_ingot", 1)) {
+            profile.lastAction = "barter deferred: gold ingot was no longer in inventory";
+            return;
+        }
         Direction dropDirection = piglin.getDirection();
         double dropX = piglin.getX() + dropDirection.getStepX() * 0.85D;
         double dropZ = piglin.getZ() + dropDirection.getStepZ() * 0.85D;
@@ -678,6 +687,7 @@ public final class NpcNetherExpedition {
         gold.setDefaultPickUpDelay();
         if (!level.addFreshEntity(gold)) {
             profile.addItem("minecraft:gold_ingot", 1);
+            profile.lastAction = "barter deferred: the Nether rejected the gold offer entity";
             return;
         }
         writeLong(profile, "nether_last_barter", now);
