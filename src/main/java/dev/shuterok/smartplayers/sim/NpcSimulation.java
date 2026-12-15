@@ -1067,7 +1067,7 @@ public final class NpcSimulation {
                                       NpcProfile profile, long now) {
         NpcSurvivalNeeds.advanceHunger(profile, now);
         if (profile.hunger <= 65 && profile.totalFood() == 0) {
-            gatherOfflineFood(level, profile);
+            gatherOfflineFood(level, profile, data, now);
         }
 
         String eaten = NpcSurvivalNeeds.consumeFood(profile);
@@ -1104,7 +1104,8 @@ public final class NpcSimulation {
         return ate;
     }
 
-    private static void gatherOfflineFood(ServerLevel level, NpcProfile profile) {
+    private static void gatherOfflineFood(ServerLevel level, NpcProfile profile,
+                                             SmartPlayersSavedData data, long now) {
         BlockPos origin = new BlockPos(profile.x, profile.y, profile.z);
         for (int dx = -8; dx <= 8; dx++) {
             for (int dz = -8; dz <= 8; dz++) {
@@ -1118,6 +1119,7 @@ public final class NpcSimulation {
                             && state.getValue(SweetBerryBushBlock.AGE) >= 2) {
                         int amount = state.getValue(SweetBerryBushBlock.AGE) == 3 ? 2 : 1;
                         level.setBlock(candidate, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
+                        NpcResourceLedger.recordPhysicalHarvest(data, profile, "food", 1, now);
                         boolean ate = collectFoodOrEat(level, candidate, profile,
                                 "minecraft:sweet_berries", amount);
                         if (!ate) profile.lastAction = "foraged sweet berries";
@@ -1149,6 +1151,7 @@ public final class NpcSimulation {
                         }
                     }
                     level.setBlock(candidate, Blocks.AIR.defaultBlockState(), 3);
+                    NpcResourceLedger.recordPhysicalHarvest(data, profile, "farm", 1, now);
                     NpcFarming.plantAt(level, candidate, profile);
                     if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
                     else if (!ateDuringHarvest) profile.lastAction = "harvested " + cropId;
