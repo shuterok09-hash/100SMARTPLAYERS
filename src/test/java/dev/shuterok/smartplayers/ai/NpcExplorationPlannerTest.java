@@ -1,4 +1,4 @@
-package dev.shuterok09.smartplayers.ai;
+package dev.shuterok.smartplayers.ai;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
 import org.junit.jupiter.api.Test;
