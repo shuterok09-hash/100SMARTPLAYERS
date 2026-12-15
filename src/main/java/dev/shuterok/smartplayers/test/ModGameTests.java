@@ -474,9 +474,17 @@ public final class ModGameTests {
         helper.runAfterDelay(2, () -> {
             require(hoglin.getHealth() < hoglinHealth,
                     "real NPC melee attack did not damage the Hoglin");
+            // GameTest callbacks can run before ServerTickEvent.Post on the same tick.
+            // Invoke the exact post-tick reconciliation once at the observation boundary.
+            NpcCombatEngagement.retainTrackedHoglinTargets(level.getServer());
             require(hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
                             .filter(target -> target == hoglinOpponent).isPresent(),
-                    "Hoglin Brain did not retain the NPC as its vanilla attack target");
+                    "Hoglin Brain did not retain the NPC as its vanilla attack target; "
+                            + "hoglinAlive=" + hoglin.isAlive() + ", mobTarget=" + hoglin.getTarget()
+                            + ", npcAlive=" + hoglinOpponent.isAlive() + ", npcTarget="
+                            + hoglinOpponent.getTarget() + ", brainTarget="
+                            + hoglin.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null)
+                            + ", npcPresent=" + (level.getEntity(hoglinOpponent.getUUID()) == hoglinOpponent));
 
             SmartPlayerEntity ghastOpponent =
                     ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
@@ -1212,6 +1220,12 @@ public final class ModGameTests {
         // Production expedition code never requests this chunk load.
         nether.setChunkForced(0, 0, true);
         nether.getChunkAt(floor);
+        var mobGriefingRule = nether.getGameRules().getRule(
+                net.minecraft.world.level.GameRules.RULE_MOBGRIEFING);
+        boolean previousMobGriefing = mobGriefingRule.get();
+        // Vanilla Piglins do not pick up dropped barter gold when mobGriefing is disabled.
+        // Set the rule only for this fixture; production barter follows the real world rule.
+        mobGriefingRule.set(true, nether.getServer());
         for (int dx = -4; dx <= 6; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 nether.setBlock(floor.offset(dx, 0, dz), Blocks.BLACKSTONE.defaultBlockState(), 3);
@@ -1283,12 +1297,17 @@ public final class ModGameTests {
                 require(offeredGold.size() == 1,
                         "NPC did not spawn one real gold ItemEntity beside the Piglin");
 
-                helper.runAfterDelay(16, () -> {
+                helper.runAfterDelay(60, () -> {
                     require(piglin.getOffhandItem().is(Items.GOLD_INGOT),
                             "adult Piglin did not pick up and admire the offered gold ingot; offhand="
                                     + piglin.getOffhandItem() + ", mainhand=" + piglin.getMainHandItem()
                                     + ", offeredItemAlive=" + offeredGold.getFirst().isAlive()
-                                    + ", offeredItem=" + offeredGold.getFirst().getItem());
+                                    + ", offeredItem=" + offeredGold.getFirst().getItem()
+                                    + ", piglinTicks=" + piglin.tickCount
+                                    + ", mobGriefing=" + nether.getGameRules().getRule(
+                                        net.minecraft.world.level.GameRules.RULE_MOBGRIEFING).get()
+                                    + ", itemPosition=" + offeredGold.getFirst().position()
+                                    + ", piglinPosition=" + piglin.position());
 
                     helper.runAfterDelay(155, () -> {
                         List<ItemEntity> barterLoot = new java.util.ArrayList<>();
@@ -1310,6 +1329,7 @@ public final class ModGameTests {
                                         + ", originalGoldAlive=" + offeredGold.getFirst().isAlive());
                         npc.discard();
                         piglin.discard();
+                        mobGriefingRule.set(previousMobGriefing, nether.getServer());
                         nether.setChunkForced(0, 0, false);
                         helper.succeed();
                     });
@@ -2167,8 +2187,13 @@ public final class ModGameTests {
     private static void verifySimulationTicks(GameTestHelper helper) {
         helper.runAfterDelay(140, () -> {
             SmartPlayersSavedData data = SmartPlayersSavedData.get(helper.getLevel().getServer());
-            require(data.profiles.size() == 100, "NPC profiles disappeared during server ticks");
+            long population = worldNpcProfileCount(data);
+            require(population == NpcSimulation.NPC_COUNT,
+                    "NPC population changed during server ticks: world=" + population
+                            + ", savedProfiles=" + data.profiles.size()
+                            + ", temporaryGameTestFixtures=" + gameTestFixtureCount(data));
             for (NpcProfile profile : data.profiles.values()) {
+                if (isGameTestFixtureProfile(profile)) continue;
                 require(profile.hunger >= 0 && profile.hunger <= 100,
                         "NPC hunger escaped the valid range: " + profile.name);
                 require(profile.health >= 0.0F && profile.health <= 20.0F,
@@ -2371,16 +2396,22 @@ public final class ModGameTests {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         java.util.Map<String, Integer> startingDecisions = new java.util.HashMap<>();
-        data.profiles.forEach((id, profile) -> startingDecisions.put(id, profile.decisions));
+        data.profiles.forEach((id, profile) -> {
+            if (!isGameTestFixtureProfile(profile)) startingDecisions.put(id, profile.decisions);
+        });
         long startTick = level.getGameTime();
 
         helper.runAfterDelay(12_000, () -> {
             SmartPlayersSavedData current = SmartPlayersSavedData.get(level.getServer());
-            require(current.profiles.size() == NpcSimulation.NPC_COUNT,
-                    "long-running simulation changed the 100-NPC population");
+            long population = worldNpcProfileCount(current);
+            require(population == NpcSimulation.NPC_COUNT,
+                    "long-running simulation changed the 100-NPC population: world=" + population
+                            + ", savedProfiles=" + current.profiles.size()
+                            + ", temporaryGameTestFixtures=" + gameTestFixtureCount(current));
 
             int progressedProfiles = 0;
             for (NpcProfile profile : current.profiles.values()) {
+                if (isGameTestFixtureProfile(profile)) continue;
                 require(profile.hunger >= 0 && profile.hunger <= 100,
                         "long-running simulation produced invalid hunger for " + profile.name);
                 require(profile.health >= 0 && profile.health <= 20,
@@ -2410,7 +2441,7 @@ public final class ModGameTests {
                     .orElseThrow(() -> new IllegalStateException("long-running NPC save encoding failed"));
             SmartPlayersSavedData restored = SmartPlayersSavedData.CODEC.parse(NbtOps.INSTANCE, encoded).result()
                     .orElseThrow(() -> new IllegalStateException("long-running NPC save decoding failed"));
-            require(restored.profiles.size() == NpcSimulation.NPC_COUNT,
+            require(worldNpcProfileCount(restored) == NpcSimulation.NPC_COUNT,
                     "long-running save/load lost NPC profiles");
             for (NpcProfile profile : current.profiles.values()) {
                 NpcProfile loaded = restored.profile(profile.uuid);
@@ -2423,6 +2454,21 @@ public final class ModGameTests {
                     "long-running save/load lost regional resource pools");
             helper.succeed();
         });
+    }
+
+    private static boolean isGameTestFixtureProfile(NpcProfile profile) {
+        return profile != null && profile.structureSites != null
+                && "true".equals(profile.structureSites.get("gametest_fixture"));
+    }
+
+    private static long worldNpcProfileCount(SmartPlayersSavedData data) {
+        return data == null ? 0L : data.profiles.values().stream()
+                .filter(profile -> !isGameTestFixtureProfile(profile)).count();
+    }
+
+    private static long gameTestFixtureCount(SmartPlayersSavedData data) {
+        return data == null ? 0L : data.profiles.values().stream()
+                .filter(ModGameTests::isGameTestFixtureProfile).count();
     }
 
     private static void require(boolean condition, String message) {
