@@ -121,6 +121,8 @@ public final class NpcProfile {
     public int pendingDeathLeggingsDamage;
     public int pendingDeathBootsDamage;
     public boolean homeBuilt;
+    /** Persisted proof that this NPC has successfully planted at least one crop. */
+    public boolean hasPlantedCrop;
     /** 0 = no house, 1 = starter hut, 2 = timber cabin, 3 = stone cottage, 4 = manor. */
     public int homeTier;
     /** Saved wood palette (oak, spruce, birch, etc.) so later upgrades match the first house. */

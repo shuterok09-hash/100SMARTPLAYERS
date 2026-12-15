@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.sim;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 
@@ -9,9 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Small, persistent advancement system for NPCs. NPCs are mobs rather than ServerPlayers,
- * so vanilla advancement criteria cannot be assigned to them; announcements deliberately
- * use the same chat wording players see for advancements.
+ * Persistent advancement-style milestones for NPCs.
+ *
+ * NPCs are entities rather than ServerPlayers, but their announcements use the same
+ * vanilla translation key and chat formatting as normal player advancements.
  */
 public final class NpcAchievements {
     private NpcAchievements() {
@@ -24,12 +26,27 @@ public final class NpcAchievements {
             for (Map.Entry<String, String> achievement : eligible(profile).entrySet()) {
                 if (!profile.achievements.add(achievement.getKey())) continue;
                 server.getPlayerList().broadcastSystemMessage(
-                        Component.literal(profile.name + " has made the advancement ["
-                                + achievement.getValue() + "]"), false);
+                        announcement(profile, achievement.getKey()), false);
                 changed = true;
             }
         }
         if (changed) data.changed();
+    }
+
+    /**
+     * Builds the same localized chat sentence used by vanilla player advancements:
+     * "Name has made the advancement [Title]".
+     */
+    static Component announcement(NpcProfile profile, String achievementId) {
+        String titleKey = "advancements.smartplayers." + achievementId + ".title";
+        Component bracketedTitle = Component.literal("[")
+                .append(Component.translatable(titleKey))
+                .append(Component.literal("]"))
+                .withStyle(ChatFormatting.GREEN);
+        String npcName = profile == null || profile.name == null || profile.name.isBlank()
+                ? "NPC" : profile.name;
+        return Component.translatable("chat.type.advancement.task",
+                Component.literal(npcName), bracketedTitle).withStyle(ChatFormatting.GRAY);
     }
 
     /** Returns milestones currently earned from persistent NPC state. */
@@ -37,22 +54,23 @@ public final class NpcAchievements {
         Map<String, String> result = new LinkedHashMap<>();
         if (profile == null) return result;
 
-        if (profile.totalLogs() > 0 || profile.homeTier > 0 || profile.homeBuilt) {
+        // Getting Wood: the NPC must actually have collected a log/stem.
+        if (profile.totalLogs() > 0) {
             result.put("getting_wood", "Getting Wood");
         }
 
-        if (profile.countItem("minecraft:cobblestone") > 0
-                || profile.homeTier >= 2 || hasStoneEquipment(profile)) {
+        // Stone Age: cobblestone or stone equipment is evidence of reaching stone tier.
+        if (profile.countItem("minecraft:cobblestone") > 0 || hasStoneEquipment(profile)) {
             result.put("stone_age", "Stone Age");
         }
 
-        if (hasNonWoodenTool(profile)) {
+        // Getting an Upgrade is specifically tied to a stone pickaxe, not any non-wood tool.
+        if (hasItemOrEquippedTool(profile, "minecraft:stone_pickaxe")) {
             result.put("getting_an_upgrade", "Getting an Upgrade");
         }
 
-        if (profile.countItem("minecraft:raw_iron") > 0
-                || profile.countItem("minecraft:iron_ingot") > 0
-                || hasIronEquipment(profile)) {
+        // Raw ore alone is not the vanilla hardware milestone; an ingot or iron gear is.
+        if (profile.countItem("minecraft:iron_ingot") > 0 || hasIronEquipment(profile)) {
             result.put("acquire_hardware", "Acquire Hardware");
         }
 
@@ -60,7 +78,8 @@ public final class NpcAchievements {
             result.put("diamonds", "Diamonds!");
         }
 
-        if (hasArmor(profile)) {
+        // Suit Up is about iron armor, not any arbitrary piece of armor.
+        if (hasIronArmor(profile)) {
             result.put("suit_up", "Suit Up");
         }
 
@@ -68,7 +87,9 @@ public final class NpcAchievements {
             result.put("home", "A Place to Call Home");
         }
 
-        if (NpcSettlementBuilder.hasBuiltFacility(profile, "farmstead")) {
+        // A Seedy Place is awarded after a crop was actually planted, not when a farm
+        // building blueprint/site was merely completed.
+        if (profile.hasPlantedCrop) {
             result.put("a_seedy_place", "A Seedy Place");
         }
 
@@ -82,10 +103,8 @@ public final class NpcAchievements {
         return result;
     }
 
-    private static boolean hasNonWoodenTool(NpcProfile profile) {
-        String tool = safe(profile.equippedTool);
-        return (tool.endsWith("_pickaxe") || tool.endsWith("_axe") || tool.endsWith("_sword")
-                || tool.endsWith("_hoe")) && !tool.contains("wooden_");
+    private static boolean hasItemOrEquippedTool(NpcProfile profile, String itemId) {
+        return profile.countItem(itemId) > 0 || itemId.equals(safe(profile.equippedTool));
     }
 
     private static boolean hasStoneEquipment(NpcProfile profile) {
@@ -105,20 +124,23 @@ public final class NpcAchievements {
     }
 
     private static boolean hasDiamondItemsOrEquipment(NpcProfile profile) {
-        if (profile.inventory != null
-                && profile.inventory.entrySet().stream().anyMatch(entry ->
-                        entry.getValue() != null && entry.getValue() > 0
-                                && entry.getKey() != null && entry.getKey().contains("diamond"))) return true;
-        return safe(profile.equippedTool).contains("diamond")
+        return profile.countItem("minecraft:diamond") > 0
+                || safe(profile.equippedTool).contains("diamond")
                 || safe(profile.helmet).contains("diamond")
                 || safe(profile.chestplate).contains("diamond")
                 || safe(profile.leggings).contains("diamond")
                 || safe(profile.boots).contains("diamond");
     }
 
-    private static boolean hasArmor(NpcProfile profile) {
-        return !safe(profile.helmet).isBlank() || !safe(profile.chestplate).isBlank()
-                || !safe(profile.leggings).isBlank() || !safe(profile.boots).isBlank();
+    private static boolean hasIronArmor(NpcProfile profile) {
+        return profile.countItem("minecraft:iron_helmet") > 0
+                || profile.countItem("minecraft:iron_chestplate") > 0
+                || profile.countItem("minecraft:iron_leggings") > 0
+                || profile.countItem("minecraft:iron_boots") > 0
+                || "minecraft:iron_helmet".equals(safe(profile.helmet))
+                || "minecraft:iron_chestplate".equals(safe(profile.chestplate))
+                || "minecraft:iron_leggings".equals(safe(profile.leggings))
+                || "minecraft:iron_boots".equals(safe(profile.boots));
     }
 
     private static boolean hasBuiltFacility(NpcProfile profile) {
