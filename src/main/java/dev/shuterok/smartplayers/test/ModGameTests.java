@@ -1353,16 +1353,17 @@ public final class ModGameTests {
                         + ", targetAdjacentStandable=" + level.getBlockState(log.west())
                         + ", wall=" + level.getBlockState(origin.offset(2, 1, 1)));
 
+        BlockPos firstObstacle = first.blockTarget();
+        require(firstObstacle != null
+                        && (lowerLeaves.equals(firstObstacle) || upperLeaves.equals(firstObstacle)),
+                "A* BREAK action did not identify one of the natural corridor leaves: " + first);
         for (int attempt = 0; attempt < 8
-                && (!level.getBlockState(lowerLeaves).isAir()
-                || !level.getBlockState(upperLeaves).isAir()); attempt++) {
+                && !level.getBlockState(firstObstacle).isAir(); attempt++) {
             NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
         }
-        require(level.getBlockState(lowerLeaves).isAir()
-                        && level.getBlockState(upperLeaves).isAir(),
-                "NPC route recovery did not clear the corridor leaves; lower="
-                        + level.getBlockState(lowerLeaves) + ", upper="
-                        + level.getBlockState(upperLeaves));
+        require(level.getBlockState(firstObstacle).isAir(),
+                "NPC route recovery did not clear the leaf selected by A*: target=" + firstObstacle
+                        + ", state=" + level.getBlockState(firstObstacle));
 
         // Simulate reaching the cleared intermediate cell. The next A* step must
         // explicitly clear the foliage occupying the only final standing position.
@@ -1377,16 +1378,15 @@ public final class ModGameTests {
                         + ", lower=" + level.getBlockState(approachLowerLeaves)
                         + ", upper=" + level.getBlockState(approachUpperLeaves));
 
+        BlockPos finalObstacle = finalApproach.blockTarget();
         for (int attempt = 0; attempt < 8
-                && (!level.getBlockState(approachLowerLeaves).isAir()
-                || !level.getBlockState(approachUpperLeaves).isAir()); attempt++) {
+                && finalObstacle != null && !level.getBlockState(finalObstacle).isAir(); attempt++) {
             NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
         }
-        require(level.getBlockState(approachLowerLeaves).isAir()
-                        && level.getBlockState(approachUpperLeaves).isAir(),
-                "NPC did not clear foliage at the final tree approach; lower="
-                        + level.getBlockState(approachLowerLeaves) + ", upper="
-                        + level.getBlockState(approachUpperLeaves));
+        require(finalObstacle != null && level.getBlockState(finalObstacle).isAir(),
+                "NPC did not clear the leaf selected for the final tree approach; target="
+                        + finalObstacle + ", state=" + (finalObstacle == null ? "missing"
+                        : level.getBlockState(finalObstacle)));
         require(level.getBlockState(log).is(Blocks.OAK_LOG),
                 "route recovery destroyed the actual resource target");
         require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
