@@ -32,6 +32,18 @@ class NpcNetherExpeditionTest {
     }
 
     @Test
+    void structureSearchChunkWindowCannotCrossTheNetherTravelEnvelope() {
+        assertEquals(6, NpcNetherExpedition.structureSearchRadiusWithinBounds(
+                new net.minecraft.core.BlockPos(0, 64, 0)));
+        assertEquals(-1, NpcNetherExpedition.structureSearchRadiusWithinBounds(
+                new net.minecraft.core.BlockPos(120, 64, 0)));
+        assertEquals(-1, NpcNetherExpedition.structureSearchRadiusWithinBounds(
+                new net.minecraft.core.BlockPos(-120, 64, 0)));
+        assertEquals(-1, NpcNetherExpedition.structureSearchRadiusWithinBounds(
+                new net.minecraft.core.BlockPos(121, 64, 0)));
+    }
+
+    @Test
     void readyMinerMustRemainPhysicalWhenAnExpeditionIsReadyToStart() {
         NpcProfile profile = new NpcProfile("ready", "Ready", -1, 0, 64, 0);
         profile.profession = "miner";

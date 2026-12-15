@@ -1874,9 +1874,9 @@ public final class ModGameTests {
         }
 
         NpcProfile profile = new NpcProfile(
-                "00000000-0000-0000-0000-000000000778", "Workshop Builder", -1,
+                "00000000-0000-0000-0000-000000000778", "Smithy Builder", -1,
                 center.getX(), center.getY() + 1, center.getZ());
-        profile.profession = "builder";
+        profile.profession = "miner";
         profile.homeBuilt = true;
         profile.homeTier = NpcHouseBuilder.MAX_TIER;
         profile.homeX = center.getX();
@@ -1884,8 +1884,8 @@ public final class ModGameTests {
         profile.homeZ = center.getZ();
         profile.homeStyle = "oak";
         profile.homeStoneStyle = "cobblestone";
-        profile.addItem("minecraft:oak_log", 20);
-        profile.addItem("minecraft:cobblestone", 32);
+        profile.addItem("minecraft:oak_log", 18);
+        profile.addItem("minecraft:cobblestone", 40);
 
         WorldBorder border = level.getWorldBorder();
         double oldCenterX = border.getCenterX();
@@ -1895,12 +1895,12 @@ public final class ModGameTests {
             border.setCenter(center.getX(), center.getZ());
             border.setSize(256.0D);
             require(NpcSettlementBuilder.buildNextLive(level, center.above(), profile),
-                    "builder did not start a workshop construction");
+                    "miner did not start a smithy construction");
             require(NpcSettlementBuilder.isConstructing(profile),
                     "workshop did not store an active construction cursor");
             BlockPos startedSite = NpcConstructionManager.site(profile);
             require(level.getBlockState(startedSite.offset(-1, 1, -1)).isAir(),
-                    "workshop workstation appeared instantly on construction start");
+                    "smithy workstation appeared instantly on construction start");
             int maximumProgress = 0;
             for (int tick = 0; tick < 512 && NpcSettlementBuilder.isConstructing(profile); tick++) {
                 int before = profile.constructionProgress;
@@ -1917,20 +1917,22 @@ public final class ModGameTests {
 
         require(!NpcSettlementBuilder.isConstructing(profile),
                 "workshop did not finish within the bounded work loop");
-        require(NpcSettlementBuilder.hasBuiltFacility(profile, "workshop"),
-                "workshop build state was not committed");
+        require(NpcSettlementBuilder.hasBuiltFacility(profile, "smithy"),
+                "smithy build state was not committed");
         require(profile.totalLogs() == 0 && NpcHouseBuilder.totalStone(profile) == 0,
-                "workshop did not consume its material budget");
+                "smithy did not consume its material budget");
         String[] parts = profile.structureSites.get("workshop").split("\\|");
         require(parts.length == 4, "workshop site coordinates were not persisted");
         BlockPos site = new BlockPos(Integer.parseInt(parts[1]),
                 Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
-        require(level.getBlockState(site.offset(-1, 1, -1)).is(Blocks.CRAFTING_TABLE),
-                "workshop is missing its crafting table");
-        require(level.getBlockState(site.offset(1, 1, -1)).is(Blocks.STONECUTTER),
-                "workshop is missing its stonecutter");
+        require(level.getBlockState(site.offset(-1, 1, -1)).is(Blocks.BLAST_FURNACE),
+                "smithy is missing its blast furnace");
+        require(level.getBlockState(site.offset(1, 1, -1)).is(Blocks.ANVIL),
+                "smithy is missing its anvil");
+        require(level.getBlockState(site.offset(0, 1, -2)).is(Blocks.SMITHING_TABLE),
+                "smithy construction did not place the real smithing table");
         require(level.getBlockState(site.offset(0, 1, 3)).is(Blocks.OAK_DOOR),
-                "workshop is missing its entrance");
+                "smithy is missing its entrance");
         helper.succeed();
     }
 

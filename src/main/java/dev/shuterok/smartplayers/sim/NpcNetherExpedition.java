@@ -471,12 +471,37 @@ public final class NpcNetherExpedition {
                 Identifier.withDefaultNamespace(structureId));
         Holder<Structure> structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
                 .getOrThrow(key);
+        int searchRadius = structureSearchRadiusWithinBounds(origin);
+        if (searchRadius < 0) return null;
         BlockPos found = level.findNearestMapStructure(HolderSet.direct(structure), origin,
-                STRUCTURE_SEARCH_CHUNKS, false);
+                searchRadius, false);
         if (found == null
                 || !NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
                     found.getX(), found.getZ())) return null;
         return found.immutable();
+    }
+
+    /**
+     * Returns the largest vanilla structure-search chunk radius whose complete square
+     * chunk window remains inside the Nether NPC coordinate envelope. Returning -1
+     * means even the origin's full chunk crosses the travel boundary.
+     */
+    public static int structureSearchRadiusWithinBounds(BlockPos origin) {
+        if (origin == null || !NpcDimensionPolicy.withinTravelBounds(
+                NpcDimensionPolicy.NETHER, origin.getX(), origin.getZ())) return -1;
+        int chunkX = origin.getX() >> 4;
+        int chunkZ = origin.getZ() >> 4;
+        int minAllowed = -NpcDimensionPolicy.NETHER_RETURN_RADIUS;
+        int maxAllowed = NpcDimensionPolicy.NETHER_RETURN_RADIUS;
+        for (int radius = STRUCTURE_SEARCH_CHUNKS; radius >= 0; radius--) {
+            int minX = (chunkX - radius) << 4;
+            int maxX = ((chunkX + radius + 1) << 4) - 1;
+            int minZ = (chunkZ - radius) << 4;
+            int maxZ = ((chunkZ + radius + 1) << 4) - 1;
+            if (minX >= minAllowed && maxX <= maxAllowed
+                    && minZ >= minAllowed && maxZ <= maxAllowed) return radius;
+        }
+        return -1;
     }
 
     /**
@@ -1010,19 +1035,29 @@ public final class NpcNetherExpedition {
     }
 
     private static boolean safeNetherStandingPosition(ServerLevel level, BlockPos feet) {
+        if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
+                feet.getX(), feet.getZ()) || !level.getWorldBorder().isWithinBounds(feet)) return false;
         BlockPos head = feet.above();
         BlockPos floor = feet.below();
         if (!level.hasChunkAt(feet) || !level.hasChunkAt(head) || !level.hasChunkAt(floor)) return false;
         var feetState = level.getBlockState(feet);
         var headState = level.getBlockState(head);
         var floorState = level.getBlockState(floor);
-        return feetState.getCollisionShape(level, feet).isEmpty()
-                && headState.getCollisionShape(level, head).isEmpty()
-                && level.getFluidState(feet).isEmpty() && level.getFluidState(head).isEmpty()
-                && floorState.isFaceSturdy(level, floor, Direction.UP)
-                && level.getFluidState(floor).isEmpty()
-                && !floorState.is(Blocks.MAGMA_BLOCK)
-                && !feetState.is(Blocks.FIRE) && !feetState.is(Blocks.SOUL_FIRE);
+        if (!feetState.getCollisionShape(level, feet).isEmpty()
+                || !headState.getCollisionShape(level, head).isEmpty()
+                || !level.getFluidState(feet).isEmpty() || !level.getFluidState(head).isEmpty()
+                || !floorState.isFaceSturdy(level, floor, Direction.UP)
+                || !level.getFluidState(floor).isEmpty()
+                || floorState.is(Blocks.MAGMA_BLOCK) || floorState.is(Blocks.FIRE)
+                || floorState.is(Blocks.SOUL_FIRE)
+                || feetState.is(Blocks.FIRE) || feetState.is(Blocks.SOUL_FIRE)) return false;
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos neighbor = feet.relative(direction);
+            if (level.hasChunkAt(neighbor)
+                    && (level.getFluidState(neighbor).is(net.minecraft.world.level.material.Fluids.LAVA)
+                        || level.getBlockState(neighbor).is(Blocks.LAVA))) return false;
+        }
+        return true;
     }
 
     private static PortalFrame decodeFrame(NpcProfile profile) {
