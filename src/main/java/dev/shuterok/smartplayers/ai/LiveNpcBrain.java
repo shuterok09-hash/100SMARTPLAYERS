@@ -411,7 +411,7 @@ public final class LiveNpcBrain {
                     level, npc.blockPosition(), profile, SEARCH_RADIUS);
             if (target == null) target = "miner".equals(profile.profession)
                     && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
-                    ? findNearestOre(level, npc, npc.blockPosition()) : null;
+                    ? findNearestOre(level, npc, npc.blockPosition(), profile, data) : null;
             if (target == null && profile.equippedTool != null
                     && profile.equippedTool.endsWith("_pickaxe")
                     && NpcSettlementBuilder.needsConstructionStone(profile)) {
@@ -817,7 +817,10 @@ public final class LiveNpcBrain {
         }
     }
 
-    private static boolean isTargetResource(BlockState state, NpcProfile profile) {
+    private static boolean isTargetResource(ServerLevel level, BlockPos position, BlockState state,
+                                             NpcProfile profile, SmartPlayersSavedData data) {
+        if (level == null || position == null || state == null || profile == null || data == null
+                || data.isPlayerPlacedBlock(level.dimension().identifier().toString(), position)) return false;
         if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
             if ("miner".equals(profile.profession)
@@ -825,6 +828,7 @@ public final class LiveNpcBrain {
                         || "glowstone".equals(path))
                     && (!"ancient_debris".equals(path)
                         || NpcToolCrafting.tierOf(profile.equippedTool) >= 4)) return true;
+            if (isAncientDebrisTunnelBlock(level, position, state, profile)) return true;
             if (NpcNetherExpedition.needsObsidian(profile) && state.is(Blocks.OBSIDIAN)) return true;
             if (NpcNetherExpedition.needsFlint(profile) && state.is(Blocks.GRAVEL)) return true;
             return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
@@ -832,7 +836,33 @@ public final class LiveNpcBrain {
         return state.is(BlockTags.LOGS);
     }
 
-    private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
+    private static boolean isAncientDebrisTunnelBlock(ServerLevel level, BlockPos position,
+                                                       BlockState state, NpcProfile profile) {
+        if (!NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
+                || !"miner".equals(profile.profession)
+                || NpcToolCrafting.tierOf(profile.equippedTool) < 4
+                || !state.is(Blocks.NETHERRACK) || position.getY() < 8 || position.getY() > 32
+                || profile.structureSites == null) return false;
+        String[] parts = profile.structureSites.getOrDefault("nether_ancient_debris_target", "")
+                .split("\\|");
+        if (parts.length != 3) return false;
+        try {
+            BlockPos debris = new BlockPos(Integer.parseInt(parts[0]),
+                    Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+            return NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
+                    debris.getX(), debris.getZ())
+                    && level.hasChunkAt(debris)
+                    && level.getBlockState(debris).is(Blocks.ANCIENT_DEBRIS)
+                    && Math.abs(position.getX() - debris.getX())
+                        + Math.abs(position.getY() - debris.getY())
+                        + Math.abs(position.getZ() - debris.getZ()) == 1;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc, BlockPos origin,
+                                             NpcProfile profile, SmartPlayersSavedData data) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         int heldToolTier = npc.getMainHandItem().isEmpty() ? 0
@@ -870,24 +900,65 @@ public final class LiveNpcBrain {
                     int debrisMinY = Math.max(level.getMinY() + 8, 8);
                     int debrisMaxY = Math.min(level.getMaxY() - 2, 32);
                     for (int y = debrisMinY; y <= debrisMaxY; y++) {
-                        BlockPos candidate = new BlockPos(x, y, z);
-                        if (!level.hasChunkAt(candidate)
-                                || !level.getBlockState(candidate).is(Blocks.ANCIENT_DEBRIS)
-                                || !hasExposedMiningFace(level, candidate)
-                                || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
-                        double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
-                                origin.getY(), origin.getZ() + 0.5D);
-                        // Avoid repeated long-distance targets while the NPC is on the surface.
-                        double score = distance + Math.abs(origin.getY() - y) * 2.5D;
+                        BlockPos debris = new BlockPos(x, y, z);
+                        if (!level.hasChunkAt(debris)
+                                || !level.getBlockState(debris).is(Blocks.ANCIENT_DEBRIS)
+                                || data.isPlayerPlacedBlock(level.dimension().identifier().toString(), debris)
+                                || npc.isRejectedTargetLog(debris, level.getGameTime())) continue;
+
+                        BlockPos miningTarget = debris;
+                        if (findReachableApproach(level, npc, debris) == null) {
+                            miningTarget = nearestReachableNetherrack(level, npc, debris, data);
+                            if (miningTarget == null) continue;
+                        } else {
+                            clearAncientDebrisTunnelTarget(profile);
+                        }
+
+                        double distance = miningTarget.distToCenterSqr(
+                                origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                        // Prioritize an actual exposed seam; otherwise open the single natural
+                        // netherrack block covering the vein and re-evaluate next work cycle.
+                        double score = distance + Math.abs(origin.getY() - miningTarget.getY()) * 2.5D
+                                + (miningTarget.equals(debris) ? 0.0D : 16.0D);
                         if (score < bestDistance) {
-                            best = candidate;
+                            best = miningTarget;
                             bestDistance = score;
+                            if (!miningTarget.equals(debris)) {
+                                profile.structureSites.put("nether_ancient_debris_target",
+                                        debris.getX() + "|" + debris.getY() + "|" + debris.getZ());
+                            }
                         }
                     }
                 }
             }
         }
         return best;
+    }
+
+    private static BlockPos nearestReachableNetherrack(ServerLevel level, SmartPlayerEntity npc,
+                                                              BlockPos debris, SmartPlayersSavedData data) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        String dimension = level.dimension().identifier().toString();
+        for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.values()) {
+            BlockPos cover = debris.relative(direction);
+            if (!level.hasChunkAt(cover) || !level.getBlockState(cover).is(Blocks.NETHERRACK)
+                    || data.isPlayerPlacedBlock(dimension, cover)) continue;
+            BlockPos approach = findReachableApproach(level, npc, cover);
+            if (approach == null) continue;
+            double distance = approach.distToCenterSqr(npc.getX(), npc.getY(), npc.getZ());
+            if (distance < bestDistance) {
+                best = cover;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    private static void clearAncientDebrisTunnelTarget(NpcProfile profile) {
+        if (profile != null && profile.structureSites != null) {
+            profile.structureSites.remove("nether_ancient_debris_target");
+        }
     }
 
     private static boolean hasExposedMiningFace(ServerLevel level, BlockPos ore) {
