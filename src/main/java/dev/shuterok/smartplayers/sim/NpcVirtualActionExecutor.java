@@ -15,7 +15,6 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
  
 /**
  * Executes the selected goal for an off-screen NPC.
@@ -84,95 +83,20 @@ public final class NpcVirtualActionExecutor {
             starterHomeFailed = !starterHomeAction;
         }
 
-        boolean enchantingAction = false;
-        boolean enchantingTravel = false;
-        boolean enchantingFailed = false;
-        boolean equipmentAction = false;
-        boolean equipmentTravel = false;
-        boolean equipmentFailed = false;
-        boolean smeltingAction = false;
-        boolean smeltingTravel = false;
-        boolean smeltingFailed = false;
-        boolean craftingAction = false;
-        boolean craftingTravel = false;
-        boolean craftingFailed = false;
-        if ("enchanting".equals(selectedTask) && needsEnchanting) {
-            double dx = profile.x - (enchantingWork.getX() + 0.5D);
-            double dz = profile.z - (enchantingWork.getZ() + 0.5D);
-            if (dx * dx + dz * dz <= 4.0D) {
-                enchantingAction = NpcEnchantingProgression.enchantAtFacility(level, profile);
-                enchantingFailed = !enchantingAction;
-            } else {
-                int nextX = moveTowards(profile.x, enchantingWork.getX(), 2);
-                int nextZ = moveTowards(profile.z, enchantingWork.getZ(), 2);
-                enchantingTravel = nextX != profile.x || nextZ != profile.z;
-                profile.x = nextX;
-                profile.z = nextZ;
-                if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
-                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
-                }
-            }
-        }
-
-        if ("crafting".equals(selectedTask) && needsCrafting) {
-            double dx = profile.x - (craftingWork.getX() + 0.5D);
-            double dz = profile.z - (craftingWork.getZ() + 0.5D);
-            if (dx * dx + dz * dz <= 4.0D) {
-                craftingAction = NpcRecipeCrafting.workAtCraftingTable(level, profile);
-                craftingFailed = !craftingAction;
-            } else {
-                int nextX = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
-                        moveTowards(profile.x, craftingWork.getX(), 2));
-                int nextZ = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
-                        moveTowards(profile.z, craftingWork.getZ(), 2));
-                craftingTravel = nextX != profile.x || nextZ != profile.z;
-                profile.x = nextX;
-                profile.z = nextZ;
-                if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
-                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
-                }
-            }
-        }
-
-        if ("smelting".equals(selectedTask) && needsSmelting) {
-            double dx = profile.x - (furnaceWork.getX() + 0.5D);
-            double dz = profile.z - (furnaceWork.getZ() + 0.5D);
-            if (dx * dx + dz * dz <= 4.0D) {
-                smeltingAction = NpcFurnaceProcessing.workAtHomeFurnace(level, profile);
-                smeltingFailed = !smeltingAction;
-            } else {
-                int nextX = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
-                        moveTowards(profile.x, furnaceWork.getX(), 2));
-                int nextZ = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
-                        moveTowards(profile.z, furnaceWork.getZ(), 2));
-                smeltingTravel = nextX != profile.x || nextZ != profile.z;
-                profile.x = nextX;
-                profile.z = nextZ;
-                if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
-                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
-                }
-            }
-        }
-
-        if ("equipment_work".equals(selectedTask) && needsEquipmentWork) {
-            double dx = profile.x - (equipmentWork.getX() + 0.5D);
-            double dz = profile.z - (equipmentWork.getZ() + 0.5D);
-            if (dx * dx + dz * dz <= 4.0D) {
-                equipmentAction = NpcEquipmentProgression.workAtFacility(level, profile);
-                equipmentFailed = !equipmentAction;
-            } else {
-                int nextX = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
-                        moveTowards(profile.x, equipmentWork.getX(), 2));
-                int nextZ = NpcDimensionPolicy.clampCoordinate(profile.dimensionId,
-                        moveTowards(profile.z, equipmentWork.getZ(), 2));
-                equipmentTravel = nextX != profile.x || nextZ != profile.z;
-                profile.x = nextX;
-                profile.z = nextZ;
-                if (level.hasChunkAt(new BlockPos(nextX, profile.y, nextZ))) {
-                    profile.y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, nextX, nextZ);
-                }
-            }
-        }
+        NpcVirtualStationActionExecutor.Result stationAction =
+                NpcVirtualStationActionExecutor.execute(level, profile, goals, selectedTask);
+        boolean enchantingAction = "enchanting".equals(selectedTask) && stationAction.action();
+        boolean enchantingTravel = "enchanting".equals(selectedTask) && stationAction.travel();
+        boolean enchantingFailed = "enchanting".equals(selectedTask) && stationAction.failed();
+        boolean equipmentAction = "equipment_work".equals(selectedTask) && stationAction.action();
+        boolean equipmentTravel = "equipment_work".equals(selectedTask) && stationAction.travel();
+        boolean equipmentFailed = "equipment_work".equals(selectedTask) && stationAction.failed();
+        boolean smeltingAction = "smelting".equals(selectedTask) && stationAction.action();
+        boolean smeltingTravel = "smelting".equals(selectedTask) && stationAction.travel();
+        boolean smeltingFailed = "smelting".equals(selectedTask) && stationAction.failed();
+        boolean craftingAction = "crafting".equals(selectedTask) && stationAction.action();
+        boolean craftingTravel = "crafting".equals(selectedTask) && stationAction.travel();
+        boolean craftingFailed = "crafting".equals(selectedTask) && stationAction.failed();
 
         boolean constructionAction = false;
         if ("construction".equals(selectedTask) && constructionInProgress && chunkLoaded) {
@@ -334,11 +258,6 @@ public final class NpcVirtualActionExecutor {
         profile.decisions++;
         profile.lastSimTick = now;
         return false;
-    }
-    private static int moveTowards(int current, int target, int step) {
-        int delta = target - current;
-        if (Math.abs(delta) <= step) return target;
-        return current + Integer.signum(delta) * step;
     }
 
 }
