@@ -493,20 +493,27 @@ public final class LiveNpcBrain {
                 target = findNearestSugarCane(level, npc, npc.blockPosition());
             }
             if (target == null && NpcRecipeCrafting.needsObsidian(profile)
-                    && NpcToolCrafting.tierOf(profile.equippedTool) >= 4) {
+                    && NpcToolCrafting.canMineObsidian(profile.equippedTool)) {
                 target = findNearestObsidian(level, npc.blockPosition());
             }
-            if (target == null && NpcRecipeCrafting.needsDiamonds(profile)
-                    && NpcToolCrafting.tierOf(profile.equippedTool) >= 4) {
-                target = findNearestOre(level, npc, npc.blockPosition(), profile);
+            if (target == null && NpcRecipeCrafting.needsDiamonds(profile)) {
+                if (NpcToolCrafting.canMineDiamondOre(profile.equippedTool)) {
+                    target = findNearestOre(level, npc, npc.blockPosition(), profile);
+                } else if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
+                        && NpcToolCrafting.canMineIronOre(profile.equippedTool)) {
+                    target = findNearestOre(level, npc, npc.blockPosition(), profile);
+                }
+            }
+            if (target == null && NpcRecipeCrafting.needsCobblestoneForMiningPickaxe(profile)
+                    && NpcToolCrafting.canMineStone(profile.equippedTool)) {
+                target = findNearestStone(level, npc, npc.blockPosition());
             }
             if (target == null) target = NpcNetherExpedition.findPortalMaterialTarget(
                     level, npc.blockPosition(), profile, SEARCH_RADIUS);
             if (target == null) target = "miner".equals(profile.profession)
-                    && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
+                    && NpcToolCrafting.isPickaxe(profile.equippedTool)
                     ? findNearestOre(level, npc, npc.blockPosition(), profile) : null;
-            if (target == null && profile.equippedTool != null
-                    && profile.equippedTool.endsWith("_pickaxe")
+            if (target == null && NpcToolCrafting.isPickaxe(profile.equippedTool)
                     && NpcSettlementBuilder.needsConstructionStone(profile)) {
                 target = findNearestStone(level, npc, npc.blockPosition());
             }
@@ -925,16 +932,28 @@ public final class LiveNpcBrain {
         BlockState state = level.getBlockState(position);
         if (isNetherDescentBlockTarget(level, npc, position, profile)) return true;
         if (NpcRecipeCrafting.needsSugarCane(profile) && state.is(Blocks.SUGAR_CANE)) return true;
-        if (NpcRecipeCrafting.needsObsidian(profile) && state.is(Blocks.OBSIDIAN)) return true;
-        if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
+
+        String toolId = profile.equippedTool;
+        if (NpcRecipeCrafting.needsObsidian(profile)
+                && NpcToolCrafting.canMineObsidian(toolId)
+                && state.is(Blocks.OBSIDIAN)) return true;
+
+        if (NpcToolCrafting.isPickaxe(toolId)) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-            if (NpcRecipeCrafting.needsDiamonds(profile) && path.contains("diamond_ore")) return true;
+            if (NpcRecipeCrafting.needsDiamonds(profile)) {
+                if (NpcToolCrafting.canMineDiamondOre(toolId) && path.contains("diamond_ore")) return true;
+                if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
+                        && NpcToolCrafting.canMineIronOre(toolId) && path.contains("iron_ore")) return true;
+            }
+            if (NpcRecipeCrafting.needsCobblestoneForMiningPickaxe(profile)
+                    && NpcToolCrafting.canMineStone(toolId) && state.is(Blocks.STONE)) return true;
             if ("miner".equals(profile.profession)
                     && (path.endsWith("_ore") || "ancient_debris".equals(path)
                         || "glowstone".equals(path))
                     && (!"ancient_debris".equals(path)
-                        || NpcToolCrafting.tierOf(profile.equippedTool) >= 4)) return true;
-            if (NpcNetherExpedition.needsObsidian(profile) && state.is(Blocks.OBSIDIAN)) return true;
+                        || NpcToolCrafting.tierOf(toolId) >= 4)) return true;
+            if (NpcNetherExpedition.needsObsidian(profile)
+                    && NpcToolCrafting.canMineObsidian(toolId) && state.is(Blocks.OBSIDIAN)) return true;
             if (NpcNetherExpedition.needsFlint(profile) && state.is(Blocks.GRAVEL)) return true;
             return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
         }
@@ -943,9 +962,7 @@ public final class LiveNpcBrain {
 
     private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc,
                                            BlockPos origin, NpcProfile profile) {
-        int heldToolTier = npc.getMainHandItem().isEmpty() ? 0
-                : NpcToolCrafting.tierOf(BuiltInRegistries.ITEM.getKey(
-                        npc.getMainHandItem().getItem()).toString());
+        int heldToolTier = NpcToolCrafting.tierOf(profile.equippedTool);
         if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
                 && heldToolTier >= 4
                 && profile.countItem("minecraft:ancient_debris")
@@ -953,21 +970,42 @@ public final class LiveNpcBrain {
             BlockPos debris = getOrFindAncientDebrisTarget(level, npc, origin, profile);
             if (debris != null && Math.abs(origin.getY() - debris.getY()) <= 8) return debris;
         }
+
+        boolean enchantingDiamondSearch = NpcRecipeCrafting.needsDiamonds(profile);
+        int searchRadius = enchantingDiamondSearch ? 8 : SEARCH_RADIUS;
+        // Diamond ore is normally far below a surface NPC. Scan the full already-loaded
+        // vertical column, but only accept ores with a reachable horizontal mining face.
+        int minY = enchantingDiamondSearch
+                ? Math.max(level.getMinY() + 1, origin.getY() - 128)
+                : Math.max(level.getMinY() + 1, origin.getY() - 8);
+        int maxY = Math.min(level.getMaxY() - 1, origin.getY() + 3);
+
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
                 if (!NpcDimensionPolicy.withinTravelBounds(
                         level.dimension().identifier().toString(), x, z)
                         || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
-                for (int dy = -8; dy <= 3; dy++) {
-                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos candidate = new BlockPos(x, y, z);
                     if (!level.hasChunkAt(candidate) || !isOre(level.getBlockState(candidate))) continue;
                     String path = BuiltInRegistries.BLOCK.getKey(
                             level.getBlockState(candidate).getBlock()).getPath();
-                    if (NpcRecipeCrafting.needsDiamonds(profile) && !path.contains("diamond_ore")) continue;
+
+                    if (enchantingDiamondSearch) {
+                        if (NpcToolCrafting.canMineDiamondOre(profile.equippedTool)) {
+                            if (!path.contains("diamond_ore")) continue;
+                        } else if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
+                                && NpcToolCrafting.canMineIronOre(profile.equippedTool)) {
+                            if (!path.contains("iron_ore")) continue;
+                        } else {
+                            continue;
+                        }
+                        if (!hasHorizontalMiningFace(level, candidate)) continue;
+                    }
                     if ("ancient_debris".equals(path) && heldToolTier < 4) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
@@ -980,6 +1018,15 @@ public final class LiveNpcBrain {
             }
         }
         return best;
+    }
+
+    private static boolean hasHorizontalMiningFace(ServerLevel level, BlockPos ore) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos approach = ore.relative(direction);
+            if (!level.hasChunkAt(approach) || !level.getBlockState(approach).isAir()) continue;
+            if (level.hasChunkAt(approach.above()) && level.getBlockState(approach.above()).isAir()) return true;
+        }
+        return false;
     }
 
     private static BlockPos findNearestStone(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
