@@ -72,9 +72,14 @@ public final class NpcStrategicPlanner {
         }
         int sticks = profile.countItem("minecraft:stick");
         int availableWood = planks + profile.totalLogs() * 4;
-        if (!NpcToolCrafting.hasPickaxeAtTier(profile, 1)) return availableWood < 5;
-        return profile.countItem("minecraft:cobblestone") >= 3 && sticks < 2
-                && availableWood < (2 - sticks) * 2;
+        if (!NpcToolCrafting.hasPickaxeAtTier(profile, 1)) {
+            int requiredPlanks = 3 + (sticks < 2 ? 2 : 0);
+            return availableWood < requiredPlanks;
+        }
+        // The stone pickaxe needs two sticks. Vanilla crafts four sticks from two planks,
+        // so even one missing stick still requires the full two-plank recipe.
+        return profile.countItem("minecraft:cobblestone") >= 3
+                && sticks < 2 && availableWood < 2;
     }
 
     /** True while the planned armor set still needs more raw iron or ingots. */
