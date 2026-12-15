@@ -108,8 +108,7 @@ public final class NpcRecipeCrafting {
         }
 
         // Four arrows per real vanilla recipe; hunters retain an ammunition reserve.
-        if ("hunter".equals(profile.profession)
-                && profile.countItem("minecraft:bow") > 0
+        if (profile.countItem("minecraft:bow") > 0
                 && profile.countItem("minecraft:arrow") < 32
                 && profile.countItem("minecraft:flint") > 0
                 && profile.countItem("minecraft:stick") > 0
