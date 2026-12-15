@@ -191,7 +191,7 @@ public final class NpcExplorationPlanner {
                 bestScore = score;
             }
         }
-        return best;
+        return bestScore >= -25 ? best : null;
     }
 
     private static Survey surveyLive(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile,
@@ -321,7 +321,7 @@ public final class NpcExplorationPlanner {
                 bestScore = score;
             }
         }
-        return best;
+        return bestScore >= -25 ? best : null;
     }
 
     private static Survey surveyVirtual(SmartPlayersSavedData data, NpcProfile profile,
