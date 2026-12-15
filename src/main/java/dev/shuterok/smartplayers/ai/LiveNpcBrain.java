@@ -76,7 +76,7 @@ public final class LiveNpcBrain {
                 level, npc, profile, data, now, selectedTask, goals.needsFurnishing());
         if (furnishingAction.handled()) return;
 
-                NpcActionExecutor.Result stationAction = NpcActionExecutor.executeStationTask(
+        NpcActionExecutor.Result stationAction = NpcActionExecutor.executeStationTask(
                 level, npc, profile, data, now, selectedTask,
                 goals.stationWorksite(selectedTask), goals.stationEligible(selectedTask));
         if (stationAction.handled()) return;
@@ -105,12 +105,6 @@ public final class LiveNpcBrain {
                 level, npc, profile, data, now, selectedTask, target);
         if (resourceAction.handled()) return;
     }
-
-    /**
-     * Only nearby or actively attacking hostiles may interrupt normal work. The
-     * combat evaluator decides whether to fight or retreat before a target is assigned.
-     */
-
 
 
     static void craftTools(NpcProfile profile) {
