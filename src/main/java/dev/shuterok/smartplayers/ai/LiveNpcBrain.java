@@ -350,34 +350,9 @@ public final class LiveNpcBrain {
                 level, npc, profile, data, now, selectedTask, stationWork, stationEligible);
         if (stationAction.handled()) return;
 
-        if ("food".equals(selectedTask) && needsFood) {
-            BlockPos foodSource = findNearestFoodSource(level, npc, npc.blockPosition());
-            if (foodSource != null) {
-                double foodDistance = npc.distanceToSqr(
-                        foodSource.getX() + 0.5D, foodSource.getY() + 0.5D, foodSource.getZ() + 0.5D);
-                if (foodDistance > 4.0D) {
-                    moveToPositionIfNeeded(npc, foodSource, 1.0D);
-                    if (npc.isNavigationStuck(foodSource, level.getGameTime())) {
-                        npc.rejectTargetLog(foodSource, level.getGameTime() + 200L);
-                        npc.getNavigation().stop();
-                        npc.resetNavigationProgress();
-                        profile.lastAction = "changed task after an unreachable food source";
-                        NpcTaskPlanner.fail(profile, level.getGameTime());
-                    } else {
-                        NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
-                        return;
-                    }
-                } else {
-                    npc.resetNavigationProgress();
-                    npc.getNavigation().stop();
-                    gatherFoodSource(level, foodSource, profile, data);
-                    NpcTaskPlanner.complete(profile);
-                    return;
-                }
-            } else {
-                NpcTaskPlanner.fail(profile, level.getGameTime());
-            }
-        }
+        NpcActionExecutor.Result foodAction = NpcFoodActionExecutor.execute(
+                level, npc, profile, data, now, selectedTask, needsFood);
+        if (foodAction.handled()) return;
 
         // Do not break natural blocks when the persistent inventory has no room for drops.
         if (!inventoryHasRoom) {
@@ -1256,80 +1231,6 @@ public final class LiveNpcBrain {
 
     private static void craftFood(NpcProfile profile) {
         if (profile.craftBreadFromWheat()) profile.lastAction = "crafted bread";
-    }
-
-    private static BlockPos findNearestFoodSource(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
-        BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
-            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
-                int x = origin.getX() + dx;
-                int z = origin.getZ() + dz;
-                if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
-                for (int dy = -2; dy <= 4; dy++) {
-                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
-                    if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
-                    BlockState state = level.getBlockState(candidate);
-                    boolean matureBerry = state.is(Blocks.SWEET_BERRY_BUSH)
-                            && state.getValue(SweetBerryBushBlock.AGE) >= 2;
-                    boolean matureCrop = state.getBlock() instanceof CropBlock crop
-                            && state.getValue(CropBlock.AGE) >= crop.getMaxAge();
-                    if (!matureBerry && !matureCrop) continue;
-
-                    double distance = candidate.distToCenterSqr(
-                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
-                    if (distance < bestDistance) {
-                        best = candidate;
-                        bestDistance = distance;
-                    }
-                }
-            }
-        }
-        return best;
-    }
-
-    private static void gatherFoodSource(ServerLevel level, BlockPos position, NpcProfile profile,
-                                         SmartPlayersSavedData data) {
-        BlockState state = level.getBlockState(position);
-        if (state.is(Blocks.SWEET_BERRY_BUSH)) {
-            int age = state.getValue(SweetBerryBushBlock.AGE);
-            if (age < 2) return;
-            int amount = age == 3 ? 2 : 1;
-            level.setBlock(position, state.setValue(SweetBerryBushBlock.AGE, 1), 3);
-            NpcResourceLedger.recordPhysicalHarvest(data, profile, "food", 1, level.getGameTime());
-            NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:sweet_berries", amount);
-            profile.lastAction = "foraged sweet berries";
-            data.changed();
-            return;
-        }
-
-        if (!(state.getBlock() instanceof CropBlock crop)
-                || state.getValue(CropBlock.AGE) < crop.getMaxAge()) return;
-
-        String cropId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-        NpcResourceLedger.recordPhysicalHarvest(data, profile, "food", 1, level.getGameTime());
-        switch (cropId) {
-            case "carrots" -> NpcLootCollection.collectOrDrop(
-                    level, position, profile, "minecraft:carrot", 2);
-            case "potatoes" -> NpcLootCollection.collectOrDrop(
-                    level, position, profile, "minecraft:potato", 2);
-            case "beetroots" -> {
-                NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:beetroot", 1);
-                NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:beetroot_seeds", 1);
-            }
-            case "wheat" -> {
-                NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:wheat", 1);
-                NpcLootCollection.collectOrDrop(level, position, profile, "minecraft:wheat_seeds", 1);
-            }
-            default -> {
-                return;
-            }
-        }
-        level.setBlock(position, Blocks.AIR.defaultBlockState(), 3);
-        craftFood(profile);
-        NpcFarming.plantAt(level, position, profile);
-        profile.lastAction = "harvested " + cropId;
-        data.changed();
     }
 
     private static BlockPos findNearestSugarCane(ServerLevel level, SmartPlayerEntity npc,
