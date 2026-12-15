@@ -7,6 +7,7 @@ import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcSimulation;
+import dev.shuterok.smartplayers.sim.NpcExperienceProgression;
 import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcResourceLedger;
 import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
@@ -229,11 +230,11 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
-        if (!(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel)) return;
+        if (!(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel level)) return;
         Entity attacker = event.getSource().getEntity();
         Entity victim = event.getEntity();
 
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(event.getEntity().level().getServer());
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         if (attacker instanceof ServerPlayer player) {
             long reward = killReward(victim);
             if (reward > 0L) {
@@ -254,6 +255,13 @@ public final class CommonEvents {
         } else if (attacker instanceof SmartPlayerEntity npc) {
             NpcProfile profile = data.profile(npc.getUUID().toString());
             if (profile != null) {
+                // NPCs are not Player instances, so vanilla's normal XP-orb gate does
+                // not award them experience. Use the same vanilla reward calculation
+                // (including the killer context) and credit the persistent NPC profile.
+                if (victim instanceof net.minecraft.world.entity.Mob killedMob) {
+                    int experience = killedMob.getExperienceReward(level, npc);
+                    if (experience > 0) NpcExperienceProgression.grant(profile, experience);
+                }
                 data.addNpcCoins(profile.uuid, killReward(victim));
                 profile.kills++;
                 if (!(victim instanceof Animal)) profile.lastAction = "won a fight";
