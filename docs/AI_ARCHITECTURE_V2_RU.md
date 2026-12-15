@@ -69,6 +69,8 @@ World / Entity / Profile
 - `NpcGoalManager`: хранит долгосрочную цель и зависимости.
 - `NpcDecisionController`: ранжирует доступные цели по utility score, применяет cooldown и гистерезис и возвращает объяснение выбора.
 - `NpcActionExecutor`: исполняет ограниченные контракты работы у станций и строительных проектов; контролирует путь к точке, deadline, прогресс, завершение и отказ.
+- `NpcFoodActionExecutor`: находит зрелые ягоды/культуры, идёт к ним и отмечает цель успешной только после реального урожая.
+- `NpcResourceActionExecutor`: исполняет уже выбранную цель добычи — навигация, видимый цикл ударов, настоящий дроп, опыт и износ инструмента.
 - `NpcActionExecutor.ActionContract`: runtime-контракт с ID цели, точкой работы, временем запуска, deadline, радиусом прибытия и скоростью.
 - `NpcCombatEvaluator`: оценивает силу, численное преимущество, прямую угрозу и условия местности.
 - `NpcNavigationService`: возвращает достижимые точки подхода, стоимость маршрута и причину отказа.
@@ -120,6 +122,8 @@ World / Entity / Profile
 - [x] Возвращать score, полный рейтинг кандидатов и текстовую причину выбора; сохранить совместимость старого вызова `NpcTaskPlanner.select`.
 - [x] Вынести исполнение задач у станций (`stable`, `crafting`, `smelting`, `equipment_work`, `enchanting`) в `NpcActionExecutor`.
 - [x] Вынести путь к строительной площадке и bounded-step прогресс дома/объекта в `NpcActionExecutor`.
+- [x] Вынести сбор зрелых культур и ягод в `NpcFoodActionExecutor`.
+- [x] Вынести физическое исполнение добычи ресурсов из `LiveNpcBrain` в `NpcResourceActionExecutor`.
 - [x] Ввести `ActionContract` с worksite, временем запуска, deadline, радиусом прибытия и скоростью.
 - [x] Единообразно обрабатывать путь, timeout/stuck, прогресс, завершение и retry для этих задач.
 - [ ] Перенести оставшиеся ранние ветки `return` из монолитного LiveNpcBrain в Action Executor.
