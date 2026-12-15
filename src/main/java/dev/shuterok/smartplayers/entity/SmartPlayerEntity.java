@@ -44,6 +44,8 @@ public class SmartPlayerEntity extends PathfinderMob {
     private double bestNavigationTargetDistance = Double.POSITIVE_INFINITY;
     private long lastNavigationProgressTick;
     private BlockPos pathfindingGoal;
+    /** One verified A* edge currently being executed directly by MoveControl. */
+    private BlockPos customNavigationWaypoint;
     private BlockPos navigationWorkTarget;
     private int navigationWorkTicks;
 
@@ -244,8 +246,22 @@ public class SmartPlayerEntity extends PathfinderMob {
         BlockPos next = goal == null ? null : goal.immutable();
         if (pathfindingGoal == null ? next != null : !pathfindingGoal.equals(next)) {
             pathfindingGoal = next;
+            customNavigationWaypoint = null;
             resetNavigationProgress();
             resetNavigationWork();
+        }
+    }
+
+    public BlockPos getCustomNavigationWaypoint() {
+        return customNavigationWaypoint;
+    }
+
+    public void setCustomNavigationWaypoint(BlockPos waypoint) {
+        BlockPos next = waypoint == null ? null : waypoint.immutable();
+        if (customNavigationWaypoint == null ? next != null
+                : next == null || !customNavigationWaypoint.equals(next)) {
+            customNavigationWaypoint = next;
+            resetNavigationProgress();
         }
     }
 
