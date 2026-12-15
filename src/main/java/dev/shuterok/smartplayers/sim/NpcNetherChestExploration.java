@@ -31,8 +31,8 @@ public final class NpcNetherChestExploration {
     private static final String STRUCTURE_TARGET = "nether_structure_target";
     private static final String STRUCTURE_KIND = "nether_structure_kind";
     private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
-    private static final int SEARCH_RADIUS = 12;
-    private static final int VERTICAL_RADIUS = 24;
+    private static final int SEARCH_RADIUS = 16;
+    private static final int VERTICAL_RADIUS = 28;
     private static final long SEARCH_INTERVAL = 100L;
     private static final long STRUCTURE_SEARCH_INTERVAL = 1_200L;
     private static final int MAX_STRUCTURE_SEARCH_CHUNKS = 6;
@@ -250,32 +250,68 @@ public final class NpcNetherChestExploration {
                                              long dx, long dz) {
         BlockPos origin = npc.blockPosition();
         int maxStep = (int) Math.min(4L, Math.max(Math.abs(dx), Math.abs(dz)));
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
         for (int step = maxStep; step >= 1; step--) {
-            int x = origin.getX() + Long.signum(dx) * step;
-            int z = origin.getZ() + Long.signum(dz) * step;
-            if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)) continue;
-            BlockPos column = new BlockPos(x, origin.getY(), z);
-            if (!level.hasChunkAt(column)) continue;
-            int surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            int[] yCandidates = {origin.getY(), surface, surface - 1, surface - 2,
-                    surface - 3, surface - 4, origin.getY() + 1, origin.getY() - 1};
-            for (int y : yCandidates) {
-                BlockPos feet = new BlockPos(x, y, z);
-                BlockPos floor = feet.below();
-                if (y < level.getMinY() || y + 1 >= level.getMaxY()
-                        || !level.hasChunkAt(feet) || !level.hasChunkAt(feet.above())
-                        || !level.hasChunkAt(floor)
-                        || !level.getWorldBorder().isWithinBounds(feet)) continue;
-                if (!level.getBlockState(feet).isAir()
-                        || !level.getBlockState(feet.above()).isAir()
-                        || !level.getFluidState(feet).isEmpty()
-                        || !level.getFluidState(feet.above()).isEmpty()
-                        || !level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) continue;
-                var path = npc.getNavigation().createPath(feet, 0);
-                if (path != null && path.canReach()) return feet;
+            int directX = origin.getX() + Long.signum(dx) * step;
+            int directZ = origin.getZ() + Long.signum(dz) * step;
+            for (int lateralX = -2; lateralX <= 2; lateralX++) {
+                for (int lateralZ = -2; lateralZ <= 2; lateralZ++) {
+                    if (Math.abs(lateralX) + Math.abs(lateralZ) > 3) continue;
+                    int x = directX + lateralX;
+                    int z = directZ + lateralZ;
+                    if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, x, z)) continue;
+                    BlockPos column = new BlockPos(x, origin.getY(), z);
+                    if (!level.hasChunkAt(column)) continue;
+
+                    int surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                    int[] yCandidates = {origin.getY(), surface, surface - 1, surface - 2,
+                            surface - 3, surface - 4, origin.getY() + 1, origin.getY() - 1};
+                    for (int y : yCandidates) {
+                        BlockPos feet = new BlockPos(x, y, z);
+                        BlockPos floor = feet.below();
+                        if (y < level.getMinY() || y + 1 >= level.getMaxY()
+                                || !level.hasChunkAt(feet) || !level.hasChunkAt(feet.above())
+                                || !level.hasChunkAt(floor)
+                                || !level.getWorldBorder().isWithinBounds(feet)) continue;
+                        BlockState floorState = level.getBlockState(floor);
+                        if (!level.getBlockState(feet).isAir()
+                                || !level.getBlockState(feet.above()).isAir()
+                                || !level.getFluidState(feet).isEmpty()
+                                || !level.getFluidState(feet.above()).isEmpty()
+                                || !level.getFluidState(floor).isEmpty()
+                                || floorState.is(Blocks.MAGMA_BLOCK) || floorState.is(Blocks.FIRE)
+                                || floorState.is(Blocks.SOUL_FIRE) || floorState.is(Blocks.CAMPFIRE)
+                                || floorState.is(Blocks.SOUL_CAMPFIRE)
+                                || !floorState.isFaceSturdy(level, floor, Direction.UP)) continue;
+
+                        var path = npc.getNavigation().createPath(feet, 0);
+                        if (path == null || !path.canReach()) continue;
+                        double remainingX = (double) dx - (x - origin.getX());
+                        double remainingZ = (double) dz - (z - origin.getZ());
+                        double detour = lateralX * lateralX + lateralZ * lateralZ;
+                        double score = remainingX * remainingX + remainingZ * remainingZ
+                                + detour * 12.0D + biomeRisk(level, feet) * 256.0D;
+                        if (score < bestScore) {
+                            best = feet;
+                            bestScore = score;
+                        }
+                    }
+                }
             }
+            if (best != null) return best;
         }
         return null;
+    }
+
+    /** Penalize hazardous Nether biomes while still permitting a route when they are unavoidable. */
+    private static int biomeRisk(ServerLevel level, BlockPos position) {
+        String biome = level.getBiome(position).unwrapKey()
+                .map(key -> key.identifier().toString()).orElse("");
+        if (biome.endsWith(":basalt_deltas")) return 3;
+        if (biome.endsWith(":soul_sand_valley")) return 2;
+        if (biome.endsWith(":nether_wastes")) return 1;
+        return 0;
     }
 
     private static void clearStructureTarget(NpcProfile profile) {

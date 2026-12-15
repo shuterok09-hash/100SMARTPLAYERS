@@ -4,6 +4,7 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;

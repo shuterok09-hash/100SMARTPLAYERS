@@ -63,8 +63,6 @@ public final class NpcExperienceProgression {
                 || id.contains("iron_ore") || id.contains("gold_ore")
                 || id.contains("nether_gold_ore")) {
             amount = 1 + random.nextInt(3);
-        } else if (id.contains("ancient_debris")) {
-            amount = 3 + random.nextInt(4);
         } else {
             return 0;
         }
