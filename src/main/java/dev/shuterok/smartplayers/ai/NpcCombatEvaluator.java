@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -53,8 +54,8 @@ public final class NpcCombatEvaluator {
                         && candidate.isAlive() && candidate instanceof Enemy).size();
         enemyPower *= 1.0D + Math.min(3, additionalHostiles) * 0.18D;
 
-        boolean enemyInWater = enemy.isInWaterOrBubble();
-        boolean npcInWater = npc.isInWaterOrBubble();
+        boolean enemyInWater = isInWater(enemy);
+        boolean npcInWater = isInWater(npc);
         return assess(npcPower, enemyPower, healthFraction, directThreat,
                 distanceSquared, enemyInWater, npcInWater);
     }
@@ -96,6 +97,12 @@ public final class NpcCombatEvaluator {
             return Decision.IGNORE;
         }
         return Decision.FIGHT;
+    }
+
+    private static boolean isInWater(LivingEntity entity) {
+        BlockPos feet = entity.blockPosition();
+        return entity.level().getFluidState(feet).is(FluidTags.WATER)
+                || entity.level().getFluidState(feet.above()).is(FluidTags.WATER);
     }
 
     public static double combatPower(LivingEntity entity) {
