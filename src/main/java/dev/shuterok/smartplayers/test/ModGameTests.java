@@ -8,6 +8,7 @@ import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.ai.NpcResourceTargetPlanner;
 import dev.shuterok.smartplayers.ai.NpcFoodActionExecutor;
 import dev.shuterok.smartplayers.ai.NpcPickupActionExecutor;
+import dev.shuterok.smartplayers.ai.NpcCommandActionExecutor;
 import dev.shuterok.smartplayers.ai.NpcActionExecutor;
 import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
@@ -149,6 +150,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_pickup_skips_unreachable_drop",
                     () -> ModGameTests::verifyPickupSkipsUnreachableDrop);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMAND_ACTION_CONTRACT =
+            TEST_FUNCTIONS.register("npc_command_returns_action_contract",
+                    () -> ModGameTests::verifyCommandReturnsActionContract);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_PROGRESS =
             TEST_FUNCTIONS.register("npc_navigation_requires_approach_progress",
                     () -> ModGameTests::verifyNavigationProgressRequiresApproach);
@@ -272,6 +277,7 @@ public final class ModGameTests {
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_pickup_skips_unreachable_drop", PICKUP_ROUTE_SELECTION, data);
+        registerTest(event, "npc_command_returns_action_contract", COMMAND_ACTION_CONTRACT, data);
         registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
         registerTest(event, "npc_food_selects_reachable_source", FOOD_ROUTE_SELECTION, data);
         registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
@@ -1748,6 +1754,60 @@ public final class ModGameTests {
             data.changed();
             throw exception;
         }
+    }
+
+    /**
+     * Explicit owner commands must return a bounded action contract, not an untracked
+     * navigation side effect. A stay command owns the tick and keeps the NPC stationary.
+     */
+    private static void verifyCommandReturnsActionContract(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos floor = helper.absolutePos(BlockPos.ZERO);
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Command Contract Test", -1,
+                floor.getX(), floor.getY() + 1, floor.getZ());
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.commandMode = "stay";
+        data.profiles.put(profile.uuid, profile);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) {
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            require(false, "could not create command contract NPC");
+            return;
+        }
+
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(floor.getX() + 0.5D, floor.getY() + 1.0D,
+                floor.getZ() + 0.5D, 0.0F, 0.0F);
+        try {
+            require(level.addFreshEntity(npc), "server rejected command contract NPC");
+            NpcActionExecutor.Result result = NpcCommandActionExecutor.execute(
+                    level, npc, profile, data, level.getGameTime());
+            require(result.status() == NpcActionExecutor.Status.RUNNING,
+                    "stay command did not claim the action tick: " + result.status() + " / " + result.reason());
+            require(result.contract() != null
+                            && "command".equals(result.contract().goalId())
+                            && npc.blockPosition().equals(result.contract().worksite()),
+                    "stay command did not return a contract for the NPC's current position: "
+                            + result.contract());
+            require(result.contract().deadlineAt() > result.contract().issuedAt(),
+                    "stay command contract has no progress deadline");
+            require("stay".equals(profile.commandMode),
+                    "stay command unexpectedly changed its persistent command mode");
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+        }
+        helper.succeed();
     }
 
     private static void verifyLootOverflow(GameTestHelper helper) {
