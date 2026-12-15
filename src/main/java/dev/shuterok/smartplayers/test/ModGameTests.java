@@ -512,7 +512,7 @@ public final class ModGameTests {
         require(profile.experiencePoints == expectedExperience,
                 "NPC did not receive the vanilla mob XP reward: expected="
                         + expectedExperience + ", actual=" + profile.experiencePoints);
-        require(dev.shuter.smartplayers.sim.NpcExperienceProgression.level(profile) > 0,
+        require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) > 0,
                 "mob kill XP did not advance persistent NPC experience levels");
         helper.succeed();
     }
