@@ -172,7 +172,12 @@ public final class NpcActionExecutor {
         if ("starter_home".equals(goalId)) {
             boolean started = NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
             if (started && NpcHouseBuilder.isConstructing(profile)) {
-                return executeConstructionTask(level, npc, profile, data, now);
+                // Starting the first house is a planning step. Begin travelling on the
+                // following tick so the newly created blueprint gets a stable worksite
+                // before the navigation watchdog starts observing it.
+                NpcTaskPlanner.renew(profile, now, DEFAULT_ACTION_TIMEOUT);
+                data.changed();
+                return new Result(Status.PROGRESSED, null, "starter home construction started");
             }
             NpcTaskPlanner.fail(profile, now);
             data.changed();
