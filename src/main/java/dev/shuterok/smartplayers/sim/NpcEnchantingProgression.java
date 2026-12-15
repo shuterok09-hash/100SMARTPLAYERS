@@ -3,14 +3,21 @@ package dev.shuterok.smartplayers.sim;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -148,8 +155,9 @@ public final class NpcEnchantingProgression {
             return false;
         }
 
+        Optional<HolderSet<Enchantment>> preferred = preferredEnchantmentSet(level, profile, target);
         ItemStack enchanted = EnchantmentHelper.enchantItem(
-                random, target.stack().copy(), enchantmentCost, level.registryAccess(), Optional.empty());
+                random, target.stack().copy(), enchantmentCost, level.registryAccess(), preferred);
         if (enchanted.isEmpty() || !EnchantmentHelper.hasAnyEnchantments(enchanted)) {
             profile.lastAction = "enchanting failed: vanilla table found no valid enchantment for "
                     + target.itemId();
@@ -204,6 +212,90 @@ public final class NpcEnchantingProgression {
         }
         profile.lastAction = "enchanted " + target.itemId() + " at the enchanting hall";
         return true;
+    }
+
+    /**
+     * Restricts vanilla table rolls to profession- and task-relevant enchantments. Vanilla's
+     * own selector still performs item applicability checks, weighted selection and conflict
+     * removal (for example Fortune vs Silk Touch, or protection variants).
+     */
+    private static Optional<HolderSet<Enchantment>> preferredEnchantmentSet(
+            ServerLevel level, NpcProfile profile, Target target) {
+        List<ResourceKey<Enchantment>> keys = preferredEnchantmentKeys(profile, target.slot(), target.itemId());
+        if (keys.isEmpty()) return Optional.empty();
+        var lookup = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+        List<Holder<Enchantment>> holders = new ArrayList<>();
+        for (ResourceKey<Enchantment> key : keys) {
+            holders.add(lookup.getOrThrow(key));
+        }
+        return holders.isEmpty() ? Optional.empty() : Optional.of(HolderSet.direct(holders));
+    }
+
+    /** Stable preference list; it is deliberately not a replacement for vanilla compatibility rules. */
+    static List<ResourceKey<Enchantment>> preferredEnchantmentKeys(
+            NpcProfile profile, String slot, String itemId) {
+        if (profile == null || itemId == null || itemId.isBlank()) return List.of();
+        String id = itemId.toLowerCase(java.util.Locale.ROOT);
+        boolean nether = NpcDimensionPolicy.isNether(profile.dimensionId);
+        List<ResourceKey<Enchantment>> keys = new ArrayList<>();
+        if ("book".equals(slot)) {
+            switch (profile.profession == null ? "" : profile.profession) {
+                case "miner" -> keys.addAll(List.of(Enchantments.EFFICIENCY, Enchantments.FORTUNE,
+                        Enchantments.SILK_TOUCH, Enchantments.UNBREAKING, Enchantments.PROTECTION));
+                case "lumberjack" -> keys.addAll(List.of(Enchantments.EFFICIENCY, Enchantments.UNBREAKING,
+                        Enchantments.FORTUNE, Enchantments.SHARPNESS));
+                case "farmer" -> keys.addAll(List.of(Enchantments.EFFICIENCY, Enchantments.FORTUNE,
+                        Enchantments.UNBREAKING, Enchantments.PROTECTION));
+                case "hunter" -> keys.addAll(List.of(Enchantments.SHARPNESS, Enchantments.SMITE,
+                        Enchantments.LOOTING, Enchantments.PROTECTION, Enchantments.UNBREAKING,
+                        Enchantments.FIRE_ASPECT));
+                default -> keys.addAll(List.of(Enchantments.UNBREAKING, Enchantments.PROTECTION,
+                        Enchantments.EFFICIENCY));
+            }
+            return List.copyOf(keys);
+        }
+
+        if ("tool".equals(slot)) {
+            if (id.endsWith("_pickaxe")) {
+                keys.addAll(List.of(Enchantments.EFFICIENCY, Enchantments.FORTUNE,
+                        Enchantments.SILK_TOUCH, Enchantments.UNBREAKING));
+            } else if (id.endsWith("_axe")) {
+                keys.addAll(List.of(Enchantments.EFFICIENCY, Enchantments.SHARPNESS,
+                        Enchantments.FORTUNE, Enchantments.SILK_TOUCH, Enchantments.UNBREAKING));
+            } else if (id.endsWith("_sword")) {
+                keys.addAll(List.of(Enchantments.SHARPNESS, Enchantments.SMITE,
+                        Enchantments.BANE_OF_ARTHROPODS, Enchantments.LOOTING,
+                        Enchantments.SWEEPING_EDGE, Enchantments.FIRE_ASPECT,
+                        Enchantments.KNOCKBACK, Enchantments.UNBREAKING));
+            } else if (id.endsWith("_shovel") || id.endsWith("_hoe")) {
+                keys.addAll(List.of(Enchantments.EFFICIENCY, Enchantments.FORTUNE,
+                        Enchantments.SILK_TOUCH, Enchantments.UNBREAKING));
+            } else if (id.endsWith(":bow")) {
+                keys.addAll(List.of(Enchantments.POWER, Enchantments.PUNCH,
+                        Enchantments.FLAME, Enchantments.INFINITY, Enchantments.UNBREAKING));
+            } else if (id.endsWith(":crossbow")) {
+                keys.addAll(List.of(Enchantments.QUICK_CHARGE, Enchantments.PIERCING,
+                        Enchantments.MULTISHOT, Enchantments.UNBREAKING));
+            } else {
+                keys.add(Enchantments.UNBREAKING);
+            }
+            return List.copyOf(keys);
+        }
+
+        if (List.of("helmet", "chestplate", "leggings", "boots").contains(slot)) {
+            if (nether) keys.add(Enchantments.FIRE_PROTECTION);
+            keys.addAll(List.of(Enchantments.PROTECTION, Enchantments.BLAST_PROTECTION,
+                    Enchantments.PROJECTILE_PROTECTION, Enchantments.UNBREAKING,
+                    Enchantments.THORNS));
+            if ("boots".equals(slot)) {
+                keys.addAll(List.of(Enchantments.FEATHER_FALLING, Enchantments.DEPTH_STRIDER,
+                        Enchantments.SOUL_SPEED));
+            } else if ("helmet".equals(slot)) {
+                keys.addAll(List.of(Enchantments.RESPIRATION, Enchantments.AQUA_AFFINITY));
+            }
+            return List.copyOf(keys);
+        }
+        return List.of(Enchantments.UNBREAKING);
     }
 
     private static Target findTarget(NpcProfile profile) {
@@ -269,7 +361,9 @@ public final class NpcEnchantingProgression {
             };
             if ("hunter".equals(profile.profession)) score += 5;
         }
-        score -= EnchantmentHelper.getEnchantmentsForCrafting(stack).size() * 8;
+        // Once a piece has several useful enchantments, move attention to other gear instead
+        // of rolling indefinitely on an item whose remaining candidates may be exhausted.
+        score -= EnchantmentHelper.getEnchantmentsForCrafting(stack).size() * 22;
         if (stack.getMaxDamage() > 0) {
             int wear = stack.getDamageValue() * 100 / stack.getMaxDamage();
             score -= wear / 10;
