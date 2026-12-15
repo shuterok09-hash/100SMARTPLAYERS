@@ -122,7 +122,7 @@ public final class NpcPickupActionExecutor {
         }
 
         int requested = Math.min(dropped.getCount(), profile.inventoryRoomForItem(itemId));
-        if (!dropped.getComponentsPatch().isEmpty() || dropped.isDamageableItem()) {
+        if (!dropped.isComponentsPatchEmpty() || dropped.isDamageableItem()) {
             String encoded = NpcStoredStack.encodeSingle(dropped);
             long richRoom = Math.max(0, NpcProfile.INVENTORY_SLOTS - profile.usedInventorySlots())
                     * (long) Math.max(1, dropped.getMaxStackSize());
