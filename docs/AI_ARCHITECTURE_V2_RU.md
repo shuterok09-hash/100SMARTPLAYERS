@@ -65,8 +65,8 @@ World / Entity / Profile
 ## Контроллеры
 
 - `NpcDecisionContext`: неизменяемый снимок фактов NPC для одного цикла ранжирования (профессия, голод, запасы, заполненность инвентаря, дом, активная цель и cooldown-ы).
-- `NpcLiveGoalAvailability`: собирает доступные задачи и рабочие позиции в единый неизменяемый snapshot до ранжирования.
-- `NpcSurvivalGoalPolicy`: задаёт одинаковые для live и virtual пороги голода и резервы еды.
+- `NpcLiveGoalAvailability` и `NpcVirtualGoalAvailability`: собирают допустимые цели и рабочие позиции для двух режимов в неизменяемые snapshot-ы до ранжирования.
+- `NpcSurvivalGoalPolicy`: задаёт одинаковые для live и virtual пороги голода и резервы еды; виртуальный NPC может съесть добытое, когда инвентарь заполнен и food-goal уже активен.
 - `PerceptionService`: собирает ограниченный снимок ситуации из уже загруженных чанков.
 - `NpcGoalManager`: хранит долгосрочную цель и зависимости.
 - `NpcDecisionController`: ранжирует доступные цели по utility score, применяет cooldown и гистерезис и возвращает объяснение выбора.
@@ -136,7 +136,9 @@ World / Entity / Profile
 - [x] Добавить неизменяемый `NpcDecisionContext`, фиксирующий факты профиля на один проход выбора цели.
 - [x] Добавить `NpcLiveGoalAvailability`, отделяющий обнаружение доступных задач/станций от их utility-оценки.
 - [x] Подключить `NpcSimulation` напрямую к тому же `NpcDecisionController` и сохранять trace выбранной виртуальной цели.
+- [x] Вынести сбор виртуальных кандидатов в `NpcVirtualGoalAvailability`, сохранив различия физически загруженной/виртуальной среды.
 - [x] Вынести общие пороги food-goal для live/virtual в `NpcSurvivalGoalPolicy`; покрыть farmer/обычную профессию и граничные значения unit-тестами.
+- [x] Согласовать offline food harvesting и немедленное поедание с тем же food-goal, включая переполненный инвентарь.
 - [x] Вынести ранжирование целей в `NpcDecisionController`; `NpcTaskPlanner` теперь отвечает за жизненный цикл, deadline и retry backoff.
 - [x] Возвращать score, полный рейтинг кандидатов и текстовую причину выбора; сохранить совместимость старого вызова `NpcTaskPlanner.select`.
 - [x] Вынести исполнение задач у станций (`stable`, `crafting`, `smelting`, `equipment_work`, `enchanting`) в `NpcActionExecutor`.
