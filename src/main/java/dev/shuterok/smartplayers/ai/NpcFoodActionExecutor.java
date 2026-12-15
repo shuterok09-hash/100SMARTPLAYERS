@@ -45,9 +45,9 @@ public final class NpcFoodActionExecutor {
                     null, "food action context is incomplete");
         }
 
-        BlockPos source = findNearestFoodSource(level, npc, profile, npc.blockPosition(), now);
+        BlockPos source = findNearestFoodSource(level, npc, npc.blockPosition(), now);
         if (source == null) {
-            fail(profile, data, now, "no reachable mature food source was found");
+            fail(profile, data, now, "no mature food source was found");
             return new NpcActionExecutor.Result(NpcActionExecutor.Status.FAILED,
                     null, "no reachable mature food source was found");
         }
@@ -93,7 +93,7 @@ public final class NpcFoodActionExecutor {
     }
 
     private static BlockPos findNearestFoodSource(ServerLevel level, SmartPlayerEntity npc,
-                                                   NpcProfile profile, BlockPos origin, long now) {
+                                                   BlockPos origin, long now) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
