@@ -25,6 +25,45 @@ class NpcResourceLedgerTest {
         assertTrue(NpcResourceLedger.harvest(data, neighbor, "wood", 1, 101));
     }
 
+
+    @Test
+    void physicalBlockHarvestsDebitTheSamePoolsUsedByOffscreenNpcs() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile liveHarvester = new NpcProfile("live", "Live", -1, 10, 64, 10);
+        liveHarvester.biomeId = "minecraft:forest";
+        NpcProfile offscreenNeighbor = new NpcProfile("virtual", "Virtual", -1, 30, 64, 20);
+        offscreenNeighbor.biomeId = "minecraft:forest";
+
+        assertEquals(64, NpcResourceLedger.available(data, offscreenNeighbor, "wood", 100L));
+        NpcResourceLedger.recordPhysicalBlockHarvest(data, liveHarvester, "minecraft:oak_log", 100L);
+        assertEquals(63, NpcResourceLedger.available(data, offscreenNeighbor, "wood", 100L));
+        assertTrue(NpcResourceLedger.harvest(data, offscreenNeighbor, "wood", 63, 101L));
+        assertEquals(0, NpcResourceLedger.available(data, liveHarvester, "wood", 101L));
+
+        // Physical mining shares the ore and stone pools too, not only the wood pool.
+        NpcResourceLedger.recordPhysicalBlockHarvest(data, liveHarvester,
+                "minecraft:deepslate_diamond_ore", 200L);
+        NpcResourceLedger.recordPhysicalBlockHarvest(data, liveHarvester, "minecraft:stone", 200L);
+        assertEquals(19, NpcResourceLedger.available(data, offscreenNeighbor, "ore", 200L));
+        assertEquals(39, NpcResourceLedger.available(data, offscreenNeighbor, "stone", 200L));
+        assertEquals(0, NpcResourceLedger.available(data, offscreenNeighbor, "food", 200L)
+                - NpcBiomeResources.resourceCapacity("minecraft:forest", "food"));
+    }
+
+    @Test
+    void physicalHarvestDebitSaturatesWithoutBlockingRealWorldDrops() {
+        SmartPlayersSavedData data = new SmartPlayersSavedData();
+        NpcProfile profile = new NpcProfile("overdrawn", "Overdrawn", -1, 0, 64, 0);
+        profile.biomeId = "minecraft:forest";
+
+        NpcResourceLedger.recordPhysicalHarvest(data, profile, "wood", 90, 100L);
+        assertEquals(0, NpcResourceLedger.available(data, profile, "wood", 100L));
+        // A real block can still be harvested; the abstract pool remains at zero.
+        NpcResourceLedger.recordPhysicalBlockHarvest(data, profile, "minecraft:oak_log", 101L);
+        assertEquals(0, NpcResourceLedger.available(data, profile, "wood", 101L));
+        assertFalse(NpcResourceLedger.harvest(data, profile, "wood", 1, 101L));
+    }
+
     @Test
     void resourceRegrowthSaturatesInsteadOfOverflowingAfterAnExtremeOfflinePeriod() {
         SmartPlayersSavedData data = new SmartPlayersSavedData();
