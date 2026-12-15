@@ -132,6 +132,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_STRUCTURE_SCOUTING =
             TEST_FUNCTIONS.register("npc_nether_structure_bounds", () -> ModGameTests::verifyNetherStructureBounds);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_DEBRIS_DESCENT =
+            TEST_FUNCTIONS.register("npc_nether_safe_debris_descent", () -> ModGameTests::verifyNetherSafeDebrisDescent);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
             TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
 
@@ -213,6 +216,7 @@ public final class ModGameTests {
         registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
         registerTest(event, "npc_vanilla_nether_portal_frame", NETHER_PORTAL, furnaceData);
         registerTest(event, "npc_nether_structure_bounds", NETHER_STRUCTURE_SCOUTING, data);
+        registerTest(event, "npc_nether_safe_debris_descent", NETHER_DEBRIS_DESCENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
@@ -1036,6 +1040,69 @@ public final class ModGameTests {
         require(bastion == null || NpcDimensionPolicy.withinTravelBounds(
                         NpcDimensionPolicy.NETHER, bastion.getX(), bastion.getZ()),
                 "bastion locator returned a target outside the Nether boundary");
+        helper.succeed();
+    }
+
+    private static void verifyNetherSafeDebrisDescent(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel();
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                overworld.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "vanilla Nether server level was not available");
+
+        BlockPos origin = new BlockPos(0, 64, 0);
+        BlockPos currentFloor = origin.below();
+        BlockPos nextFeet = origin.east().below();
+        BlockPos nextHead = nextFeet.above();
+        BlockPos landingFloor = nextFeet.below();
+        nether.setBlock(currentFloor, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(landingFloor, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(nextHead, Blocks.NETHERRACK.defaultBlockState(), 3);
+        nether.setBlock(nextFeet, Blocks.NETHERRACK.defaultBlockState(), 3);
+        nether.setBlock(new BlockPos(4, 12, 4), Blocks.ANCIENT_DEBRIS.defaultBlockState(), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(
+                nether, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created in the vanilla Nether");
+        npc.initializeProfile("NetherDescentTest", -1);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+        require(nether.addFreshEntity(npc), "Nether rejected the descent-test NPC");
+
+        NpcProfile profile = new NpcProfile(npc.getUUID().toString(), "NetherDescentTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        profile.profession = "miner";
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        profile.addItem("minecraft:netherite_upgrade_smithing_template", 1);
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                new ItemStack(Items.DIAMOND_PICKAXE));
+
+        require(nextHead.equals(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, origin, profile)),
+                "safe Nether descent must clear the upper doorway cell first");
+        nether.setBlock(nextHead, Blocks.AIR.defaultBlockState(), 3);
+        require(nextFeet.equals(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, origin, profile)),
+                "safe Nether descent must clear the lower feet cell second");
+        nether.setBlock(nextFeet, Blocks.AIR.defaultBlockState(), 3);
+        require(nextFeet.equals(LiveNpcBrain.findSafeNetherDescentPosition(
+                        nether, npc, origin, profile)),
+                "cleared stair must expose a one-block lower landing");
+
+        nether.setBlock(landingFloor, Blocks.LAVA.defaultBlockState(), 3);
+        require(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, origin, profile) == null
+                        && LiveNpcBrain.findSafeNetherDescentPosition(
+                        nether, npc, origin, profile) == null,
+                "Nether descent must reject a lava landing");
+        nether.setBlock(landingFloor, Blocks.BLACKSTONE.defaultBlockState(), 3);
+        nether.setBlock(nextFeet, Blocks.NETHERRACK.defaultBlockState(), 3);
+        nether.setBlock(nextHead, Blocks.NETHERRACK.defaultBlockState(), 3);
+        profile.equippedTool = "minecraft:iron_pickaxe";
+        require(LiveNpcBrain.findSafeNetherDescentTarget(
+                        nether, npc, origin, profile) == null,
+                "ancient debris descent must require a diamond-tier pickaxe");
+
+        npc.discard();
         helper.succeed();
     }
 
