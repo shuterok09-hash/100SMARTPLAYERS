@@ -1744,6 +1744,12 @@ public final class ModGameTests {
                 restoredProfile.equippedToolDamage = 3;
                 restoredProfile.equippedToolData = "";
 
+                BlockPos deathPosition = new BlockPos(restoredProfile.deathX,
+                        restoredProfile.deathY, restoredProfile.deathZ);
+                require(level.hasChunkAt(deathPosition) && worldBorder.isWithinBounds(deathPosition),
+                        "death drop location is not loaded/in border: pos=" + deathPosition
+                                + ", borderCenter=" + worldBorder.getCenterX() + "," + worldBorder.getCenterZ()
+                                + ", borderSize=" + worldBorder.getSize());
                 NpcSimulation.materializePendingDeathLoot(level, restoredData, restoredProfile);
             require(!restoredProfile.pendingDeathDrops
                             && restoredProfile.pendingDeathInventory.isEmpty()
@@ -1753,12 +1759,18 @@ public final class ModGameTests {
                     "old-life drop materialization altered the new-life inventory");
 
             net.minecraft.world.phys.AABB dropArea = new net.minecraft.world.phys.AABB(
-                    floor.getX() - 2, floor.getY(), floor.getZ() - 2,
-                    floor.getX() + 3, floor.getY() + 16, floor.getZ() + 3);
+                    floor.getX() - 2, level.getMinBuildHeight(), floor.getZ() - 2,
+                    floor.getX() + 3, level.getMaxBuildHeight(), floor.getZ() + 3);
             java.util.List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dropArea);
             int diamonds = drops.stream().filter(drop -> drop.getItem().is(Items.DIAMOND))
                     .mapToInt(drop -> drop.getItem().getCount()).sum();
-            require(diamonds == 5, "old-life diamonds were lost or duplicated: " + diamonds);
+            require(diamonds == 5, "old-life diamonds were lost or duplicated: " + diamonds
+                    + ", death=" + deathPosition + ", dropY="
+                    + level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING,
+                            restoredProfile.deathX, restoredProfile.deathZ)
+                    + ", drops=" + level.getEntitiesOfClass(ItemEntity.class, dropArea).stream()
+                            .map(drop -> drop.getItem() + "@" + drop.blockPosition()).toList()
+                    + ", action=" + restoredProfile.lastAction);
 
             ItemStack droppedBow = drops.stream().map(ItemEntity::getItem)
                     .filter(stack -> stack.is(Items.BOW)).findFirst().orElse(ItemStack.EMPTY);
