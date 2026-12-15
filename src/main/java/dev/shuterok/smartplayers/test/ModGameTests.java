@@ -8,6 +8,8 @@ import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcRespawnManager;
+import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
+import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import dev.shuterok.smartplayers.sim.NpcFarming;
@@ -121,6 +123,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_PORTAL =
             TEST_FUNCTIONS.register("npc_vanilla_nether_portal_frame", () -> ModGameTests::verifyVanillaNetherPortalFrame);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_STRUCTURE_SCOUTING =
+            TEST_FUNCTIONS.register("npc_nether_structure_bounds", () -> ModGameTests::verifyNetherStructureBounds);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
             TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
 
@@ -200,6 +205,7 @@ public final class ModGameTests {
         registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, equipmentData);
         registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
         registerTest(event, "npc_vanilla_nether_portal_frame", NETHER_PORTAL, furnaceData);
+        registerTest(event, "npc_nether_structure_bounds", NETHER_STRUCTURE_SCOUTING, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
@@ -865,6 +871,36 @@ public final class ModGameTests {
             border.setCenter(oldCenterX, oldCenterZ);
             border.setSize(oldSize);
         }
+    }
+
+    private static void verifyNetherStructureBounds(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel();
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                overworld.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "vanilla Nether server level was not available");
+
+        BlockPos origin = new BlockPos(0, 64, 0);
+        require(NpcNetherExpedition.findNearestStructureWithinBounds(
+                        overworld, origin, "fortress") == null,
+                "Nether structure search was allowed in the Overworld");
+        require(NpcNetherExpedition.findNearestStructureWithinBounds(
+                        nether, new BlockPos(121, 64, 0), "fortress") == null,
+                "Nether structure search accepted an origin outside the ±120 travel envelope");
+        require(NpcNetherExpedition.findNearestStructureWithinBounds(
+                        nether, origin, "stronghold") == null,
+                "Nether structure search accepted a structure type outside the allowlist");
+
+        BlockPos fortress = NpcNetherExpedition.findNearestStructureWithinBounds(
+                nether, origin, "fortress");
+        BlockPos bastion = NpcNetherExpedition.findNearestStructureWithinBounds(
+                nether, origin, "bastion_remnant");
+        require(fortress == null || NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, fortress.getX(), fortress.getZ()),
+                "fortress locator returned a target outside the Nether boundary");
+        require(bastion == null || NpcDimensionPolicy.withinTravelBounds(
+                        NpcDimensionPolicy.NETHER, bastion.getX(), bastion.getZ()),
+                "bastion locator returned a target outside the Nether boundary");
+        helper.succeed();
     }
 
     private static void verifyRichInventory(GameTestHelper helper) {
