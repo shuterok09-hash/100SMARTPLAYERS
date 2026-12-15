@@ -238,7 +238,7 @@ public final class NpcNetherChestExploration {
         int edgeDistance = NpcDimensionPolicy.NETHER_RETURN_RADIUS
                 - Math.max(Math.abs(origin.getX()), Math.abs(origin.getZ()));
         return Math.max(0, Math.min(MAX_STRUCTURE_SEARCH_CHUNKS,
-                Math.floorDiv(edgeDistance - 16, 16)));
+                Math.floorDiv(edgeDistance - 1, 16)));
     }
 
     private static boolean isBoundedNetherPosition(BlockPos position) {

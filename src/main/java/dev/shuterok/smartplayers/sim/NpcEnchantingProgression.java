@@ -17,8 +17,7 @@ import java.util.Optional;
 /** Real enchanting-table progression for NPCs with a completed, loaded enchanting hall. */
 public final class NpcEnchantingProgression {
     private static final String LAPIS = "minecraft:lapis_lazuli";
-    private static final int LAPIS_COST = 3;
-    private static final int LEVEL_COST = 3;
+    private static final int MIN_LAPIS_COST = 1;
     private static final int MIN_BOOKSHELVES = 8;
     private static final List<BlockPos> BOOKSHELF_OFFSETS = List.of(
             new BlockPos(-2, 1, 0), new BlockPos(2, 1, 0),
@@ -42,8 +41,8 @@ public final class NpcEnchantingProgression {
     public static boolean canEnchant(NpcProfile profile, HolderLookup.Provider registries) {
         if (profile == null
                 || !NpcSettlementBuilder.hasBuiltFacility(profile, "enchanting_hall")
-                || NpcExperienceProgression.level(profile) < 30
-                || profile.countItem(LAPIS) < LAPIS_COST) return false;
+                || NpcExperienceProgression.level(profile) < 1
+                || profile.countItem(LAPIS) < MIN_LAPIS_COST) return false;
         return findTarget(profile, registries) != null;
     }
 
@@ -126,15 +125,26 @@ public final class NpcEnchantingProgression {
         }
         RandomSource random = RandomSource.create(level.getSeed()
                 ^ profile.uuid.hashCode() ^ level.getGameTime() ^ profile.experiencePoints);
-        int enchantmentCost = EnchantmentHelper.getEnchantmentCost(
-                random, 2, bookshelves, target.stack());
-        if (enchantmentCost <= 0) {
-            profile.lastAction = "enchanting failed: vanilla table returned no enchantment power";
-            return false;
+        int enchantmentCost = 0;
+        int levelCost = 0;
+        int lapisCost = 0;
+        // Match the three vanilla enchanting-table rows. Prefer the strongest option the
+        // NPC can actually afford; lower rows still work when the NPC is below level 30.
+        for (int slot = 2; slot >= 0; slot--) {
+            int candidateCost = EnchantmentHelper.getEnchantmentCost(
+                    random, slot, bookshelves, target.stack());
+            int candidateLapis = slot + 1;
+            if (candidateCost > 0
+                    && NpcExperienceProgression.level(profile) >= candidateCost
+                    && profile.countItem(LAPIS) >= candidateLapis) {
+                enchantmentCost = candidateCost;
+                levelCost = candidateLapis;
+                lapisCost = candidateLapis;
+                break;
+            }
         }
-        if (NpcExperienceProgression.level(profile) < enchantmentCost) {
-            profile.lastAction = "enchanting failed: table power requires level " + enchantmentCost
-                    + ", NPC has " + NpcExperienceProgression.level(profile);
+        if (enchantmentCost <= 0) {
+            profile.lastAction = "enchanting deferred: no vanilla table row is affordable with current XP and lapis";
             return false;
         }
 
@@ -157,12 +167,12 @@ public final class NpcEnchantingProgression {
             return false;
         }
         long experienceBefore = profile.experiencePoints;
-        if (!profile.takeItem(LAPIS, LAPIS_COST)) {
+        if (!profile.takeItem(LAPIS, lapisCost)) {
             profile.lastAction = "enchanting failed: could not consume required lapis";
             return false;
         }
-        if (!NpcExperienceProgression.spendLevels(profile, LEVEL_COST)) {
-            profile.addItem(LAPIS, LAPIS_COST);
+        if (!NpcExperienceProgression.spendLevels(profile, levelCost)) {
+            profile.addItem(LAPIS, lapisCost);
             profile.lastAction = "enchanting failed: could not consume the three XP levels";
             return false;
         }
@@ -173,7 +183,7 @@ public final class NpcEnchantingProgression {
                         || profile.addStack(enchanted, level.registryAccess()) != 1) {
                     // The save record is authoritative; rollback the exact XP amount if a
                     // same-tick inventory mutation invalidated the preflight capacity check.
-                    profile.addItem(LAPIS, LAPIS_COST);
+                    profile.addItem(LAPIS, lapisCost);
                     profile.experiencePoints = experienceBefore;
                     profile.lastAction = "enchanting rolled back: book inventory changed";
                     return false;
@@ -188,7 +198,7 @@ public final class NpcEnchantingProgression {
                 NpcArmorCrafting.setDamage(profile, target.slot(), enchanted.getDamageValue());
             }
             default -> {
-                profile.addItem(LAPIS, LAPIS_COST);
+                profile.addItem(LAPIS, lapisCost);
                 return false;
             }
         }
