@@ -46,8 +46,9 @@ class NpcResourceLedgerTest {
         NpcResourceLedger.recordPhysicalBlockHarvest(data, liveHarvester, "minecraft:stone", 200L);
         assertEquals(19, NpcResourceLedger.available(data, offscreenNeighbor, "ore", 200L));
         assertEquals(39, NpcResourceLedger.available(data, offscreenNeighbor, "stone", 200L));
-        assertEquals(0, NpcResourceLedger.available(data, offscreenNeighbor, "food", 200L)
-                - NpcBiomeResources.resourceCapacity("minecraft:forest", "food"));
+        assertEquals(NpcBiomeResources.resourceCapacity("minecraft:forest", "food"),
+                NpcResourceLedger.available(data, offscreenNeighbor, "food", 200L),
+                "debiting stone and ore must not consume the food pool");
     }
 
     @Test
