@@ -124,6 +124,37 @@ public final class LiveNpcBrain {
             data.changed();
             currentTarget = null;
         }
+        if (currentTarget instanceof Mob hostileTarget && currentTarget instanceof Enemy) {
+            NpcCombatEvaluator.Decision combatDecision =
+                    NpcCombatEvaluator.evaluate(level, npc, hostileTarget);
+            if (combatDecision == NpcCombatEvaluator.Decision.IGNORE) {
+                npc.setTarget(null);
+                npc.getNavigation().stop();
+                NpcCombatTaskWatchdog.reset(profile);
+                profile.lastAction = "ignored a non-urgent hostile and continued the current survival plan";
+                currentTarget = null;
+            } else if (combatDecision == NpcCombatEvaluator.Decision.RETREAT) {
+                BlockPos escape = NpcCombatEvaluator.findRetreatPosition(level, npc, hostileTarget);
+                NpcCombatTaskWatchdog.reject(profile, hostileTarget.getUUID().toString(), now + 1_200L);
+                npc.setTarget(null);
+                npc.setTargetLog(null);
+                npc.getNavigation().stop();
+                if (escape != null) {
+                    moveToPositionIfNeeded(npc, escape, 1.2D);
+                } else {
+                    double dx = npc.getX() - hostileTarget.getX();
+                    double dz = npc.getZ() - hostileTarget.getZ();
+                    double length = Math.max(0.001D, Math.sqrt(dx * dx + dz * dz));
+                    npc.getNavigation().moveTo(npc.getX() + dx / length * 6.0D,
+                            npc.getY(), npc.getZ() + dz / length * 6.0D, 1.2D);
+                }
+                NpcTaskPlanner.activate(profile, "retreat", now);
+                NpcTaskPlanner.renew(profile, now, 100L);
+                profile.lastAction = "retreated from a stronger hostile toward safer ground";
+                data.changed();
+                return;
+            }
+        }
         if (currentTarget != null) {
             NpcTaskPlanner.activate(profile, "combat", now);
             boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
@@ -736,6 +767,7 @@ public final class LiveNpcBrain {
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
         if (NpcWatchtowerDefense.acquireThreat(level, npc, profile)) return true;
+        if (acquireNearbyHostile(level, npc, profile)) return true;
         if (NpcRecipeCrafting.needsLeather(profile)) {
             for (Animal animal : level.getEntitiesOfClass(Animal.class,
                     npc.getBoundingBox().inflate(18.0D),
@@ -807,6 +839,31 @@ public final class LiveNpcBrain {
         return false;
     }
 
+
+    /**
+     * Only nearby or actively attacking hostiles may interrupt normal work. The
+     * combat evaluator decides whether to fight or retreat before a target is assigned.
+     */
+    private static boolean acquireNearbyHostile(ServerLevel level, SmartPlayerEntity npc,
+                                                  NpcProfile profile) {
+        for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(10.0D),
+                candidate -> candidate != npc && candidate.isAlive()
+                        && candidate instanceof Enemy
+                        && (candidate.getTarget() == null || candidate.getTarget() == npc)
+                        && !NpcCombatTaskWatchdog.isRejected(profile,
+                                candidate.getUUID().toString(), level.getGameTime()))) {
+            boolean directThreat = hostile.getTarget() == npc;
+            if (!directThreat && npc.distanceToSqr(hostile) > 9.0D) continue;
+            NpcCombatEvaluator.Decision decision = NpcCombatEvaluator.evaluate(level, npc, hostile);
+            if (decision == NpcCombatEvaluator.Decision.IGNORE) continue;
+            npc.setTarget(hostile);
+            profile.lastAction = decision == NpcCombatEvaluator.Decision.RETREAT
+                    ? "noticed a dangerous hostile and prepared to retreat"
+                    : "engaging a nearby hostile that is safe to fight";
+            return true;
+        }
+        return false;
+    }
 
     private static boolean isHuntable(Animal animal) {
         String id = BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).getPath();
