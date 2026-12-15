@@ -90,25 +90,25 @@ public record NpcLiveGoalAvailability(
         boolean inventoryHasRoom = profile.hasInventorySpace();
 
         List<NpcDecisionController.Candidate> candidates = List.of(
-                new NpcDecisionController.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
+                NpcGoalPriorityPolicy.candidate("food", needsFood, profile),
                 new NpcDecisionController.Candidate("nether_expedition",
                         NpcNetherExpedition.needsExecution(level, profile) ? 138 : -1),
-                new NpcDecisionController.Candidate("construction",
+                NpcGoalPriorityPolicy.candidate("construction",
                         atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
-                                || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
-                new NpcDecisionController.Candidate("starter_home", needsStarterHome ? 94 : -1),
-                new NpcDecisionController.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
-                new NpcDecisionController.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
-                new NpcDecisionController.Candidate("smelting", needsSmelting ? 72 : -1),
+                                || NpcSettlementBuilder.isConstructing(profile)), profile),
+                NpcGoalPriorityPolicy.candidate("starter_home", needsStarterHome, profile),
+                NpcGoalPriorityPolicy.candidate("home_furnishing", needsFurnishing, profile),
+                NpcGoalPriorityPolicy.candidate("house_upgrade", needsHouseUpgrade, profile),
+                NpcGoalPriorityPolicy.candidate("smelting", needsSmelting, profile),
                 new NpcDecisionController.Candidate("strategic_progression",
                         NpcStrategicPlanner.liveTaskPriority(level, profile)),
-                new NpcDecisionController.Candidate("crafting", needsCrafting ? 70 : -1),
-                new NpcDecisionController.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
-                new NpcDecisionController.Candidate("enchanting", needsEnchanting ? 52 : -1),
-                new NpcDecisionController.Candidate("facility_build", needsFacility ? 44 : -1),
+                NpcGoalPriorityPolicy.candidate("crafting", needsCrafting, profile),
+                NpcGoalPriorityPolicy.candidate("equipment_work", needsEquipmentWork, profile),
+                NpcGoalPriorityPolicy.candidate("enchanting", needsEnchanting, profile),
+                NpcGoalPriorityPolicy.candidate("facility_build", needsFacility, profile),
                 new NpcDecisionController.Candidate("stable", needsStable ? 38 : -1),
-                new NpcDecisionController.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
-                new NpcDecisionController.Candidate("explore", 1)
+                NpcGoalPriorityPolicy.candidate("resource_gather", inventoryHasRoom, profile),
+                NpcGoalPriorityPolicy.candidate("explore", true, profile)
         );
 
         return new NpcLiveGoalAvailability(atHomeDimension, needsFood, needsStarterHome,
