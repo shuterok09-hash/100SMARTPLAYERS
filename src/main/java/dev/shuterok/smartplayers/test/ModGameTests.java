@@ -550,7 +550,16 @@ public final class ModGameTests {
 
     private static void verifyLootOverflow(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dropPosition = helper.absolutePos(new BlockPos(2, 1, 2));
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            BlockPos dropPosition = helper.absolutePos(new BlockPos(2, 1, 2));
+            // GameTest sites are allocated millions of blocks from spawn; temporarily place
+            // this test site inside a wide test-only border so real ItemEntity insertion works.
+            border.setCenter(dropPosition.getX() + 3.5D, dropPosition.getZ() + 0.5D);
+            border.setSize(128.0D);
         level.setBlock(dropPosition.below(), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(dropPosition, Blocks.AIR.defaultBlockState(), 3);
         NpcProfile profile = new NpcProfile("loot-overflow-test", "Overflow", -1,
@@ -606,7 +615,11 @@ public final class ModGameTests {
                         || item.getItem().is(Items.WHEAT_SEEDS))).stream()
                 .mapToLong(item -> item.getItem().getCount()).sum();
         require(farmDrops >= 2L, "farm overflow was not dropped as real wheat and seed items");
-        helper.succeed();
+            helper.succeed();
+        } finally {
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
     }
 
     private static void verifyEnchantingProgression(GameTestHelper helper) {
