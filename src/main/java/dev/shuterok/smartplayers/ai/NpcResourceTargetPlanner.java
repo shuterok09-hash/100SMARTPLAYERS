@@ -641,7 +641,8 @@ public final class NpcResourceTargetPlanner {
 
         java.util.List<java.util.Map.Entry<BlockPos, Double>> ranked =
                 new java.util.ArrayList<>(candidates.entrySet());
-        ranked.sort(java.util.Map.Entry.comparingByValue());
+        ranked.sort(java.util.Map.Entry.<BlockPos, Double>comparingByValue()
+                .thenComparingLong(entry -> entry.getKey().asLong()));
 
         // Evaluate a bounded shortlist by actual A* route cost, not straight-line distance.
         // Each preview considers all safe side/top worksites around that trunk, including
