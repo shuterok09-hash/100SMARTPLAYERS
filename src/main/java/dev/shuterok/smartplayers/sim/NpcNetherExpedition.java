@@ -40,8 +40,20 @@ public final class NpcNetherExpedition {
     private static final String STRUCTURE_TARGET_TYPE = "nether_structure_target_type";
     private static final String STRUCTURE_NEXT_SCAN = "nether_structure_next_scan";
     private static final String STRUCTURE_CHEST_NEXT_SCAN = "nether_structure_chest_next_scan";
-    private static final int STRUCTURE_CHEST_SEARCH_RADIUS = 12;
+    private static final String STRUCTURE_CHEST_SWEEP_STEP = "nether_structure_chest_sweep_step";
+    private static final int STRUCTURE_CHEST_SEARCH_RADIUS = 8;
     private static final int STRUCTURE_CHEST_VERTICAL_RADIUS = 16;
+    // A persisted 5x5 sweep covers large fortress/bastion footprints without scanning
+    // every block in the structure in a single server tick.
+    private static final int[][] STRUCTURE_CHEST_SWEEP_OFFSETS = {
+            {0, 0},
+            {0, -16}, {16, 0}, {0, 16}, {-16, 0},
+            {-16, -16}, {16, -16}, {16, 16}, {-16, 16},
+            {0, -32}, {32, 0}, {0, 32}, {-32, 0},
+            {-16, -32}, {16, -32}, {32, -16}, {32, 16},
+            {16, 32}, {-16, 32}, {-32, 16}, {-32, -16},
+            {-32, -32}, {32, -32}, {32, 32}, {-32, 32}
+    };
     private static final int STRUCTURE_SEARCH_CHUNKS = 8;
     private static final long STRUCTURE_RESCAN_TICKS = 6_000L;
     private static final int FRAME_BLOCKS = 10;
@@ -518,6 +530,7 @@ public final class NpcNetherExpedition {
                 && !"bastion_remnant".equals(targetType))) {
             sites(profile).remove(STRUCTURE_TARGET);
             sites(profile).remove(STRUCTURE_TARGET_TYPE);
+            writeLong(profile, STRUCTURE_CHEST_SWEEP_STEP, 0L);
             if (now < readLong(profile, STRUCTURE_NEXT_SCAN, 0L)) return false;
 
             BlockPos origin = npc.blockPosition();
@@ -540,38 +553,61 @@ public final class NpcNetherExpedition {
             targetType = chooseFortress ? "fortress" : "bastion_remnant";
             writePosition(profile, STRUCTURE_TARGET, target);
             sites(profile).put(STRUCTURE_TARGET_TYPE, targetType);
+            writeLong(profile, STRUCTURE_CHEST_SWEEP_STEP, 0L);
+            writeLong(profile, STRUCTURE_CHEST_NEXT_SCAN, now);
         }
 
         if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER,
                 target.getX(), target.getZ())) {
             sites(profile).remove(STRUCTURE_TARGET);
             sites(profile).remove(STRUCTURE_TARGET_TYPE);
+            writeLong(profile, STRUCTURE_CHEST_SWEEP_STEP, 0L);
             writeLong(profile, STRUCTURE_NEXT_SCAN, now + STRUCTURE_RESCAN_TICKS);
             profile.lastAction = "discarded a Nether structure target outside the world boundary";
             return true;
         }
 
-        double distance = npc.distanceToSqr(target.getX() + 0.5D,
-                target.getY(), target.getZ() + 0.5D);
-        if (distance <= 25.0D) {
-            if (lootNearbyStructureChest(level, npc, profile, targetType, now)) return true;
+        long sweepStep = readLong(profile, STRUCTURE_CHEST_SWEEP_STEP, 0L);
+        if (sweepStep >= STRUCTURE_CHEST_SWEEP_OFFSETS.length) {
             sites(profile).put("nether_" + targetType + "_visited", "true");
             sites(profile).remove(STRUCTURE_TARGET);
             sites(profile).remove(STRUCTURE_TARGET_TYPE);
+            writeLong(profile, STRUCTURE_CHEST_SWEEP_STEP, 0L);
             writeLong(profile, STRUCTURE_NEXT_SCAN, now + 1_200L);
-            profile.lastAction = "searched the loaded portion of a real Nether "
+            profile.lastAction = "searched the loaded areas of a real Nether "
                     + ("fortress".equals(targetType) ? "fortress" : "bastion remnant");
             return true;
         }
 
-        BlockPos waypoint = netherWaypoint(level, npc.blockPosition(),
-                target.getX(), target.getY(), target.getZ());
-        if (waypoint == null) {
-            profile.lastAction = "waiting for a naturally loaded, safe Nether route";
+        int targetX = target.getX() + STRUCTURE_CHEST_SWEEP_OFFSETS[(int) sweepStep][0];
+        int targetZ = target.getZ() + STRUCTURE_CHEST_SWEEP_OFFSETS[(int) sweepStep][1];
+        if (!NpcDimensionPolicy.withinTravelBounds(NpcDimensionPolicy.NETHER, targetX, targetZ)) {
+            writeLong(profile, STRUCTURE_CHEST_SWEEP_STEP, sweepStep + 1L);
             return true;
         }
-        moveTo(npc, waypoint, now, profile, "traveling toward a discovered Nether "
-                + ("fortress".equals(targetType) ? "fortress" : "bastion remnant"));
+
+        BlockPos origin = npc.blockPosition();
+        long dx = (long) origin.getX() - targetX;
+        long dz = (long) origin.getZ() - targetZ;
+        if (dx * dx + dz * dz > 25L) {
+            BlockPos waypoint = netherWaypoint(level, origin, targetX, origin.getY(), targetZ);
+            if (waypoint == null) {
+                profile.lastAction = "waiting for naturally loaded chunks along the Nether structure sweep";
+                return true;
+            }
+            moveTo(npc, waypoint, now, profile, "searching a loaded section of a Nether "
+                    + ("fortress".equals(targetType) ? "fortress" : "bastion remnant"));
+            return true;
+        }
+
+        // Do not advance to the next sector until this one has actually been scanned.
+        // If a chest is full or contains unaccepted stacks, the same sector is retried.
+        if (now < readLong(profile, STRUCTURE_CHEST_NEXT_SCAN, 0L)) return true;
+        if (lootNearbyStructureChest(level, npc, profile, targetType, now)) return true;
+
+        writeLong(profile, STRUCTURE_CHEST_SWEEP_STEP, sweepStep + 1L);
+        profile.lastAction = "finished scanning one loaded section of a Nether "
+                + ("fortress".equals(targetType) ? "fortress" : "bastion remnant");
         return true;
     }
 
