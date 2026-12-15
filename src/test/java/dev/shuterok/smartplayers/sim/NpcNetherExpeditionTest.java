@@ -53,6 +53,25 @@ class NpcNetherExpeditionTest {
     }
 
     @Test
+    void anyPreparedProfessionCanStartWithDiamondMiningEquipment() {
+        NpcProfile profile = new NpcProfile("prepared-builder", "Prepared Builder", -1, 0, 64, 0);
+        profile.profession = "builder";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeDimensionId = NpcDimensionPolicy.OVERWORLD;
+        profile.equippedTool = "minecraft:diamond_pickaxe";
+        profile.addItem("minecraft:obsidian", 10);
+        profile.addItem("minecraft:flint_and_steel", 1);
+        profile.addItem("minecraft:bread", 6);
+        profile.hunger = 80;
+        profile.health = 20;
+
+        assertTrue(NpcNetherExpedition.shouldStart(profile));
+        assertTrue(NpcNetherExpedition.requiresPhysicalPresence(profile));
+        assertTrue(NpcNetherExpedition.requiresLoadedWorld(profile));
+    }
+
+    @Test
     void readyMinerMustRemainPhysicalWhenAnExpeditionIsReadyToStart() {
         NpcProfile profile = new NpcProfile("ready", "Ready", -1, 0, 64, 0);
         profile.profession = "miner";

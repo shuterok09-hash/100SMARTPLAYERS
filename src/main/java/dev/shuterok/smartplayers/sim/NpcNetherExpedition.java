@@ -69,13 +69,13 @@ public final class NpcNetherExpedition {
     }
 
     public static boolean needsObsidian(NpcProfile profile) {
-        return expeditionMiner(profile) && state(profile).equals("idle")
+        return expeditionReadyNpc(profile) && state(profile).equals("idle")
                 && profile.countItem("minecraft:obsidian") < FRAME_BLOCKS
                 && profile.hunger >= 35 && profile.health >= 12;
     }
 
     public static boolean needsFlint(NpcProfile profile) {
-        return expeditionMiner(profile) && state(profile).equals("idle")
+        return expeditionReadyNpc(profile) && state(profile).equals("idle")
                 && profile.countItem("minecraft:flint_and_steel") == 0
                 && profile.hunger >= 35 && profile.health >= 12;
     }
@@ -83,7 +83,7 @@ public final class NpcNetherExpedition {
     /** Called by both live and virtual miners to prioritize real portal ingredients. */
     public static BlockPos findPortalMaterialTarget(ServerLevel level, BlockPos origin,
                                                      NpcProfile profile, int radius) {
-        if (level == null || origin == null || profile == null || !expeditionMiner(profile)) return null;
+        if (level == null || origin == null || profile == null || !expeditionReadyNpc(profile)) return null;
         String wanted = needsObsidian(profile) ? "obsidian"
                 : needsFlint(profile) ? "gravel" : "";
         if (wanted.isBlank()) return null;
@@ -253,7 +253,7 @@ public final class NpcNetherExpedition {
     }
 
     public static boolean shouldStart(NpcProfile profile) {
-        if (!expeditionMiner(profile) || !state(profile).equals("idle")) return false;
+        if (!expeditionReadyNpc(profile) || !state(profile).equals("idle")) return false;
         return profile.countItem("minecraft:obsidian") >= FRAME_BLOCKS
                 && profile.countItem("minecraft:flint_and_steel") > 0
                 && profile.totalFood() >= MIN_FOOD
@@ -752,11 +752,12 @@ public final class NpcNetherExpedition {
                 && item.getUUID().toString().equals(sites(profile).getOrDefault(BARTER_ITEM, ""));
     }
 
-    private static boolean expeditionMiner(NpcProfile profile) {
-        return profile != null && profile.alive && "miner".equals(profile.profession)
+    private static boolean expeditionReadyNpc(NpcProfile profile) {
+        return profile != null && profile.alive
                 && NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                     NpcDimensionPolicy.OVERWORLD)
                 && profile.homeBuilt && profile.homeFurnished
+                && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
                 && NpcToolCrafting.tierOf(profile.equippedTool) >= 4;
     }
 
