@@ -218,6 +218,9 @@ public final class ModGameTests {
         TestData<Holder<TestEnvironmentDefinition<?>>> deathRespawnData = new TestData<>(
                 environment, Identifier.withDefaultNamespace("empty"), 1_500, 0, true
         );
+        TestData<Holder<TestEnvironmentDefinition<?>>> netherBarterData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
+        );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
@@ -226,7 +229,7 @@ public final class ModGameTests {
         registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
         registerTest(event, "npc_vanilla_nether_portal_frame", NETHER_PORTAL, furnaceData);
         registerTest(event, "npc_nether_structure_bounds", NETHER_STRUCTURE_SCOUTING, data);
-        registerTest(event, "npc_nether_piglin_barter", NETHER_PIGLIN_BARTER, data);
+        registerTest(event, "npc_nether_piglin_barter", NETHER_PIGLIN_BARTER, netherBarterData);
         registerTest(event, "npc_nether_safe_debris_descent", NETHER_DEBRIS_DESCENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
@@ -1326,9 +1329,11 @@ public final class ModGameTests {
         npc.snapTo(0.5D, 65.0D, 0.5D, 0.0F, 0.0F);
         require(nether.addFreshEntity(npc), "Nether rejected Piglin barter NPC");
 
+        // Wait several full server ticks so the separately ticking Nether entity manager
+        // has published the NPC before the Piglin fixture is created.
         // addFreshEntity schedules entity-manager registration for the next world tick.
         // Perform the barter only after both live entities are visible in the loaded registry.
-        helper.runAfterDelay(1, () -> {
+        helper.runAfterDelay(5, () -> {
             for (net.minecraft.world.entity.Entity entity : nether.getAllEntities()) {
                 if (entity instanceof net.minecraft.world.entity.monster.piglin.Piglin nearby
                         && nearby.isAlive() && nearby.distanceToSqr(npc) <= 100.0D) {
@@ -1347,7 +1352,9 @@ public final class ModGameTests {
             piglin.snapTo(2.5D, 65.0D, 0.5D, 180.0F, 0.0F);
             require(nether.addFreshEntity(piglin), "Nether rejected adult Piglin");
 
-            helper.runAfterDelay(1, () -> {
+            // The Nether level has its own entity manager; allow its registration cycle to
+            // complete before the authoritative loaded-entity search performs the barter.
+            helper.runAfterDelay(5, () -> {
                 List<net.minecraft.world.entity.monster.piglin.Piglin> visiblePiglins =
                         NpcNetherExpedition.nearbyAdultPiglins(nether, npc, 12.0D);
                 require(nether.getEntity(piglin.getUUID()) == piglin && visiblePiglins.contains(piglin),
