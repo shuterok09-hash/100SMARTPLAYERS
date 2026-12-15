@@ -173,50 +173,9 @@ public final class LiveNpcBrain {
                         || ("facility_build".equals(selectedTask) && needsFacility));
         if (constructionProject.handled()) return;
 
-        // A completed house is not considered livable until the NPC has crafted and
-        // installed its bed, storage, workbench, furnace and lighting from real materials.
-        if ("home_furnishing".equals(selectedTask)
-                && profile.homeBuilt && !profile.virtualHomePending && !profile.homeFurnished) {
-            if (NpcHomeFurnishing.prepareNextItem(profile)) {
-                data.changed();
-                NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
-            }
-
-            if (NpcHomeFurnishing.needsWool(profile)
-                    && NpcShearingTask.tick(level, npc, profile)) {
-                data.changed();
-                NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
-                return;
-            }
-
-            if (NpcHomeFurnishing.hasPreparedFurniture(profile)) {
-                BlockPos homeWork = NpcHomeFurnishing.workPosition(profile);
-                if (level.hasChunkAt(homeWork)) {
-                    double distance = npc.distanceToSqr(
-                            homeWork.getX() + 0.5D, homeWork.getY(), homeWork.getZ() + 0.5D);
-                    if (distance > 4.0D) {
-                        moveToPositionIfNeeded(npc, homeWork, 1.0D);
-                        if (npc.isNavigationStuck(homeWork, level.getGameTime())) {
-                            npc.getNavigation().stop();
-                            npc.resetNavigationProgress();
-                            profile.lastAction = "could not return to home furnishing site; gathering continues";
-                            NpcTaskPlanner.fail(profile, level.getGameTime());
-                        } else {
-                            profile.lastAction = "returning home with prepared furniture";
-                            NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
-                            return;
-                        }
-                    } else {
-                        npc.getNavigation().stop();
-                        npc.resetNavigationProgress();
-                        if (NpcHomeFurnishing.placeNext(level, profile)) {
-                            NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
-                            return;
-                        }
-                    }
-                }
-            }
-        }
+        NpcActionExecutor.Result furnishingAction = NpcHomeFurnishingActionExecutor.execute(
+                level, npc, profile, data, now, selectedTask, needsFurnishing);
+        if (furnishingAction.handled()) return;
 
         BlockPos stationWork = switch (selectedTask) {
             case "stable" -> stableWork;
