@@ -728,14 +728,10 @@ public final class ModGameTests {
         // GameTest structures are placed millions of blocks away to isolate fixtures,
         // beyond this mod's intentionally bounded 2000x2000 world. Run the actual NPC
         // scenario in a deliberately loaded spawn-region chunk inside the playable map.
-        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 64));
-        BlockPos origin = new BlockPos(32, floorY, 32);
+        int floorY = Math.max(level.getMinY() + 2, Math.min(level.getMaxY() - 10, 200));
+        BlockPos origin = new BlockPos(500, floorY, 500);
         level.getChunkAt(origin);
 
-        WorldBorder border = level.getWorldBorder();
-        double oldCenterX = border.getCenterX();
-        double oldCenterZ = border.getCenterZ();
-        double oldSize = border.getSize();
         UUID uuid = UUID.randomUUID();
 
         for (int dx = -2; dx <= 10; dx++) {
@@ -772,8 +768,6 @@ public final class ModGameTests {
         // Model the stale scan cooldown that was left behind while the NPC approached the tree.
         npc.setNextResourceSearch(level.getGameTime() + 100L);
 
-        border.setCenter(origin.getX(), origin.getZ());
-        border.setSize(64.0D);
         require(level.addFreshEntity(npc), "server rejected strategic-retarget NPC");
 
         // Let the real entity receive an ordinary server tick first. This establishes
@@ -815,8 +809,6 @@ public final class ModGameTests {
             } finally {
                 npc.discard();
                 data.profiles.remove(profile.uuid);
-                border.setCenter(oldCenterX, oldCenterZ);
-                border.setSize(oldSize);
                 data.changed();
             }
             helper.succeed();
