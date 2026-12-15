@@ -886,6 +886,17 @@ public final class ModGameTests {
                         && profile.countItem("minecraft:raw_iron") == 0,
                 "overflowing loot was inserted into a full inventory");
 
+        // NpcFarming searches an 8-block radius. Clear the complete test footprint first,
+        // because generated terrain can contain unrelated village crops whose drops would
+        // correctly appear elsewhere in the search radius and invalidate this isolated check.
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                for (int dy = -2; dy <= 3; dy++) {
+                    level.setBlock(farmCenter.offset(dx, dy, dz),
+                            Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
         level.setBlock(farmCenter.below(), Blocks.FARMLAND.defaultBlockState(), 3);
         level.setBlock(farmCenter, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3);
         NpcProfile farmer = new NpcProfile("full-farm-overflow", "Full Farmer", -1,
@@ -908,7 +919,7 @@ public final class ModGameTests {
 
         // Both normal drops and farm overflow are now real ItemEntities. Wait one tick for
         // the ServerLevel entity manager to publish all addFreshEntity insertions.
-        helper.runAfterDelay(1, () -> {
+        helper.runAfterDelay(2, () -> {
             try {
                 net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
                         dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
