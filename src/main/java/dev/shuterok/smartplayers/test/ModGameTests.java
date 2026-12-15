@@ -118,6 +118,9 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_FURNACE =
             TEST_FUNCTIONS.register("npc_real_furnace_smelting", () -> ModGameTests::verifyRealFurnaceSmelting);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NETHER_PORTAL =
+            TEST_FUNCTIONS.register("npc_vanilla_nether_portal_frame", () -> ModGameTests::verifyVanillaNetherPortalFrame);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RICH_INVENTORY =
             TEST_FUNCTIONS.register("npc_rich_itemstack_inventory", () -> ModGameTests::verifyRichInventory);
 
@@ -196,6 +199,7 @@ public final class ModGameTests {
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
         registerTest(event, "npc_equipment_anvil_smithing", NPC_EQUIPMENT, equipmentData);
         registerTest(event, "npc_real_furnace_smelting", NPC_FURNACE, furnaceData);
+        registerTest(event, "npc_vanilla_nether_portal_frame", NETHER_PORTAL, furnaceData);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
@@ -809,6 +813,57 @@ public final class ModGameTests {
                     "the furnace lost the second queued raw iron item");
             helper.succeed();
         });
+    }
+
+    private static void verifyVanillaNetherPortalFrame(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        WorldBorder border = level.getWorldBorder();
+        double oldCenterX = border.getCenterX();
+        double oldCenterZ = border.getCenterZ();
+        double oldSize = border.getSize();
+        try {
+            BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+            border.setCenter(base.getX() + 1.5D, base.getZ() + 0.5D);
+            border.setSize(128.0D);
+
+            // Standard 4 x 5 portal with no corner blocks: exactly ten real obsidian.
+            for (int width = 1; width <= 2; width++) {
+                level.setBlock(base.offset(width, 0, 0), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                level.setBlock(base.offset(width, 4, 0), Blocks.OBSIDIAN.defaultBlockState(), 3);
+            }
+            for (int height = 1; height <= 3; height++) {
+                level.setBlock(base.offset(0, height, 0), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                level.setBlock(base.offset(3, height, 0), Blocks.OBSIDIAN.defaultBlockState(), 3);
+            }
+            for (int width = 1; width <= 2; width++) {
+                for (int height = 1; height <= 3; height++) {
+                    BlockPos interior = base.offset(width, height, 0);
+                    require(level.getBlockState(interior).isAir(),
+                            "portal interior was obstructed before ignition: " + interior);
+                }
+            }
+
+            BlockPos ignition = base.offset(1, 1, 0);
+            level.setBlock(ignition, Blocks.FIRE.defaultBlockState(), 3);
+            helper.runAfterDelay(1, () -> {
+                int portalBlocks = 0;
+                for (int width = 1; width <= 2; width++) {
+                    for (int height = 1; height <= 3; height++) {
+                        if (level.getBlockState(base.offset(width, height, 0)).is(Blocks.NETHER_PORTAL)) {
+                            portalBlocks++;
+                        }
+                    }
+                }
+                require(portalBlocks == 6,
+                        "vanilla fire did not activate all six portal blocks; found " + portalBlocks);
+                helper.succeed();
+            });
+        } finally {
+            // GameTest sites are allocated outside the real 2000 x 2000 play area.
+            // This temporary border exists only while the synchronous test is running.
+            border.setCenter(oldCenterX, oldCenterZ);
+            border.setSize(oldSize);
+        }
     }
 
     private static void verifyRichInventory(GameTestHelper helper) {
