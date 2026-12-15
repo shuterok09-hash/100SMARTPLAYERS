@@ -757,8 +757,7 @@ public final class NpcNetherExpedition {
                 && NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                     NpcDimensionPolicy.OVERWORLD)
                 && profile.homeBuilt && profile.homeFurnished
-                && profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")
-                && NpcToolCrafting.tierOf(profile.equippedTool) >= 4;
+                && NpcToolCrafting.canMineObsidian(profile.equippedTool);
     }
 
     private static boolean shouldReturn(ServerLevel level, NpcProfile profile) {
