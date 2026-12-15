@@ -854,7 +854,8 @@ public final class ModGameTests {
         // Foliage occupies the head cell of the only supported final side approach.
         // The pathfinder must clear this natural obstacle before the NPC can stand and chop.
         BlockPos overhangingLeaves = origin.offset(2, 4, 0);
-        level.setBlock(overhangingLeaves, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+        level.setBlock(overhangingLeaves, Blocks.OAK_LEAVES.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT, true), 3);
         BlockPos trunkBase = origin.offset(3, 2, 0);
         level.setBlock(trunkBase, Blocks.DIRT.defaultBlockState(), 3);
         BlockPos trunk = trunkBase.above();
