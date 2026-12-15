@@ -61,6 +61,84 @@ public final class NpcRecipeCrafting {
         return NpcSettlementBuilder.hasBuiltFacility(profile, "sawmill");
     }
 
+    private static boolean wantsEnchantingHall(NpcProfile profile) {
+        return profile != null
+                && "enchanting_hall".equals(NpcSettlementBuilder.nextDesiredFacilityId(profile));
+    }
+
+    private static int booksNeededForEnchantingHall(NpcProfile profile) {
+        int missingShelves = Math.max(0, 15 - profile.countItem("minecraft:bookshelf"));
+        int tableBook = profile.countItem("minecraft:enchanting_table") == 0 ? 1 : 0;
+        return missingShelves * 3 + tableBook;
+    }
+
+    private static int totalPlanks(NpcProfile profile) {
+        int result = 0;
+        for (String id : profile.itemIds()) {
+            if (id.endsWith("_planks")) result += profile.countItem(id);
+        }
+        return result;
+    }
+
+    public static boolean needsSugarCane(NpcProfile profile) {
+        return wantsEnchantingHall(profile)
+                && profile.countItem("minecraft:book") < booksNeededForEnchantingHall(profile)
+                && profile.countItem("minecraft:paper") < 3
+                && profile.countItem("minecraft:sugar_cane") < 3;
+    }
+
+    public static boolean needsLeather(NpcProfile profile) {
+        return wantsEnchantingHall(profile)
+                && profile.countItem("minecraft:book") < booksNeededForEnchantingHall(profile)
+                && profile.countItem("minecraft:paper") >= 3
+                && profile.countItem("minecraft:leather") < 1;
+    }
+
+    public static boolean needsObsidian(NpcProfile profile) {
+        return wantsEnchantingHall(profile)
+                && profile.countItem("minecraft:bookshelf") >= 15
+                && profile.countItem("minecraft:enchanting_table") == 0
+                && profile.countItem("minecraft:book") >= 1
+                && profile.countItem("minecraft:diamond") >= 2
+                && profile.countItem("minecraft:obsidian") < 4;
+    }
+
+    public static boolean needsDiamonds(NpcProfile profile) {
+        return wantsEnchantingHall(profile)
+                && profile.countItem("minecraft:bookshelf") >= 15
+                && profile.countItem("minecraft:enchanting_table") == 0
+                && profile.countItem("minecraft:book") >= 1
+                && profile.countItem("minecraft:obsidian") >= 4
+                && profile.countItem("minecraft:diamond") < 2;
+    }
+
+    private static boolean needsPlanksForEnchantingHall(NpcProfile profile) {
+        return wantsEnchantingHall(profile)
+                && profile.countItem("minecraft:bookshelf") < 15
+                && profile.countItem("minecraft:book") >= 3
+                && totalPlanks(profile) < 6;
+    }
+
+    public static boolean needsEnchantingIngredient(NpcProfile profile, String itemId) {
+        if (profile == null || itemId == null) return false;
+        return switch (itemId) {
+            case "minecraft:sugar_cane" -> needsSugarCane(profile);
+            case "minecraft:leather" -> needsLeather(profile);
+            case "minecraft:paper" -> wantsEnchantingHall(profile)
+                    && profile.countItem("minecraft:book") < booksNeededForEnchantingHall(profile)
+                    && profile.countItem("minecraft:paper") < 3;
+            case "minecraft:book" -> wantsEnchantingHall(profile)
+                    && (profile.countItem("minecraft:book") < booksNeededForEnchantingHall(profile)
+                        || (profile.countItem("minecraft:bookshelf") >= 15
+                            && profile.countItem("minecraft:enchanting_table") == 0));
+            case "minecraft:obsidian" -> needsObsidian(profile);
+            case "minecraft:diamond" -> needsDiamonds(profile);
+            case "minecraft:bookshelf" -> wantsEnchantingHall(profile)
+                    && profile.countItem("minecraft:bookshelf") < 15;
+            default -> false;
+        };
+    }
+
     public static boolean canProgress(ServerLevel level, NpcProfile profile) {
         return hasRealCraftingTable(level, profile) && findNextRecipe(level, profile) != null;
     }
@@ -108,10 +186,72 @@ public final class NpcRecipeCrafting {
         return true;
     }
 
+    private static CraftResult findEnchantingHallRecipe(ServerLevel level, NpcProfile profile) {
+        if (!wantsEnchantingHall(profile)) return null;
+
+        int booksNeeded = booksNeededForEnchantingHall(profile);
+        if (profile.countItem("minecraft:book") < booksNeeded) {
+            if (profile.countItem("minecraft:paper") >= 3
+                    && profile.countItem("minecraft:leather") >= 1) {
+                List<ItemStack> grid = emptyGrid();
+                grid.set(0, new ItemStack(Items.PAPER));
+                grid.set(1, new ItemStack(Items.PAPER));
+                grid.set(3, new ItemStack(Items.PAPER));
+                grid.set(4, new ItemStack(Items.LEATHER));
+                CraftResult result = recipe(level, grid);
+                if (isResult(result, Items.BOOK)) return result;
+            }
+
+            if (profile.countItem("minecraft:sugar_cane") >= 3
+                    && profile.countItem("minecraft:paper") < 3) {
+                List<ItemStack> grid = emptyGrid();
+                grid.set(3, new ItemStack(Items.SUGAR_CANE));
+                grid.set(4, new ItemStack(Items.SUGAR_CANE));
+                grid.set(5, new ItemStack(Items.SUGAR_CANE));
+                CraftResult result = recipe(level, grid);
+                if (isResult(result, Items.PAPER)) return result;
+            }
+        }
+
+        if (profile.countItem("minecraft:bookshelf") < 15
+                && profile.countItem("minecraft:book") >= 3
+                && totalPlanks(profile) >= 6) {
+            List<ItemStack> grid = emptyGrid();
+            for (int slot : new int[]{0, 1, 2, 6, 7, 8}) {
+                grid.set(slot, new ItemStack(Items.OAK_PLANKS));
+            }
+            for (int slot : new int[]{3, 4, 5}) grid.set(slot, new ItemStack(Items.BOOK));
+            CraftResult result = recipe(level, grid);
+            if (result != null && result.output().is(Items.BOOKSHELF)) return result;
+        }
+
+        if (profile.countItem("minecraft:bookshelf") >= 15
+                && profile.countItem("minecraft:enchanting_table") == 0
+                && profile.countItem("minecraft:book") >= 1
+                && profile.countItem("minecraft:diamond") >= 2
+                && profile.countItem("minecraft:obsidian") >= 4) {
+            List<ItemStack> grid = emptyGrid();
+            grid.set(1, new ItemStack(Items.BOOK));
+            grid.set(3, new ItemStack(Items.DIAMOND));
+            grid.set(4, new ItemStack(Items.OBSIDIAN));
+            grid.set(5, new ItemStack(Items.DIAMOND));
+            grid.set(6, new ItemStack(Items.OBSIDIAN));
+            grid.set(7, new ItemStack(Items.OBSIDIAN));
+            grid.set(8, new ItemStack(Items.OBSIDIAN));
+            CraftResult result = recipe(level, grid);
+            if (result != null && result.output().is(Items.ENCHANTING_TABLE)) return result;
+        }
+        return null;
+    }
+
     private static CraftResult findNextRecipe(ServerLevel level, NpcProfile profile) {
-        // The sawmill processes real logs with the loaded vanilla crafting recipe. It does
-        // not mint planks: one actual log is consumed and the recipe manager returns output.
-        if (hasSawmill(profile)) {
+        CraftResult enchantingMaterial = findEnchantingHallRecipe(level, profile);
+        if (enchantingMaterial != null) return enchantingMaterial;
+
+        // A sawmill or an NPC's real crafting table can turn actual logs into planks
+        // through the loaded vanilla recipe manager. Do not consume construction wood
+        // for the enchanting hall until its remaining bookshelf budget is known.
+        if (hasSawmill(profile) || needsPlanksForEnchantingHall(profile)) {
             for (String itemId : profile.itemIds()) {
                 String path = itemId.substring(itemId.indexOf(':') + 1);
                 String expectedOutputPath;

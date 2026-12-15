@@ -489,6 +489,17 @@ public final class LiveNpcBrain {
                     target = debrisTarget;
                 }
             }
+            if (target == null && NpcRecipeCrafting.needsSugarCane(profile)) {
+                target = findNearestSugarCane(level, npc, npc.blockPosition());
+            }
+            if (target == null && NpcRecipeCrafting.needsObsidian(profile)
+                    && NpcToolCrafting.tierOf(profile.equippedTool) >= 4) {
+                target = findNearestObsidian(level, npc.blockPosition());
+            }
+            if (target == null && NpcRecipeCrafting.needsDiamonds(profile)
+                    && NpcToolCrafting.tierOf(profile.equippedTool) >= 3) {
+                target = findNearestOre(level, npc, npc.blockPosition(), profile);
+            }
             if (target == null) target = NpcNetherExpedition.findPortalMaterialTarget(
                     level, npc.blockPosition(), profile, SEARCH_RADIUS);
             if (target == null) target = "miner".equals(profile.profession)
@@ -668,6 +679,19 @@ public final class LiveNpcBrain {
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
         if (NpcWatchtowerDefense.acquireThreat(level, npc, profile)) return true;
+        if (NpcRecipeCrafting.needsLeather(profile)) {
+            for (Animal animal : level.getEntitiesOfClass(Animal.class,
+                    npc.getBoundingBox().inflate(18.0D),
+                    candidate -> !candidate.isBaby()
+                            && (candidate.getType() == net.minecraft.world.entity.EntityType.COW
+                                || candidate.getType() == net.minecraft.world.entity.EntityType.MOOSHROOM)
+                            && !NpcCombatTaskWatchdog.isRejected(profile,
+                                candidate.getUUID().toString(), level.getGameTime()))) {
+                npc.setTarget(animal);
+                profile.lastAction = "hunting a cow for leather needed by the enchanting hall";
+                return true;
+            }
+        }
         int foodReserve = "hunter".equals(profile.profession) ? 8 : 2;
         boolean shouldHunt = profile.totalFood() < foodReserve
                 && ("hunter".equals(profile.profession) || profile.hunger <= 65);
@@ -900,6 +924,8 @@ public final class LiveNpcBrain {
                                              BlockPos position, NpcProfile profile) {
         BlockState state = level.getBlockState(position);
         if (isNetherDescentBlockTarget(level, npc, position, profile)) return true;
+        if (NpcRecipeCrafting.needsSugarCane(profile) && state.is(Blocks.SUGAR_CANE)) return true;
+        if (NpcRecipeCrafting.needsObsidian(profile) && state.is(Blocks.OBSIDIAN)) return true;
         if (profile.equippedTool != null && profile.equippedTool.endsWith("_pickaxe")) {
             String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
             if ("miner".equals(profile.profession)
@@ -1283,6 +1309,67 @@ public final class LiveNpcBrain {
         data.changed();
     }
 
+    private static BlockPos findNearestSugarCane(ServerLevel level, SmartPlayerEntity npc,
+                                                   BlockPos origin) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int dy = -3; dy <= 8; dy++) {
+                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(Blocks.SUGAR_CANE)) continue;
+                    BlockPos base = candidate;
+                    for (int height = 0; height < 16; height++) {
+                        BlockPos below = base.below();
+                        if (!level.hasChunkAt(below)
+                                || !level.getBlockState(below).is(Blocks.SUGAR_CANE)) break;
+                        base = below;
+                    }
+                    if (npc.isRejectedTargetLog(base, level.getGameTime())) continue;
+                    double distance = base.distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = base;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static BlockPos findNearestObsidian(ServerLevel level, BlockPos origin) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)
+                        || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
+                for (int dy = -12; dy <= 6; dy++) {
+                    BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(Blocks.OBSIDIAN)) continue;
+                    double distance = candidate.distToCenterSqr(
+                            origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+                    if (distance < bestDistance) {
+                        best = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
     private static BlockPos findNearestLog(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -1408,8 +1495,7 @@ public final class LiveNpcBrain {
                             && !NpcNetherExpedition.isBarterItem(profile, entity))) {
                 ItemStack stack = candidate.getItem();
                 String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                int score = NpcItemPickupPolicy.score(itemId, profile.profession,
-                        profile.hunger, profile.countItem(itemId));
+                int score = NpcItemPickupPolicy.score(itemId, profile);
                 boolean emergencyFood = profile.hunger <= 65 && NpcProfile.isFood(itemId);
                 if (score < 24 || (!emergencyFood && !profile.canAddStack(candidate.getItem()))) continue;
                 double itemDistance = npc.distanceToSqr(candidate);

@@ -945,6 +945,27 @@ public final class NpcSimulation {
         if (!profile.hasInventorySpace()) return;
         String biome = profile.biomeId == null ? "minecraft:plains" : profile.biomeId;
 
+        if (NpcRecipeCrafting.needsSugarCane(profile)) {
+            String cane = NpcBiomeResources.sugarCaneForBiome(biome);
+            if (!cane.isBlank() && random.nextInt(100) < 40
+                    && profile.canAddItem(cane, 3)
+                    && NpcResourceLedger.harvest(data, profile, "farm", 1, now)) {
+                profile.addItem(cane, 3);
+                profile.lastAction = "gathered sugar cane for enchanting books while off-screen in " + biome;
+                return;
+            }
+        }
+
+        if (NpcRecipeCrafting.needsLeather(profile)
+                && NpcBiomeResources.hasLeatherSourceForBiome(biome)
+                && random.nextInt(100) < 25
+                && profile.canAddItem("minecraft:leather", 1)
+                && NpcResourceLedger.harvest(data, profile, "food", 1, now)) {
+            profile.addItem("minecraft:leather", 1);
+            profile.lastAction = "collected leather for enchanting books while off-screen in " + biome;
+            return;
+        }
+
         if ("farmer".equals(profile.profession)
                 && profile.countItem("minecraft:wheat_seeds") == 0
                 && profile.countItem("minecraft:carrot") == 0
@@ -1163,7 +1184,8 @@ public final class NpcSimulation {
             for (int dz = -8; dz <= 8; dz++) {
                 int x = profile.x + dx;
                 int z = profile.z + dz;
-                if (!level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
+                if (!NpcDimensionPolicy.withinTravelBounds(profile.dimensionId, x, z)
+                        || !level.hasChunkAt(new BlockPos(x, profile.y, z))) continue;
                 int minDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? -48 : -8;
                 int maxDy = NpcDimensionPolicy.isNether(profile.dimensionId) ? 8 : 3;
                 for (int dy = minDy; dy <= maxDy; dy++) {

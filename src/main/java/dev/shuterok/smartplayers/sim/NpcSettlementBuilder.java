@@ -110,13 +110,11 @@ public final class NpcSettlementBuilder {
         return spec == null ? 0 : spec.stone();
     }
 
-    /** Timber and stone are reserved for the hall only after its rare recipe items are secured. */
+    /** The hall is built from fifteen actual bookshelves and one actual enchanting table. */
     public static boolean hasEnchantingSpecialSupplies(NpcProfile profile) {
         return profile != null
                 && profile.countItem("minecraft:bookshelf") >= 15
-                && profile.countItem("minecraft:enchanting_table") >= 1
-                && profile.countItem("minecraft:diamond") >= 2
-                && profile.countItem("minecraft:obsidian") >= 4;
+                && profile.countItem("minecraft:enchanting_table") >= 1;
     }
 
     public static boolean needsConstructionStone(NpcProfile profile) {
@@ -149,9 +147,7 @@ public final class NpcSettlementBuilder {
                 || NpcHouseBuilder.totalStone(profile) < spec.stone()) return false;
         if ("enchanting_hall".equals(id)) {
             return profile.countItem("minecraft:bookshelf") >= 15
-                    && profile.countItem("minecraft:enchanting_table") >= 1
-                    && profile.countItem("minecraft:diamond") >= 2
-                    && profile.countItem("minecraft:obsidian") >= 4;
+                    && profile.countItem("minecraft:enchanting_table") >= 1;
         }
         return true;
     }
@@ -410,10 +406,8 @@ public final class NpcSettlementBuilder {
         if (spec == null || !canAfford(profile, id)) return false;
         if (!takeLogs(profile, spec.logs()) || !takeStone(profile, spec.stone())) return false;
         if ("enchanting_hall".equals(id)) {
-            profile.takeItem("minecraft:bookshelf", 8);
-            profile.takeItem("minecraft:enchanting_table", 1);
-            profile.takeItem("minecraft:diamond", 2);
-            profile.takeItem("minecraft:obsidian", 4);
+            if (!profile.takeItem("minecraft:bookshelf", 15)
+                    || !profile.takeItem("minecraft:enchanting_table", 1)) return false;
         }
         return true;
     }
