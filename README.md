@@ -26,6 +26,13 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 - Assigns preferred play styles (lumberjack, miner, farmer, hunter, builder and trader); these influence priorities but do not lock NPCs out of other survival activities.
 - Persists NPC identity, health, hunger, inventory, profession, home, wallet, social state and commands.
 
+### Strategic planning and exploration
+- NPCs with a completed, furnished home keep a persistent iron-armor objective across individual gathering, crafting and smelting tasks.
+- The dependency chain checks what is already owned, then gathers the required logs/planks/sticks, equips or crafts a wooden mining pickaxe, mines cobblestone for a stone pickaxe, mines only the iron needed for missing armor slots, gathers coal, uses the home furnace and crafts the set from real ingots.
+- The objective survives save/load and short-task completion; it is cleared when all armor slots have iron-or-better protection.
+- Exploration ranks candidate areas by the NPC's current material needs and profession, food value, expected biome resources, route cost, nearby hostiles, hazardous biome/terrain and recent visits.
+- Live scouting uses only already-loaded chunks and reachable safe destinations. Off-screen scouting uses the seed-derived uncached biome and finite regional resource pools without generating chunks.
+
 ### Survival and AI
 - Live NPCs navigate, gather logs, forage crops and berries, replant harvested crops on existing farmland, hunt animals when food is low, fight hostiles and build basic wooden shelters. They craft and upgrade armor from real inventory materials; armor reduces damage and wears down in combat.
 - Preferred play styles influence resource priorities; NPCs craft tools from real inventory materials, upgrade from wood to stone, iron, diamond and netherite, and tools wear out with use.
