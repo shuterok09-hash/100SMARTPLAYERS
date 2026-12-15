@@ -38,7 +38,7 @@ public final class NpcLiveMaintenanceService {
 
         NpcLootCollection.materializePendingDrops(level, npc.blockPosition(), profile, data);
         if (!npc.isSmartPlayersEquipmentInitialized()) {
-            LiveNpcBrain.restoreEquipment(npc, profile);
+            NpcEquipmentService.restoreEquipment(npc, profile);
         }
 
         NpcStrategicPlanner.refresh(profile, now);
