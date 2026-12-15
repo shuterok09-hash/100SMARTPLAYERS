@@ -551,6 +551,8 @@ public final class ModGameTests {
     private static void verifyLootOverflow(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dropPosition = helper.absolutePos(new BlockPos(2, 1, 2));
+        level.setBlock(dropPosition.below(), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(dropPosition, Blocks.AIR.defaultBlockState(), 3);
         NpcProfile profile = new NpcProfile("loot-overflow-test", "Overflow", -1,
                 dropPosition.getX(), dropPosition.getY(), dropPosition.getZ());
         profile.addItem("minecraft:oak_log", NpcProfile.INVENTORY_SLOTS * 64);
@@ -564,13 +566,17 @@ public final class ModGameTests {
                         && profile.countItem("minecraft:raw_iron") == 0,
                 "overflowing loot was inserted into a full inventory");
         net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
-                dropPosition.getX() - 2.0D, dropPosition.getY() - 2.0D, dropPosition.getZ() - 2.0D,
-                dropPosition.getX() + 3.0D, dropPosition.getY() + 3.0D, dropPosition.getZ() + 3.0D);
+                dropPosition.getX() + 0.1D, dropPosition.getY() + 0.1D, dropPosition.getZ() + 0.1D,
+                dropPosition.getX() + 0.9D, dropPosition.getY() + 0.9D, dropPosition.getZ() + 0.9D);
         long dropped = level.getEntitiesOfClass(ItemEntity.class, bounds,
                 item -> item.isAlive() && (item.getItem().is(Items.DIAMOND)
                         || item.getItem().is(Items.RAW_IRON))).stream()
                 .mapToLong(item -> item.getItem().getCount()).sum();
-        require(dropped == 4L, "full inventory loot was not dropped into the world");
+        require(dropped == 4L, "full inventory loot was not dropped into the world; expected=4, found="
+                + dropped + ", nearby=" + level.getEntitiesOfClass(ItemEntity.class, bounds).stream()
+                        .map(item -> BuiltInRegistries.ITEM.getKey(item.getItem().getItem())
+                                + "x" + item.getItem().getCount() + "@" + item.position())
+                        .toList());
 
         BlockPos farmCenter = helper.absolutePos(new BlockPos(7, 1, 2));
         BlockPos farmland = farmCenter.below();
