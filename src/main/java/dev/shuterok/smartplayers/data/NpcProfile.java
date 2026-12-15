@@ -56,6 +56,11 @@ public final class NpcProfile {
     /** Dimension containing the NPC's home and its persistent facilities. */
     public String homeDimensionId = "";
     public long coins;
+    /** Current savings objective, e.g. starter_home, warehouse, smithy or nether_kit. */
+    public String economicGoal = "survival_reserve";
+    public long economicGoalTargetCoins;
+    public long economicReserveCoins = 5L;
+    public long economicPlanUpdatedTick;
     /** Persistent vanilla-style total experience points; levels are derived from this value. */
     public long experiencePoints;
     public long lastSimTick;

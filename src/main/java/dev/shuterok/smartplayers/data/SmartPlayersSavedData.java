@@ -84,6 +84,10 @@ public final class SmartPlayersSavedData extends SavedData {
     public final Map<Long, AuctionListing> auction = new LinkedHashMap<>();
     /** Serialized item stacks reserved for players whose inventory was full at delivery time. */
     public final Map<String, List<String>> mailboxes = new LinkedHashMap<>();
+    /** Completed trade, cancellation and expiration notices delivered when a player opens /ah mailbox. */
+    public final Map<String, List<String>> mailboxMessages = new LinkedHashMap<>();
+    /** Persistent rolling supply/demand history by item registry id. */
+    public final Map<String, NpcMarketStat> marketStats = new LinkedHashMap<>();
     public final Map<String, NpcClan> clans = new LinkedHashMap<>();
     public final Map<String, String> playerClans = new LinkedHashMap<>();
     public final Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();
@@ -153,7 +157,17 @@ public final class SmartPlayersSavedData extends SavedData {
     public void addNpcCoins(String npcUuid, long amount) {
         NpcProfile profile = profiles.get(npcUuid);
         if (profile == null || amount <= 0L) return;
-        profile.coins = saturatingAdd(profile.coins, amount, Long.MAX_VALUE / 2L);
+        long settlementTax = amount / 20L;
+        long personalCredit = amount - settlementTax;
+        profile.coins = saturatingAdd(profile.coins, personalCredit, Long.MAX_VALUE / 2L);
+        NpcClan clan = profile.clanId == null || profile.clanId.isBlank()
+                ? null : clans.get(profile.clanId);
+        if (clan != null && settlementTax > 0L) {
+            clan.treasury = saturatingAdd(clan.treasury, settlementTax, Long.MAX_VALUE / 2L);
+        } else {
+            // Unaffiliated NPCs retain the full reward rather than burning coins into nowhere.
+            profile.coins = saturatingAdd(profile.coins, settlementTax, Long.MAX_VALUE / 2L);
+        }
         setDirty();
     }
 
@@ -189,8 +203,18 @@ public final class SmartPlayersSavedData extends SavedData {
     }
 
     public long createListing(String sellerUuid, String sellerName, String stackData, long price) {
+        return createListing(sellerUuid, sellerName, stackData, price, 0L, 0L, "", 0L);
+    }
+
+    public long createListing(String sellerUuid, String sellerName, String stackData, long price,
+                              long now, long lifetimeTicks, String sellerClanId, long listingFeePaid) {
+        if (sellerUuid == null || sellerUuid.isBlank() || stackData == null || stackData.isBlank()
+                || price <= 0L) return -1L;
         long id = nextListingId++;
-        auction.put(id, new AuctionListing(id, sellerUuid, sellerName, stackData, price));
+        long expiresAt = lifetimeTicks > 0L
+                ? saturatingAdd(Math.max(0L, now), lifetimeTicks, Long.MAX_VALUE / 2L) : 0L;
+        auction.put(id, new AuctionListing(id, sellerUuid, sellerName, stackData, price,
+                now, expiresAt, sellerClanId, listingFeePaid));
         setDirty();
         return id;
     }
@@ -232,6 +256,28 @@ public final class SmartPlayersSavedData extends SavedData {
         inbox.set(index, serializedStack);
         setDirty();
         return true;
+    }
+
+    public boolean addMailboxMessage(String ownerUuid, String message) {
+        if (ownerUuid == null || ownerUuid.isBlank() || message == null || message.isBlank()) return false;
+        List<String> inbox = mailboxMessages.computeIfAbsent(ownerUuid, ignored -> new ArrayList<>());
+        if (inbox.size() >= 128) return false;
+        String clean = message.length() > 240 ? message.substring(0, 240) : message;
+        inbox.add(clean);
+        setDirty();
+        return true;
+    }
+
+    public List<String> mailboxMessages(String ownerUuid) {
+        List<String> messages = mailboxMessages.get(ownerUuid);
+        return messages == null ? List.of() : List.copyOf(messages);
+    }
+
+    public List<String> drainMailboxMessages(String ownerUuid) {
+        List<String> messages = mailboxMessages.remove(ownerUuid);
+        if (messages == null || messages.isEmpty()) return List.of();
+        setDirty();
+        return List.copyOf(messages);
     }
 
     public NpcClan createNpcClan(String name, String leaderUuid, int x, int y, int z, long tick) {
@@ -569,6 +615,8 @@ public final class SmartPlayersSavedData extends SavedData {
         snapshot.wallets = wallets;
         snapshot.auction = auction;
         snapshot.mailboxes = mailboxes;
+        snapshot.mailboxMessages = mailboxMessages;
+        snapshot.marketStats = marketStats;
         snapshot.clans = clans;
         snapshot.playerClans = playerClans;
         snapshot.pendingPlayerInvites = pendingPlayerInvites;
@@ -599,6 +647,14 @@ public final class SmartPlayersSavedData extends SavedData {
                         }
                     });
                 }
+                if (snapshot.mailboxMessages != null) {
+                    snapshot.mailboxMessages.forEach((owner, messages) -> {
+                        if (owner != null && !owner.isBlank() && messages != null) {
+                            data.mailboxMessages.put(owner, new ArrayList<>(messages));
+                        }
+                    });
+                }
+                if (snapshot.marketStats != null) data.marketStats.putAll(snapshot.marketStats);
                 if (snapshot.clans != null) data.clans.putAll(snapshot.clans);
                 if (snapshot.playerClans != null) data.playerClans.putAll(snapshot.playerClans);
                 if (snapshot.pendingPlayerInvites != null) data.pendingPlayerInvites.putAll(snapshot.pendingPlayerInvites);
@@ -786,6 +842,34 @@ public final class SmartPlayersSavedData extends SavedData {
             profile.coins = Math.max(0L, Math.min(profile.coins, Long.MAX_VALUE / 2L));
         }
 
+        mailboxMessages.entrySet().removeIf(entry -> entry.getKey() == null || entry.getKey().isBlank()
+                || entry.getValue() == null);
+        mailboxMessages.values().forEach(messages -> {
+            messages.removeIf(message -> message == null || message.isBlank());
+            while (messages.size() > 128) messages.remove(0);
+        });
+        marketStats.entrySet().removeIf(entry -> entry.getKey() == null || entry.getKey().isBlank()
+                || entry.getValue() == null);
+        for (NpcMarketStat stat : marketStats.values()) {
+            stat.supplyUnits = Math.max(0L, Math.min(1_000_000_000L, stat.supplyUnits));
+            stat.demandUnits = Math.max(0L, Math.min(1_000_000_000L, stat.demandUnits));
+            stat.tradedUnits = Math.max(0L, Math.min(1_000_000_000L, stat.tradedUnits));
+            stat.lastUpdatedTick = Math.max(0L, stat.lastUpdatedTick);
+            stat.lastTradeTick = Math.max(0L, stat.lastTradeTick);
+        }
+        auction.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null
+                || entry.getValue().sellerUuid == null || entry.getValue().sellerUuid.isBlank()
+                || entry.getValue().stackData == null || entry.getValue().stackData.isBlank()
+                || entry.getValue().price <= 0L);
+        for (Map.Entry<Long, AuctionListing> entry : auction.entrySet()) {
+            AuctionListing listing = entry.getValue();
+            listing.id = entry.getKey();
+            if (listing.sellerName == null || listing.sellerName.isBlank()) listing.sellerName = "Unknown";
+            if (listing.sellerClanId == null) listing.sellerClanId = "";
+            listing.createdAtTick = Math.max(0L, listing.createdAtTick);
+            listing.expiresAtTick = Math.max(0L, listing.expiresAtTick);
+            listing.listingFeePaid = Math.max(0L, listing.listingFeePaid);
+        }
         clans.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
         for (Map.Entry<String, NpcClan> entry : clans.entrySet()) {
             NpcClan clan = entry.getValue();
@@ -905,6 +989,8 @@ public final class SmartPlayersSavedData extends SavedData {
         Map<String, Long> wallets = new LinkedHashMap<>();
         Map<Long, AuctionListing> auction = new LinkedHashMap<>();
         Map<String, List<String>> mailboxes = new LinkedHashMap<>();
+        Map<String, List<String>> mailboxMessages = new LinkedHashMap<>();
+        Map<String, NpcMarketStat> marketStats = new LinkedHashMap<>();
         Map<String, NpcClan> clans = new LinkedHashMap<>();
         Map<String, String> playerClans = new LinkedHashMap<>();
         Map<String, String> pendingPlayerInvites = new LinkedHashMap<>();

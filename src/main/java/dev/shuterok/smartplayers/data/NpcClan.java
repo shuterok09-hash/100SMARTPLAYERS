@@ -15,6 +15,10 @@ public final class NpcClan {
     public long createdAt;
     public long treasury;
     public int territoryRadius = 96;
+    /** Items available in the clan's shared warehouse when member chunks are unloaded. */
+    public Map<String, Integer> sharedInventory = new LinkedHashMap<>();
+    /** Bilateral settlement trade trust, keyed by partner clan id and clamped to 0..100. */
+    public Map<String, Integer> tradeRelations = new LinkedHashMap<>();
     public Set<String> npcMembers = new LinkedHashSet<>();
     public Set<String> playerMembers = new LinkedHashSet<>();
 
