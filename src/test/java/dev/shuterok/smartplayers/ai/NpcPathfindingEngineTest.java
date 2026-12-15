@@ -80,6 +80,22 @@ class NpcPathfindingEngineTest {
     }
 
     @Test
+    void farmerFoodReserveCanInterruptResourceWorkForEmergencyGroundPickup() {
+        NpcProfile profile = new NpcProfile("farmer", "Farmer", -1, 0, 64, 0);
+        profile.profession = "farmer";
+        profile.activeTask = "resource_gather";
+        profile.hunger = 70;
+        profile.addItem("minecraft:bread", 3);
+
+        assertTrue(NpcPathfindingEngine.mayCollectItemsNow(profile),
+                "farmer must be allowed to pick up emergency food before its four-item reserve is met");
+
+        profile.addItem("minecraft:bread", 1);
+        assertFalse(NpcPathfindingEngine.mayCollectItemsNow(profile),
+                "pickup must stop interrupting resource work after the farmer reserve is met");
+    }
+
+    @Test
     void missingTaskStateDefaultsToIdleButNullProfileIsRejected() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
         profile.activeTask = null;
