@@ -893,6 +893,30 @@ public final class ModGameTests {
                             + ", reason=" + selection.reason());
             require(level.getBlockState(trunk).is(Blocks.OAK_LOG),
                     "preview or selection changed the tree before the harvesting action began");
+
+            // Repeat with a one-block elevation change. The tree is beside flat ground,
+            // so the valid worksite is the adjacent standing cell rather than the log itself.
+            level.setBlock(trunk.above(2), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(trunk.above(), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(trunk, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(trunkBase, Blocks.AIR.defaultBlockState(), 3);
+            BlockPos lowerTreeBase = origin.offset(5, 1, 0);
+            level.setBlock(lowerTreeBase, Blocks.DIRT.defaultBlockState(), 3);
+            BlockPos lowerTree = lowerTreeBase.above();
+            level.setBlock(lowerTree, Blocks.OAK_LOG.defaultBlockState(), 3);
+            level.setBlock(lowerTree.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+            npc.setTargetLog(null);
+            npc.setNextResourceSearch(level.getGameTime());
+
+            NpcResourceTargetPlanner.Selection lowerSelection = NpcResourceTargetPlanner.select(
+                    level, npc, profile, data, level.getGameTime(), "resource_gather");
+            require(!lowerSelection.handled(),
+                    "resource planner unexpectedly deferred a valid one-block-high tree: "
+                            + lowerSelection.reason());
+            require(lowerTree.equals(lowerSelection.target()),
+                    "resource planner did not select the tree one block above the NPC; target="
+                            + lowerSelection.target() + ", expected=" + lowerTree
+                            + ", reason=" + lowerSelection.reason());
         } finally {
             npc.discard();
             data.profiles.remove(profile.uuid);
