@@ -443,8 +443,7 @@ public final class NpcNetherExpedition {
             return true;
         }
         if (profile.countItem("minecraft:netherite_scrap") >= 4
-                && profile.countItem("minecraft:gold_ingot") >= 4
-                && profile.countItem("minecraft:netherite_upgrade_smithing_template") > 0) return true;
+                && profile.countItem("minecraft:gold_ingot") >= 4) return true;
         long started = readLong(profile, STARTED, level.getGameTime());
         return level.getGameTime() - started >= MAX_EXCURSION_TICKS;
     }

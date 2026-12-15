@@ -16,7 +16,8 @@ public final class NpcLootTable {
         if (blockId == null || blockId.isBlank() || random == null) return Map.of();
         String path = blockId.substring(blockId.indexOf(':') + 1);
 
-        if ("ancient_debris".equals(path)) return Map.of("minecraft:netherite_scrap", 1);
+        // Ancient debris is the block drop; vanilla smelting in the home furnace
+        // is the only path that turns it into netherite scrap.
         if ("gravel".equals(path)) {
             return random.nextFloat() < 0.10F
                     ? Map.of("minecraft:flint", 1) : Map.of("minecraft:gravel", 1);

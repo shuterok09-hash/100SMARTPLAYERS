@@ -106,8 +106,7 @@ public final class NpcRecipeCrafting {
                 && profile.equippedTool.contains(":diamond_"))
                 || java.util.stream.Stream.of(profile.helmet, profile.chestplate,
                         profile.leggings, profile.boots).anyMatch(id -> id != null && id.contains("diamond_"));
-        if (hasDiamondGear && profile.countItem("minecraft:netherite_upgrade_smithing_template") > 0
-                && profile.countItem("minecraft:netherite_scrap") >= 4
+        if (hasDiamondGear && profile.countItem("minecraft:netherite_scrap") >= 4
                 && profile.countItem("minecraft:gold_ingot") >= 4
                 && profile.countItem("minecraft:netherite_ingot") == 0) {
             List<ItemStack> grid = emptyGrid();
