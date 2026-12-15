@@ -488,8 +488,8 @@ public final class LiveNpcBrain {
                             : findNearestLog(level, npc, npc.blockPosition());
                 }
             }
-            BlockPos debrisTarget = getOrFindAncientDebrisTarget(
-                    level, npc, npc.blockPosition(), profile);
+            BlockPos debrisTarget = "strategic_progression".equals(selectedTask) ? null
+                    : getOrFindAncientDebrisTarget(level, npc, npc.blockPosition(), profile);
             if (debrisTarget != null) {
                 if (npc.blockPosition().getY() > debrisTarget.getY()) {
                     NetherDescentStep descent = findSafeNetherDescentStep(
@@ -527,10 +527,12 @@ public final class LiveNpcBrain {
                     target = debrisTarget;
                 }
             }
-            if (target == null && NpcRecipeCrafting.needsSugarCane(profile)) {
+            if (target == null && !"strategic_progression".equals(selectedTask)
+                    && NpcRecipeCrafting.needsSugarCane(profile)) {
                 target = findNearestSugarCane(level, npc, npc.blockPosition());
             }
-            if (target == null && NpcRecipeCrafting.needsObsidian(profile)
+            if (target == null && !"strategic_progression".equals(selectedTask)
+                    && NpcRecipeCrafting.needsObsidian(profile)
                     && NpcToolCrafting.canMineObsidian(profile.equippedTool)) {
                 target = findNearestObsidian(level, npc.blockPosition());
             }
@@ -538,7 +540,8 @@ public final class LiveNpcBrain {
                     && NpcToolCrafting.canMineStone(profile.equippedTool)) {
                 target = findNearestOre(level, npc, npc.blockPosition(), profile);
             }
-            if (target == null && NpcRecipeCrafting.needsDiamonds(profile)) {
+            if (target == null && !"strategic_progression".equals(selectedTask)
+                    && NpcRecipeCrafting.needsDiamonds(profile)) {
                 if (NpcToolCrafting.canMineDiamondOre(profile.equippedTool)) {
                     target = findNearestOre(level, npc, npc.blockPosition(), profile);
                 } else if (NpcRecipeCrafting.needsIronOreForDiamondPickaxe(profile)
@@ -550,16 +553,19 @@ public final class LiveNpcBrain {
                     && NpcToolCrafting.canMineStone(profile.equippedTool)) {
                 target = findNearestStone(level, npc, npc.blockPosition());
             }
-            if (target == null) target = NpcNetherExpedition.findPortalMaterialTarget(
+            if (target == null && !"strategic_progression".equals(selectedTask))
+                target = NpcNetherExpedition.findPortalMaterialTarget(
                     level, npc.blockPosition(), profile, SEARCH_RADIUS);
-            if (target == null) target = "miner".equals(profile.profession)
+            if (target == null && !"strategic_progression".equals(selectedTask)) target = "miner".equals(profile.profession)
                     && NpcToolCrafting.isPickaxe(profile.equippedTool)
                     ? findNearestOre(level, npc, npc.blockPosition(), profile) : null;
-            if (target == null && NpcToolCrafting.isPickaxe(profile.equippedTool)
+            if (target == null && !"strategic_progression".equals(selectedTask)
+                    && NpcToolCrafting.isPickaxe(profile.equippedTool)
                     && NpcSettlementBuilder.needsConstructionStone(profile)) {
                 target = findNearestStone(level, npc, npc.blockPosition());
             }
-            if (target == null) target = findNearestLog(level, npc, npc.blockPosition());
+            if (target == null && !"strategic_progression".equals(selectedTask))
+                target = findNearestLog(level, npc, npc.blockPosition());
             npc.setNextResourceSearch(level.getGameTime() + 100L);
             npc.setTargetLog(target);
         }
@@ -999,7 +1005,9 @@ public final class LiveNpcBrain {
             if (NpcNetherExpedition.needsFlint(profile) && state.is(Blocks.GRAVEL)) return true;
             return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
         }
-        return state.is(BlockTags.LOGS);
+        return state.is(BlockTags.LOGS)
+                && (!NpcStrategicPlanner.hasIronArmorGoal(profile)
+                    || NpcStrategicPlanner.needsWoodForPickaxe(profile));
     }
 
     private static BlockPos findNearestOre(ServerLevel level, SmartPlayerEntity npc,
