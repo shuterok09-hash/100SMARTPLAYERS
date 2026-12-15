@@ -1577,8 +1577,9 @@ public final class LiveNpcBrain {
 
         if (target == null) return false;
         if (target.distanceToSqr(npc) > 2.25D) {
-            moveToEntityIfNeeded(npc, target, 1.05D);
-            if (npc.isNavigationStuck(target.blockPosition(), now)) {
+            NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToEntity(
+                    level, npc, profile, target, 1.05D);
+            if (route == NpcPathfindingEngine.NavigationResult.BLOCKED) {
                 npc.getNavigation().stop();
                 npc.resetNavigationProgress();
                 npc.setPickupTarget(null);

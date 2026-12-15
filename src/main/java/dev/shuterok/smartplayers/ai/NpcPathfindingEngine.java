@@ -102,8 +102,13 @@ public final class NpcPathfindingEngine {
         if (level == null || npc == null || profile == null || target == null || !level.hasChunkAt(target)) {
             return NavigationResult.BLOCKED;
         }
+        if (!target.equals(npc.getPathfindingGoal())) {
+            npc.getNavigation().stop();
+            npc.setPathfindingGoal(target);
+        }
         if (npc.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D,
                 target.getZ() + 0.5D) <= 6.25D) {
+            npc.getNavigation().stop();
             npc.getLookControl().setLookAt(target.getX() + 0.5D, target.getY() + 0.5D,
                     target.getZ() + 0.5D);
             return NavigationResult.ARRIVED;
@@ -117,7 +122,12 @@ public final class NpcPathfindingEngine {
                 || !target.isAlive() || target.getItem().isEmpty()) {
             return NavigationResult.BLOCKED;
         }
+        if (!target.blockPosition().equals(npc.getPathfindingGoal())) {
+            npc.getNavigation().stop();
+            npc.setPathfindingGoal(target.blockPosition());
+        }
         if (target.distanceToSqr(npc) <= 2.25D) {
+            npc.getNavigation().stop();
             npc.getLookControl().setLookAt(target.getX(), target.getY() + 0.2D, target.getZ());
             return NavigationResult.ARRIVED;
         }
@@ -135,8 +145,15 @@ public final class NpcPathfindingEngine {
         if (level == null || npc == null || profile == null || target == null) {
             return NavigationResult.BLOCKED;
         }
+        if (!target.equals(npc.getPathfindingGoal())) {
+            npc.getNavigation().stop();
+            npc.setPathfindingGoal(target);
+        }
         double distance = npc.distanceToSqr(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
-        if (distance <= 2.25D) return NavigationResult.ARRIVED;
+        if (distance <= 2.25D) {
+            npc.getNavigation().stop();
+            return NavigationResult.ARRIVED;
+        }
 
         if (Math.abs(target.getX() - npc.blockPosition().getX()) > SEARCH_HORIZONTAL
                 || Math.abs(target.getZ() - npc.blockPosition().getZ()) > SEARCH_HORIZONTAL

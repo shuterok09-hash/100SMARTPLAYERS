@@ -745,7 +745,7 @@ public final class ModGameTests {
             }
         }
 
-        BlockPos npcFloor = origin.offset(-3, 0, 0);
+        BlockPos npcFloor = origin.offset(-1, 0, 0);
         BlockPos lowerLeaves = origin.offset(0, 1, 0);
         BlockPos upperLeaves = origin.offset(0, 2, 0);
         BlockPos log = origin.offset(4, 1, 0);
@@ -765,7 +765,7 @@ public final class ModGameTests {
         npc.setUUID(UUID.fromString(profile.uuid));
         npc.initializeProfile("Route Test", -1);
         npc.setSmartPlayersEquipmentInitialized(true);
-        npc.setMainHandItem(new ItemStack(Items.IRON_AXE));
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
         npc.snapTo(npcFloor.getX() + 0.5D, floorY + 1.0D, npcFloor.getZ() + 0.5D, 0.0F, 0.0F);
         require(level.addFreshEntity(npc), "server rejected navigation-test NPC");
 
