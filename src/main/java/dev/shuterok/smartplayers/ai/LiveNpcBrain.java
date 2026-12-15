@@ -220,26 +220,27 @@ public final class LiveNpcBrain {
         boolean needsStable = atHomeDimension && stableWork != null
                 && level.hasChunkAt(stableWork) && NpcStableManager.canWork(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
-        String selectedTask = NpcTaskPlanner.select(profile, now,
-                new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
-                new NpcTaskPlanner.Candidate("nether_expedition",
+        NpcDecisionController.Decision goalDecision = NpcDecisionController.decide(profile, now,
+                new NpcDecisionController.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
+                new NpcDecisionController.Candidate("nether_expedition",
                         NpcNetherExpedition.needsExecution(level, profile) ? 138 : -1),
-                new NpcTaskPlanner.Candidate("construction",
+                new NpcDecisionController.Candidate("construction",
                         atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
-                new NpcTaskPlanner.Candidate("starter_home", needsStarterHome ? 94 : -1),
-                new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
-                new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
-                new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
-                new NpcTaskPlanner.Candidate("strategic_progression",
+                new NpcDecisionController.Candidate("starter_home", needsStarterHome ? 94 : -1),
+                new NpcDecisionController.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
+                new NpcDecisionController.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
+                new NpcDecisionController.Candidate("smelting", needsSmelting ? 72 : -1),
+                new NpcDecisionController.Candidate("strategic_progression",
                         NpcStrategicPlanner.liveTaskPriority(level, profile)),
-                new NpcTaskPlanner.Candidate("crafting", needsCrafting ? 70 : -1),
-                new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
-                new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
-                new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
-                new NpcTaskPlanner.Candidate("stable", needsStable ? 38 : -1),
-                new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
-                new NpcTaskPlanner.Candidate("explore", 1));
+                new NpcDecisionController.Candidate("crafting", needsCrafting ? 70 : -1),
+                new NpcDecisionController.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
+                new NpcDecisionController.Candidate("enchanting", needsEnchanting ? 52 : -1),
+                new NpcDecisionController.Candidate("facility_build", needsFacility ? 44 : -1),
+                new NpcDecisionController.Candidate("stable", needsStable ? 38 : -1),
+                new NpcDecisionController.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
+                new NpcDecisionController.Candidate("explore", 1));
+        String selectedTask = goalDecision.taskId();
 
         if ("nether_expedition".equals(selectedTask)
                 && NpcNetherExpedition.needsExecution(level, profile)) {
