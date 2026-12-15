@@ -252,7 +252,7 @@ public final class LiveNpcBrain {
 
         if ("construction".equals(selectedTask) && atHomeDimension
                 && (NpcHouseBuilder.isConstructing(profile) || NpcSettlementBuilder.isConstructing(profile))) {
-            handleConstructionWork(level, npc, profile, data);
+            NpcActionExecutor.executeConstructionTask(level, npc, profile, data, now);
             return;
         }
 
@@ -316,7 +316,7 @@ public final class LiveNpcBrain {
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0) {
             NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
             if (NpcHouseBuilder.isConstructing(profile)) {
-                handleConstructionWork(level, npc, profile, data);
+                NpcActionExecutor.executeConstructionTask(level, npc, profile, data, now);
                 return;
             }
         }
@@ -325,7 +325,7 @@ public final class LiveNpcBrain {
                 && !NpcSettlementBuilder.nextFacilityId(profile).isBlank()) {
             NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
             if (NpcSettlementBuilder.isConstructing(profile)) {
-                handleConstructionWork(level, npc, profile, data);
+                NpcActionExecutor.executeConstructionTask(level, npc, profile, data, now);
                 return;
             }
         }
@@ -557,54 +557,7 @@ public final class LiveNpcBrain {
             profile.lastAction = "could not harvest " + blockId + "; searching for another resource";
         }
         npc.setTargetLog(null);
-        // Mining is a completed subtask, not a reason to idle for the old search interval.
-        npc.setNextResourceSearch(level.getGameTime() + 1L);
-    }
-
-
-    /**
-     * The NPC must physically reach the work site. It then clears a handful of natural
-     * obstacles or places a handful of blocks; it never completes a structure in one tick.
-     */
-    private static void handleConstructionWork(ServerLevel level, SmartPlayerEntity npc,
-                                                NpcProfile profile, SmartPlayersSavedData data) {
-        BlockPos work = NpcHouseBuilder.isConstructing(profile)
-                ? NpcHouseBuilder.workPosition(profile)
-                : NpcSettlementBuilder.workPosition(profile);
-        if (work == null) {
-            NpcTaskPlanner.fail(profile, level.getGameTime());
-            return;
-        }
-
-        double distance = npc.distanceToSqr(work.getX() + 0.5D, work.getY(), work.getZ() + 0.5D);
-        if (distance > 4.0D) {
-            moveToPositionIfNeeded(npc, work, 1.0D);
-            if (npc.isNavigationStuck(work, level.getGameTime())) {
-                npc.getNavigation().stop();
-                npc.resetNavigationProgress();
-                profile.lastAction = "finding another approach to the construction site";
-                NpcTaskPlanner.fail(profile, level.getGameTime());
-                data.changed();
-            } else {
-                NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
-            }
-            return;
-        }
-
-        npc.getNavigation().stop();
-        npc.resetNavigationProgress();
-        int previousProgress = NpcConstructionManager.progress(profile);
-        int previousClearingProgress = profile.constructionClearingProgress;
-        String previousPhase = NpcConstructionManager.phase(profile);
-        if (NpcHouseBuilder.isConstructing(profile)) {
-            NpcHouseBuilder.buildNextLive(level, npc.blockPosition(), profile);
-        } else {
-            NpcSettlementBuilder.buildNextLive(level, npc.blockPosition(), profile);
-        }
-        boolean progressed = previousProgress != NpcConstructionManager.progress(profile)
-                || previousClearingProgress != profile.constructionClearingProgress
-                || !previousPhase.equals(NpcConstructionManager.phase(profile));
-        if (progressed) NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+        // Mining is a completed subtask, not a reason to idle for the old search intervaw(profile, level.getGameTime(), 1_200L);
         data.changed();
     }
 
