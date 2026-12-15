@@ -38,7 +38,7 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 - Nether travel waypoints are checked against loaded terrain, the ±120 NPC coordinate envelope, lava and fluids, magma/fire, safe floor/headroom, nearby hostile mobs and biome risk. Structure searches are bounded to the Nether travel envelope; they do not scan outside the map or request chunks beyond it.
 - Fortresses and bastions are queried through vanilla structure data. NPCs search loaded structure sections and loot genuine structure chests using their vanilla loot tables. Piglin bartering uses a real gold-ingot item entity and the Piglin's vanilla pickup/barter behavior.
 - Nether miners can descend safely toward ancient debris, process it through vanilla smelting, craft netherite ingots from scrap and gold using the vanilla recipe manager, and upgrade diamond equipment at a real smithing table using a real template and ingot. Live combat uses real hostile entities and vanilla bow/arrow projectiles.
-- NPC enchanting uses an actual enchanting table, 15 bookshelves, three lapis lazuli and three experience levels. Vanilla enchantment selection is retained; professions prioritize the equipment most useful to their role. Enchanted books are stored as real component-bearing ItemStacks and applied through the NPC smithy.
+- NPCs prepare an enchanting hall from real materials: they gather sugar cane and leather, craft paper and books at a real crafting station through the loaded vanilla recipe manager, turn their actual wood planks and books into all 15 bookshelves, and craft the enchanting table from the vanilla diamond/obsidian/book recipe. The hall builder consumes all 15 shelves and the crafted table (not an outdated eight-shelf budget). NPC enchanting then uses the real table, three lapis lazuli and three experience levels. Vanilla enchantment selection is retained; professions prioritize the equipment most useful to their role. Enchanted books are stored as real component-bearing ItemStacks and applied through the NPC smithy.
 - Anvils support compatible enchanted books, equipment merging and material-backed repair. Enchantments, item components and durability are serialized with the actual ItemStack data and retained through save/load and death-drop handling.
 
 ### Groups, relations and clans
@@ -92,8 +92,9 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
   /sp map sync
 
 ## Tests
-JUnit 5 tests cover inventory accounting, food/profession classification, independent group and clan membership, symmetric bounded relationships, hostile clan diplomacy, Unicode clan names, independent clan seeding, End exclusion, Nether expedition readiness, bounded structure-search radius and biome-risk routing.
+JUnit 5 tests cover inventory accounting, food/profession classification, independent group and clan membership, symmetric bounded relationships, hostile clan diplomacy, Unicode clan names, independent clan seeding, End exclusion, Nether expedition readiness, bounded structure-search radius and biome-risk routing. NeoForge GameTests cover the vanilla paper/book/bookshelf/enchanting-table recipe chain and full hall material consumption, enchanting, anvil repair for wooden and stone tools, Nether portal construction, structure bounds, Piglin barter, safe ancient-debris descent, combat and death/respawn recovery.
 Run: ./gradlew test
+Full CI: ./gradlew clean build && ./gradlew runGameTestServer
 
 ## Development status
 This is an actively developed project. Stage 2 now has integrated Nether travel, vanilla structure/loot interactions, enchanting and equipment progression, but it remains a development build. Validate it in a backup world and run long-duration tests for portal recovery, deaths, chunk unload/reload and NPC population stability before treating it as release-ready.
