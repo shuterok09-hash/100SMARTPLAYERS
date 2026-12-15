@@ -72,6 +72,24 @@ class NpcStrategicPlannerTest {
     }
 
     @Test
+    void collectedIronIsActuallyCraftedIntoTheCompleteArmorSet() {
+        NpcProfile profile = furnishedMiner();
+        NpcStrategicPlanner.refresh(profile, 10);
+        profile.addItem("minecraft:iron_ingot", 24);
+
+        assertTrue(NpcArmorCrafting.craftBestArmor(profile));
+        assertEquals("minecraft:iron_helmet", profile.helmet);
+        assertEquals("minecraft:iron_chestplate", profile.chestplate);
+        assertEquals("minecraft:iron_leggings", profile.leggings);
+        assertEquals("minecraft:iron_boots", profile.boots);
+        assertEquals(0, profile.countItem("minecraft:iron_ingot"));
+        assertEquals(0, NpcArmorCrafting.missingIronIngots(profile));
+
+        NpcStrategicPlanner.refresh(profile, 20);
+        assertFalse(NpcStrategicPlanner.hasIronArmorGoal(profile));
+    }
+
+    @Test
     void longTermGoalSurvivesCompletionOfIndividualShortTasks() {
         NpcProfile profile = furnishedMiner();
         NpcStrategicPlanner.refresh(profile, 10);
