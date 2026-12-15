@@ -525,8 +525,11 @@ public final class NpcNetherExpedition {
                 return false;
             }
 
+            double originX = origin.getX() + 0.5D;
+            double originZ = origin.getZ() + 0.5D;
             boolean chooseFortress = fortress != null && (bastion == null
-                    || fortress.distToCenterSqr(origin) <= bastion.distToCenterSqr(origin));
+                    || fortress.distToCenterSqr(originX, origin.getY(), originZ)
+                    <= bastion.distToCenterSqr(originX, origin.getY(), originZ));
             target = chooseFortress ? fortress : bastion;
             targetType = chooseFortress ? "fortress" : "bastion_remnant";
             writePosition(profile, STRUCTURE_TARGET, target);
@@ -879,9 +882,11 @@ public final class NpcNetherExpedition {
         var feetState = level.getBlockState(feet);
         var headState = level.getBlockState(head);
         var floorState = level.getBlockState(floor);
-        return !feetState.blocksMotion() && !headState.blocksMotion()
+        return feetState.getCollisionShape(level, feet).isEmpty()
+                && headState.getCollisionShape(level, head).isEmpty()
                 && level.getFluidState(feet).isEmpty() && level.getFluidState(head).isEmpty()
-                && floorState.blocksMotion() && level.getFluidState(floor).isEmpty()
+                && floorState.isFaceSturdy(level, floor, Direction.UP)
+                && level.getFluidState(floor).isEmpty()
                 && !floorState.is(Blocks.MAGMA_BLOCK)
                 && !feetState.is(Blocks.FIRE) && !feetState.is(Blocks.SOUL_FIRE);
     }
