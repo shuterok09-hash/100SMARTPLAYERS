@@ -87,21 +87,21 @@ public record NpcVirtualGoalAvailability(
                 && NpcRecipeCrafting.canProgress(level, profile);
 
         List<NpcDecisionController.Candidate> candidates = List.of(
-                new NpcDecisionController.Candidate("food", needsFood ? 125 : -1),
-                new NpcDecisionController.Candidate("construction", constructionInProgress ? 105 : -1),
-                new NpcDecisionController.Candidate("starter_home", needsStarterHome ? 94 : -1),
-                new NpcDecisionController.Candidate("home_furnishing", needsFurnishing ? 82 : -1),
-                new NpcDecisionController.Candidate("house_upgrade", needsHouseUpgrade ? 62 : -1),
-                new NpcDecisionController.Candidate("smelting", needsSmelting ? 72 : -1),
+                NpcGoalPriorityPolicy.candidate("food", needsFood, profile),
+                NpcGoalPriorityPolicy.candidate("construction", constructionInProgress, profile),
+                NpcGoalPriorityPolicy.candidate("starter_home", needsStarterHome, profile),
+                NpcGoalPriorityPolicy.candidate("home_furnishing", needsFurnishing, profile),
+                NpcGoalPriorityPolicy.candidate("house_upgrade", needsHouseUpgrade, profile),
+                NpcGoalPriorityPolicy.candidate("smelting", needsSmelting, profile),
                 new NpcDecisionController.Candidate("strategic_progression",
                         chunkLoaded ? NpcStrategicPlanner.liveTaskPriority(level, profile)
                                 : NpcStrategicPlanner.virtualTaskPriority(profile)),
-                new NpcDecisionController.Candidate("crafting", needsCrafting ? 70 : -1),
-                new NpcDecisionController.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
-                new NpcDecisionController.Candidate("enchanting", needsEnchanting ? 52 : -1),
-                new NpcDecisionController.Candidate("facility_build", needsFacility ? 48 : -1),
-                new NpcDecisionController.Candidate("resource_gather", profile.hasInventorySpace() ? 34 : -1),
-                new NpcDecisionController.Candidate("explore", 1)
+                NpcGoalPriorityPolicy.candidate("crafting", needsCrafting, profile),
+                NpcGoalPriorityPolicy.candidate("equipment_work", needsEquipmentWork, profile),
+                NpcGoalPriorityPolicy.candidate("enchanting", needsEnchanting, profile),
+                NpcGoalPriorityPolicy.candidate("facility_build", needsFacility, profile),
+                NpcGoalPriorityPolicy.candidate("resource_gather", profile.hasInventorySpace(), profile),
+                NpcGoalPriorityPolicy.candidate("explore", true, profile)
         );
 
         return new NpcVirtualGoalAvailability(chunkLoaded, atHomeDimension, needsFood,
