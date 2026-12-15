@@ -93,9 +93,6 @@ public final class LiveNpcBrain {
             if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
             NpcFarming.workFarm(level, profile);
         }
-        if (atHomeDimension && "hunter".equals(profile.profession)) {
-            NpcStableManager.tick(level, profile);
-        }
         maintainHunger(level, npc, profile);
         long now = level.getGameTime();
         NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
@@ -178,6 +175,9 @@ public final class LiveNpcBrain {
         BlockPos craftingWork = NpcRecipeCrafting.workPosition(profile);
         boolean needsCrafting = atHomeDimension && craftingWork != null
                 && level.hasChunkAt(craftingWork) && NpcRecipeCrafting.canProgress(level, profile);
+        BlockPos stableWork = NpcStableManager.workPosition(profile);
+        boolean needsStable = atHomeDimension && stableWork != null
+                && level.hasChunkAt(stableWork) && NpcStableManager.canWork(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
@@ -193,6 +193,7 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("equipment_work", needsEquipmentWork ? 58 : -1),
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
+                new NpcTaskPlanner.Candidate("stable", needsStable ? 38 : -1),
                 new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
 
@@ -271,6 +272,32 @@ public final class LiveNpcBrain {
                 handleConstructionWork(level, npc, profile, data);
                 return;
             }
+        }
+
+        if ("stable".equals(selectedTask) && needsStable) {
+            double distance = npc.distanceToSqr(
+                    stableWork.getX() + 0.5D, stableWork.getY(), stableWork.getZ() + 0.5D);
+            if (distance > 4.0D) {
+                moveToPositionIfNeeded(npc, stableWork, 1.0D);
+                if (npc.isNavigationStuck(stableWork, now)) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    NpcTaskPlanner.fail(profile, now);
+                    profile.lastAction = "could not reach the animal stable";
+                } else {
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                }
+                return;
+            }
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            if (NpcStableManager.workAtStable(level, profile)) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
         }
 
         if ("crafting".equals(selectedTask) && needsCrafting) {
