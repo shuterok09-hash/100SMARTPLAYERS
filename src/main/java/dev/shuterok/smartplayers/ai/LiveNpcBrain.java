@@ -3,50 +3,25 @@ package dev.shuterok.smartplayers.ai;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
-import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
-import dev.shuterok.smartplayers.sim.NpcClanEngine;
-import dev.shuterok.smartplayers.sim.NpcConstructionManager;
 import dev.shuterok.smartplayers.sim.NpcToolCrafting;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
-import dev.shuterok.smartplayers.sim.NpcFarming;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcEnchantingProgression;
 import dev.shuterok.smartplayers.sim.NpcEquipmentProgression;
 import dev.shuterok.smartplayers.sim.NpcFurnaceProcessing;
 import dev.shuterok.smartplayers.sim.NpcRecipeCrafting;
-import dev.shuterok.smartplayers.sim.NpcShearingTask;
-import dev.shuterok.smartplayers.sim.NpcLootCollection;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcSettlementBuilder;
-import dev.shuterok.smartplayers.sim.NpcSurvivalNeeds;
-import dev.shuterok.smartplayers.sim.WorldBoundaryWalls;
-import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
-import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.monster.Monster;
-import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.SweetBerryBushBlock;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.pathfinder.Path;
 
 public final class LiveNpcBrain {
-    private static final int CHOP_TICKS = 6;
 
     private LiveNpcBrain() {
     }
