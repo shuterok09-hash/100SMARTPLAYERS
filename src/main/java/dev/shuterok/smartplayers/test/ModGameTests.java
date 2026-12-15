@@ -842,14 +842,13 @@ public final class ModGameTests {
         BlockPos origin = new BlockPos(900, floorY, 900);
         level.getChunkAt(origin);
 
-        // A bounded flat floor gives the NPC a valid start and clear adjacent approaches.
         for (int dx = -3; dx <= 7; dx++) {
             for (int dz = -3; dz <= 3; dz++) {
                 level.setBlock(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
             }
         }
 
-        // Two real one-block risers form a traversable route to the elevated worksite.
+        // Two one-block risers form a traversable route to a trunk two blocks above the NPC.
         level.setBlock(origin.offset(1, 1, 0), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(origin.offset(2, 2, 0), Blocks.STONE.defaultBlockState(), 3);
         BlockPos trunkBase = origin.offset(3, 2, 0);
@@ -879,10 +878,12 @@ public final class ModGameTests {
         require(level.addFreshEntity(npc), "server rejected raised-tree NPC");
 
         try {
-            NpcPathfindingEngine.RouteStep preview =
-                    NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk);
-            require(preview != null,
+            NpcPathfindingEngine.RoutePreview route =
+                    NpcPathfindingEngine.previewRoute(level, npc, profile, trunk);
+            require(route != null,
                     "A* could not find a worksite for a trunk two blocks above the NPC's starting level");
+            require(route.totalCost() > 0.0D && route.worksite() != null,
+                    "A* did not return a real worksite and route cost for the elevated trunk");
 
             NpcResourceTargetPlanner.Selection selection = NpcResourceTargetPlanner.select(
                     level, npc, profile, data, level.getGameTime(), "resource_gather");
@@ -895,40 +896,38 @@ public final class ModGameTests {
             require(level.getBlockState(trunk).is(Blocks.OAK_LOG),
                     "preview or selection changed the tree before the harvesting action began");
 
-            // Repeat with a one-block elevation change. The tree is beside flat ground,
-            // so the valid worksite is the adjacent standing cell rather than the log itself.
-            level.setBlock(trunk.above(2), Blocks.AIR.defaultBlockState(), 3);
-            level.setBlock(trunk.above(), Blocks.AIR.defaultBlockState(), 3);
-            level.setBlock(trunk, Blocks.AIR.defaultBlockState(), 3);
-            level.setBlock(trunkBase, Blocks.AIR.defaultBlockState(), 3);
-            BlockPos lowerTreeBase = origin.offset(5, 1, 0);
-            level.setBlock(lowerTreeBase, Blocks.DIRT.defaultBlockState(), 3);
-            BlockPos lowerTree = lowerTreeBase.above();
-            level.setBlock(lowerTree, Blocks.OAK_LOG.defaultBlockState(), 3);
-            level.setBlock(lowerTree.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
-            npc.setTargetLog(null);
-            npc.setNextResourceSearch(level.getGameTime());
-
-            NpcResourceTargetPlanner.Selection lowerSelection = NpcResourceTargetPlanner.select(
-                    level, npc, profile, data, level.getGameTime(), "resource_gather");
-            require(!lowerSelection.handled(),
-                    "resource planner unexpectedly deferred a valid one-block-high tree: "
-                            + lowerSelection.reason());
-            require(lowerTree.equals(lowerSelection.target()),
-                    "resource planner did not select the tree one block above the NPC; target="
-                            + lowerSelection.target() + ", expected=" + lowerTree
-                            + ", reason=" + lowerSelection.reason());
-
-            // Let the real entity tick, navigate and execute its harvesting action.
-            // At least one real log must enter the persistent inventory, and the NPC
-            // must not remain indefinitely parked beside the trunk without breaking it.
+            // The real entity tick must follow the ramp, reach an adjacent/top worksite,
+            // break the elevated trunk and collect its real drop.
             helper.runAfterDelay(220, () -> {
                 try {
                     require(profile.totalLogs() > 0,
-                            "NPC reached or selected the tree but did not collect any real logs; lastAction="
-                                    + profile.lastAction);
-                    require(!level.getBlockState(lowerTree).is(Blocks.OAK_LOG),
-                            "NPC did not harvest the selected tree block; lastAction=" + profile.lastAction);
+                            "NPC did not collect real logs from the elevated tree; lastAction="
+                                    + profile.lastAction + ", position=" + npc.blockPosition());
+                    require(!level.getBlockState(trunk).is(Blocks.OAK_LOG),
+                            "NPC did not break the selected elevated trunk; lastAction="
+                                    + profile.lastAction + ", position=" + npc.blockPosition());
+
+                    // Also verify a direct one-block height difference after the live harvest.
+                    level.setBlock(trunk.above(2), Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(trunk.above(), Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(trunk, Blocks.AIR.defaultBlockState(), 3);
+                    BlockPos lowerTreeBase = origin.offset(5, 1, 0);
+                    level.setBlock(lowerTreeBase, Blocks.DIRT.defaultBlockState(), 3);
+                    BlockPos lowerTree = lowerTreeBase.above();
+                    level.setBlock(lowerTree, Blocks.OAK_LOG.defaultBlockState(), 3);
+                    level.setBlock(lowerTree.above(), Blocks.OAK_LOG.defaultBlockState(), 3);
+                    npc.setTargetLog(null);
+                    npc.setNextResourceSearch(level.getGameTime());
+
+                    NpcResourceTargetPlanner.Selection lowerSelection = NpcResourceTargetPlanner.select(
+                            level, npc, profile, data, level.getGameTime(), "resource_gather");
+                    require(!lowerSelection.handled(),
+                            "resource planner unexpectedly deferred a valid one-block-high tree: "
+                                    + lowerSelection.reason());
+                    require(lowerTree.equals(lowerSelection.target()),
+                            "resource planner did not select the tree one block above the NPC; target="
+                                    + lowerSelection.target() + ", expected=" + lowerTree
+                                    + ", reason=" + lowerSelection.reason());
                 } finally {
                     npc.discard();
                     data.profiles.remove(profile.uuid);
