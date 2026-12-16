@@ -50,7 +50,8 @@ public final class NpcConstructionManager {
         profile.constructionStoneStyle = stoneStyle == null ? "cobblestone" : stoneStyle;
         profile.constructionArchitecture = profile.homeArchitecture == null
                 || profile.homeArchitecture.isBlank()
-                ? NpcHouseArchitecture.forBiome(profile.biomeId).id()
+                ? (profile.homeBuilt ? "temperate_cottage"
+                    : NpcHouseArchitecture.forBiome(profile.biomeId).id())
                 : profile.homeArchitecture;
         profile.constructionUseGlass = useGlass;
         profile.constructionPhase = "clearing";
