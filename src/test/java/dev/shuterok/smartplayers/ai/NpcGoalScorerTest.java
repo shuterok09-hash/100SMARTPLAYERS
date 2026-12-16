@@ -57,6 +57,23 @@ class NpcGoalScorerTest {
     }
 
     @Test
+    void farmersPreferScheduledFarmWorkWithoutTurningItIntoAHardJobLock() {
+        NpcProfile farmer = new NpcProfile("farmer-profile", "Farmer", -1, 0, 64, 0);
+        farmer.profession = "farmer";
+        NpcProfile miner = new NpcProfile("miner-profile", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+
+        int farmerScore = NpcGoalScorer.score(farmer, "farm_work", 46);
+        int minerScore = NpcGoalScorer.score(miner, "farm_work", 46);
+        assertEquals(12, farmerScore - minerScore);
+
+        // A meaningful resource objective still wins once it has enough priority;
+        // the profession preference must not lock a farmer into repetitive tilling.
+        assertTrue(NpcGoalScorer.score(farmer, "resource_gather", 100) > farmerScore);
+        assertTrue(NpcGoalScorer.score(farmer, "food", 140) > farmerScore);
+    }
+
+    @Test
     void wholeTreeHarvestSessionKeepsTheGatheringTaskCommitted() {
         NpcProfile ordinary = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
         NpcProfile committed = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
