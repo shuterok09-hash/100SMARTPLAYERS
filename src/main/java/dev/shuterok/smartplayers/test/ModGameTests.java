@@ -252,6 +252,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_live_starter_home_progression",
                     () -> ModGameTests::verifyLiveStarterHomeProgression);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_AUTONOMY_HOME =
+            TEST_FUNCTIONS.register("npc_live_autonomous_home_build",
+                    () -> ModGameTests::verifyLiveAutonomousHomeBuild);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOME_FURNISHING =
             TEST_FUNCTIONS.register("npc_home_furnishing", () -> ModGameTests::verifyHomeFurnishing);
 
@@ -370,6 +374,11 @@ public final class ModGameTests {
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
         registerTest(event, "npc_biome_house_architecture", BIOME_HOUSE_ARCHITECTURE, data);
         registerTest(event, "npc_live_starter_home_progression", LIVE_STARTER_HOME, data);
+
+        TestData<Holder<TestEnvironmentDefinition<?>>> liveAutonomyData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 5_500, 0, true
+        );
+        registerTest(event, "npc_live_autonomous_home_build", LIVE_AUTONOMY_HOME, liveAutonomyData);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
         registerTest(event, "npc_shearing_for_bedding", NPC_SHEARING, data);
         registerTest(event, "npc_bargain_auction_purchase", NPC_BARGAIN, data);
@@ -2829,6 +2838,161 @@ public final class ModGameTests {
             border.setSize(oldSize);
         }
         helper.succeed();
+    }
+
+    /**
+     * Full autonomous field test: the NPC receives ordinary starter materials, then
+     * the GameTest server advances it naturally. No direct LiveNpcBrain.tick calls,
+     * teleports after spawn, or direct construction calls are allowed in this scenario.
+     * It must choose the starter-home objective, walk to its work position, and place
+     * the actual block blueprint before the test succeeds.
+     */
+    private static void verifyLiveAutonomousHomeBuild(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos ground = new BlockPos(500, 200, 500);
+        int[] forcedChunks = forceGameTestArea(level, ground);
+
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                level.setBlock(ground.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+                for (int dy = 1; dy <= 14; dy++) {
+                    level.setBlock(ground.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+
+        UUID uuid = UUID.randomUUID();
+        NpcProfile profile = new NpcProfile(uuid.toString(), "Autonomous Builder Soak", -1,
+                ground.getX(), ground.getY() + 1, ground.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "builder";
+        profile.alive = true;
+        profile.health = 20;
+        profile.hunger = 100;
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.homeX = ground.getX();
+        profile.homeY = ground.getY();
+        profile.homeZ = ground.getZ();
+        profile.foodClockInitialized = true;
+        profile.lastFoodTick = level.getGameTime();
+        profile.addItem("minecraft:oak_log", 14);
+        profile.addItem("minecraft:bread", 8);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create autonomous home-build NPC");
+        npc.setUUID(uuid);
+        npc.initializeProfile(profile.name, profile.groupId);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(ground.getX() + 0.5D, ground.getY() + 1.0D,
+                ground.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+        require(level.addFreshEntity(npc), "server rejected autonomous home-build NPC");
+
+        long startTick = level.getGameTime();
+        double startX = ground.getX() + 0.5D;
+        double startY = ground.getY() + 1.0D;
+        double startZ = ground.getZ() + 0.5D;
+        double[] furthestDistanceSquared = {0.0D};
+        Set<String> observedActions = new HashSet<>();
+        helper.runAfterDelay(20, () -> pollLiveAutonomousHomeBuild(
+                helper, level, data, npc, profile, ground, startTick,
+                startX, startY, startZ, furthestDistanceSquared, observedActions, forcedChunks));
+    }
+
+    private static void pollLiveAutonomousHomeBuild(
+            GameTestHelper helper, ServerLevel level, SmartPlayersSavedData data,
+            SmartPlayerEntity npc, NpcProfile profile, BlockPos startGround,
+            long startTick, double startX, double startY, double startZ,
+            double[] furthestDistanceSquared, Set<String> observedActions, int[] forcedChunks) {
+        if (profile.lastAction != null && !profile.lastAction.isBlank()) {
+            observedActions.add(profile.lastAction);
+        }
+        furthestDistanceSquared[0] = Math.max(furthestDistanceSquared[0],
+                npc.position().distanceToSqr(startX, startY, startZ));
+
+        if (!npc.isAlive() || npc.isRemoved() || !profile.alive) {
+            String diagnostic = "autonomous builder died or was removed; tick="
+                    + level.getGameTime() + ", health=" + npc.getHealth()
+                    + ", profileHealth=" + profile.health + ", hunger=" + profile.hunger
+                    + ", task=" + profile.activeTask + ", action=" + profile.lastAction
+                    + ", inventory=" + profile.inventory;
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException(diagnostic);
+        }
+
+        if (profile.homeBuilt && profile.homeTier >= 1 && !profile.virtualHomePending
+                && !NpcConstructionManager.active(profile)) {
+            try {
+                int placedStructureBlocks = 0;
+                BlockPos home = new BlockPos(profile.homeX, profile.homeY, profile.homeZ);
+                for (int dx = -4; dx <= 4; dx++) {
+                    for (int dz = -4; dz <= 4; dz++) {
+                        for (int dy = 0; dy <= 10; dy++) {
+                            BlockState state = level.getBlockState(home.offset(dx, dy, dz));
+                            if (!state.isAir() && !state.is(Blocks.STONE)) placedStructureBlocks++;
+                        }
+                    }
+                }
+                require(profile.homeTier == 1,
+                        "autonomous NPC skipped or misreported its first home tier: " + profile.homeTier);
+                require(furthestDistanceSquared[0] >= 9.0D,
+                        "NPC never physically walked away from its spawn point to the construction work position; "
+                                + "furthestDistanceSquared=" + furthestDistanceSquared[0]);
+                require(placedStructureBlocks >= 40,
+                        "NPC marked a starter home complete without placing a real block structure; blocks="
+                                + placedStructureBlocks + ", home=" + home);
+                require(observedActions.size() >= 3,
+                        "NPC did not progress through distinct autonomous work phases; actions="
+                                + observedActions + ", lastAction=" + profile.lastAction);
+            } finally {
+                npc.discard();
+                data.profiles.remove(profile.uuid);
+                data.changed();
+                releaseGameTestArea(level, forcedChunks);
+            }
+            helper.succeed();
+            return;
+        }
+
+        long elapsed = level.getGameTime() - startTick;
+        if (elapsed >= 5_200L) {
+            String diagnostic = "NPC did not autonomously finish a real starter home within "
+                    + elapsed + " server ticks; position=" + npc.position()
+                    + ", task=" + profile.activeTask
+                    + ", taskSince=" + profile.activeTaskSince
+                    + ", taskDeadline=" + profile.activeTaskDeadline
+                    + ", taskFailures=" + profile.taskFailures
+                    + ", strategicGoal=" + profile.strategicGoal
+                    + ", constructionType=" + profile.constructionType
+                    + ", constructionPhase=" + profile.constructionPhase
+                    + ", constructionProgress=" + profile.constructionProgress + "/"
+                    + NpcConstructionManager.plannedBlockCount(profile)
+                    + ", action=" + profile.lastAction
+                    + ", actionsSeen=" + observedActions
+                    + ", distanceFromStartSquared=" + furthestDistanceSquared[0]
+                    + ", hunger=" + profile.hunger
+                    + ", health=" + profile.health
+                    + ", inventory=" + profile.inventory
+                    + ", homeBuilt=" + profile.homeBuilt
+                    + ", virtualHomePending=" + profile.virtualHomePending;
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException(diagnostic);
+        }
+
+        helper.runAfterDelay(20, () -> pollLiveAutonomousHomeBuild(
+                helper, level, data, npc, profile, startGround, startTick,
+                startX, startY, startZ, furthestDistanceSquared, observedActions, forcedChunks));
     }
 
     private static void verifyHouseBuilder(GameTestHelper helper) {
