@@ -153,6 +153,23 @@ public final class NpcCombatEnvironmentTactics {
         return true;
     }
 
+    /** True while this opponent-specific environmental maneuver owns the live route. */
+    public static boolean isNavigatingToCombatPosition(SmartPlayerEntity npc,
+                                                        NpcProfile profile,
+                                                        LivingEntity target) {
+        if (npc == null || profile == null || target == null || profile.structureSites == null) return false;
+        String opponent = profile.structureSites.get(POSITION_OPPONENT);
+        if (!target.getUUID().toString().equals(opponent)) return false;
+        BlockPos position = readPosition(profile);
+        return isEnRoute(npc, position);
+    }
+
+    private static boolean isEnRoute(SmartPlayerEntity npc, BlockPos position) {
+        return position != null && position.equals(npc.getPathfindingGoal())
+                && npc.distanceToSqr(position.getX() + 0.5D, position.getY(),
+                        position.getZ() + 0.5D) > 2.25D;
+    }
+
     public static void clear(NpcProfile profile) {
         if (profile == null) return;
         if (profile.structureSites != null) {
