@@ -72,6 +72,13 @@ public final class NpcGoalScorer {
         }
 
         score = NpcIndividualStrategy.adjustTaskPriority(profile, taskId, score);
+        // Felling one tree can require many separate block placements. Keep the
+        // gathering/progression objective committed until the captured log component
+        // is exhausted; emergency food, explicit commands and combat still pre-empt it.
+        if (profile.treeHarvestActive
+                && ("resource_gather".equals(taskId) || "strategic_progression".equals(taskId))) {
+            score += 105;
+        }
         return Math.max(0, Math.min(250, score));
     }
 }
