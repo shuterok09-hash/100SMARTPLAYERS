@@ -18,6 +18,19 @@ Windows: gradlew.bat --no-daemon clean build
 
 The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper build on pushes and pull requests. Successful pushes to main update the rolling prerelease called nightly.
 
+## Individual NPC autonomy
+
+The 100 NPCs are not one team, army or centrally commanded faction. Each NPC makes
+decisions from its own persistent profile: health, hunger, inventory, equipment,
+home, wallet, location, exploration history and task outcomes. Professions are soft
+preferences, not assigned team jobs. Individual temperament adds stable differences
+in risk tolerance, exploration drive, resource reserves and crafting preferences.
+
+Starter groups, relationships and clans are separate social systems. They do not
+create one shared objective, shared inventory or automatic team-wide task assignment.
+Cooperation and conflict are situational; an NPC remains independently responsible
+for its own survival and progression.
+
 ## Current implemented systems
 
 ### NPC population and identity
