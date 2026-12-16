@@ -9,6 +9,7 @@ import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
+import dev.shuterok.smartplayers.ai.NpcTreeHarvestSession;
 import dev.shuterok.smartplayers.ai.NpcExplorationPlanner;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
 import net.minecraft.core.BlockPos;
@@ -628,6 +629,11 @@ public final class NpcSimulation {
                 return;
             }
 
+            // A live tree queue owns concrete block positions in a loaded world.
+            // Once the entity is dematerialized, release that local job before virtual
+            // travel changes its coordinates; the NPC can discover another tree later.
+            NpcTreeHarvestSession.clear(profile);
+            live.setTargetLog(null);
             // Ordinary life simulation resumes virtually outside the active-player radius.
             live.discard();
         }
