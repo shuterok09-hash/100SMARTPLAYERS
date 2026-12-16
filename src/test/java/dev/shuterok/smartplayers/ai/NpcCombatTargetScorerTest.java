@@ -30,6 +30,35 @@ class NpcCombatTargetScorerTest {
     }
 
     @Test
+    void distantPassiveHostileDoesNotPreemptAnUnrelatedObjective() {
+        NpcProfile npc = new NpcProfile("objective-first", "ObjectiveFirst", -1, 0, 64, 0);
+        var farPassive = candidate("far-passive", NpcCombatTargetScorer.TargetKind.HOSTILE_MOB,
+                225.0D, 1.0D, true, false, false, false);
+        var closeVisible = candidate("close-visible", NpcCombatTargetScorer.TargetKind.HOSTILE_MOB,
+                36.0D, 1.0D, true, false, false, false);
+
+        var selected = NpcCombatTargetScorer.selectBestImmediateThreat(
+                npc, List.of(farPassive, closeVisible));
+
+        assertNotNull(selected);
+        assertEquals("close-visible", selected.id());
+        assertNull(NpcCombatTargetScorer.selectBestImmediateThreat(npc, List.of(farPassive)),
+                "a far passive hostile should not pull an idle NPC into combat");
+    }
+
+    @Test
+    void directAttackerRemainsUrgentEvenWhenBeyondPassiveAcquisitionRadius() {
+        NpcProfile npc = new NpcProfile("ranged-threat", "RangedThreat", -1, 0, 64, 0);
+        var distantAttacker = candidate("attacker", NpcCombatTargetScorer.TargetKind.HOSTILE_MOB,
+                256.0D, 1.0D, true, true, false, false);
+
+        var selected = NpcCombatTargetScorer.selectBestImmediateThreat(npc, List.of(distantAttacker));
+
+        assertNotNull(selected);
+        assertEquals("attacker", selected.id());
+    }
+
+    @Test
     void targetAlreadyFightingSomeoneElseIsNotStolen() {
         NpcProfile npc = new NpcProfile("no-steal", "NoSteal", -1, 0, 64, 0);
         var occupied = candidate("busy", NpcCombatTargetScorer.TargetKind.HOSTILE_MOB,
