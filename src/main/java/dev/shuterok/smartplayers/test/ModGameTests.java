@@ -8,6 +8,7 @@ import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.ai.NpcRangedCombat;
+import dev.shuterok.smartplayers.ai.NpcCombatTactics;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
@@ -102,6 +103,9 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RANGED_COMBAT =
             TEST_FUNCTIONS.register("npc_ranged_combat", () -> ModGameTests::verifyRangedCombat);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RANGED_TACTICS =
+            TEST_FUNCTIONS.register("npc_ranged_combat_flanking", () -> ModGameTests::verifyRangedCombatFlanking);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_EXPERIENCE =
             TEST_FUNCTIONS.register("npc_combat_experience", () -> ModGameTests::verifyCombatExperience);
@@ -249,6 +253,7 @@ public final class ModGameTests {
         registerTest(event, "npc_entity_spawn", ENTITY, data);
         registerTest(event, "npc_combat_retaliation", COMBAT_RETALIATION, data);
         registerTest(event, "npc_ranged_combat", RANGED_COMBAT, data);
+        registerTest(event, "npc_ranged_combat_flanking", RANGED_TACTICS, data);
         registerTest(event, "npc_combat_experience", COMBAT_EXPERIENCE, data);
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
@@ -685,6 +690,93 @@ public final class ModGameTests {
         require(dev.shuterok.smartplayers.sim.NpcExperienceProgression.level(profile) >= 1,
                 "accumulated mob kill XP did not advance the NPC to level one");
         npc.discard();
+        helper.succeed();
+    }
+
+    private static void verifyRangedCombatFlanking(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = new BlockPos(720, 65, 720);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        for (int x = origin.getX() - 15; x <= origin.getX() + 15; x++) {
+            for (int z = origin.getZ() - 15; z <= origin.getZ() + 15; z++) {
+                level.setBlock(new BlockPos(x, origin.getY() - 1, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, origin.getY(), z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, origin.getY() + 1, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for ranged flanking test");
+        String npcId = UUID.randomUUID().toString();
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("FlankingArcherTest", -1);
+        npc.setNoAi(true);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected ranged flanking NPC");
+
+        net.minecraft.world.entity.monster.Monster target =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(target != null && target instanceof net.minecraft.world.entity.monster.Enemy,
+                "hostile target could not be created for ranged flanking test");
+        target.setNoAi(true);
+        target.snapTo(origin.getX() + 6.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(target), "server rejected ranged flanking target");
+
+        NpcProfile profile = new NpcProfile(npcId, "FlankingArcherTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.health = 20;
+        require(profile.addStack(new ItemStack(Items.BOW), level.registryAccess()) == 1,
+                "ranged flanking NPC could not store its real bow");
+        profile.addItem("minecraft:arrow", 8);
+
+        try {
+            require(npc.hasLineOfSight(target), "ranged flanking fixture has no clear line of sight");
+            BlockPos candidate = NpcCombatTactics.previewRangedPosition(level, npc, profile, target);
+            require(candidate != null && level.hasChunkAt(candidate)
+                            && level.getWorldBorder().isWithinBounds(candidate),
+                    "personal ranged tactic did not select a loaded in-bounds flank position: " + candidate);
+            double candidateRange = Math.sqrt(candidate.distToCenterSqr(
+                    target.getX(), target.getY(), target.getZ()));
+            require(candidateRange >= 6.0D && candidateRange <= 17.0D,
+                    "archer selected an unsafe or excessive firing distance: " + candidateRange
+                            + ", candidate=" + candidate);
+
+            require(NpcCombatTactics.maintainRangedSpacing(
+                            level, npc, profile, target, level.getGameTime()),
+                    "NPC did not start a reachable ranged flank route");
+            require(candidate.equals(npc.getPathfindingGoal()),
+                    "ranged tactic did not hand its selected flank to the real navigation engine; "
+                            + "selected=" + candidate + ", pathGoal=" + npc.getPathfindingGoal());
+            require(profile.lastAction.contains("flanking"),
+                    "NPC did not record its tactical reposition action: " + profile.lastAction);
+
+            require(NpcCombatTactics.maintainRangedSpacing(
+                            level, npc, profile, target, level.getGameTime() + 10L),
+                    "NPC abandoned its active flank before the reposition interval elapsed");
+            require(candidate.equals(npc.getPathfindingGoal()),
+                    "NPC changed its flank every brain tick instead of respecting the tactical cooldown");
+        } finally {
+            npc.getNavigation().stop();
+            npc.discard();
+            target.discard();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+        }
         helper.succeed();
     }
 
