@@ -226,9 +226,18 @@ public final class LiveNpcBrain {
         NpcCombatTactics.clearEmergencyRetreat(profile);
         NpcCombatTaskWatchdog.reset(profile);
 
-        // These are background world jobs. They run only after the combat branch has
-        // returned, so a fight cannot be interrupted by tilling, planting, portal work,
-        // or a barter offer that changes the inventory in the middle of an encounter.
+        if (obeyPlayerCommand(level, npc, profile)) {
+            // Explicit player orders take ownership before background jobs. A stay/follow/
+            // guard command must not be preceded by farming, portal preparation or barter.
+            NpcTreeHarvestSession.clear(profile);
+            npc.setTargetLog(null);
+            NpcTaskPlanner.activate(profile, "command", now);
+            NpcTaskPlanner.renew(profile, now, 1_200L);
+            return;
+        }
+
+        // These are background world jobs. They run only after combat and explicit
+        // player commands have returned, so no side job can steal the active work cycle.
         if (atHomeDimension) {
             NpcFarming.plantNearby(level, npc.blockPosition(), profile);
             NpcFarming.createFarmPlot(level, profile);
@@ -241,15 +250,6 @@ public final class LiveNpcBrain {
         NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
         NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
 
-        if (obeyPlayerCommand(level, npc, profile)) {
-            // An explicit player order owns the NPC; discard any abandoned mining job
-            // rather than resuming it after the command has already taken effect.
-            NpcTreeHarvestSession.clear(profile);
-            npc.setTargetLog(null);
-            NpcTaskPlanner.activate(profile, "command", now);
-            NpcTaskPlanner.renew(profile, now, 1_200L);
-            return;
-        }
         if (NpcPathfindingEngine.mayCollectItemsNow(profile)
                 && handleGroundPickup(level, npc, profile, data)) {
             NpcTaskPlanner.activate(profile, "pickup", now);
