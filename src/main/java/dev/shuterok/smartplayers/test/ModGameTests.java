@@ -734,7 +734,7 @@ public final class ModGameTests {
             net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity> smartBrain =
                     (net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity>)npc.getBrain();
             for (Object sensor : smartBrain.getSensors()) {
-                ((net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor<?>)sensor).tick(level, npc);
+                ((net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor)sensor).tick(level, npc);
             }
             dev.shuterok.smartplayers.ai.NpcProjectileEvasionBehaviour.runReflex(npc);
 
