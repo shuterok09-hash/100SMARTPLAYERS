@@ -701,16 +701,34 @@ public final class LiveNpcBrain {
             npc.getNavigation().stop();
             npc.resetNavigationProgress();
             npc.setTargetLog(null);
-            // Reject only this resource, not the entire gathering objective. The next
-            // brain tick immediately searches another tree/ore node instead of idling
-            // through the task planner's exponential failure cooldown.
-            npc.setNextResourceSearch(now + 1L);
             String routeFailure = profile.lastAction != null
                     && profile.lastAction.startsWith("navigation blocked:")
                     ? profile.lastAction : "navigation engine returned BLOCKED";
-            profile.lastAction = "resource is unreachable; skipping it and searching for another; "
-                    + routeFailure;
-            NpcTaskPlanner.renew(profile, now, 1_200L);
+            if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, target)) {
+                // A blocked branch/log must not abandon the rest of the same tree.
+                BlockPos nextTreeLog = NpcTreeHarvestSession.advance(level, profile, target);
+                if (nextTreeLog != null) {
+                    npc.setTargetLog(nextTreeLog);
+                    profile.lastAction = "skipped an unreachable tree log and continued felling; "
+                            + routeFailure;
+                    npc.setNextResourceSearch(now + 1L);
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                } else if (profile.treeHarvestActive && NpcTreeHarvestSession.remaining(profile) > 0) {
+                    // The remaining part of the tree is in an unloaded chunk.
+                    profile.lastAction = "paused tree felling until its remaining logs are loaded";
+                    npc.setNextResourceSearch(now + 20L);
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                } else {
+                    NpcTreeHarvestSession.clear(profile);
+                    profile.lastAction = "finished the reachable part of a tree after skipping a blocked log";
+                    NpcTaskPlanner.complete(profile);
+                }
+            } else {
+                // Reject only this resource, not the entire gathering objective.
+                npc.setNextResourceSearch(now + 1L);
+                profile.lastAction = "resource is unreachable; searching for another; " + routeFailure;
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+            }
             data.changed();
             return;
         }
@@ -737,24 +755,66 @@ public final class LiveNpcBrain {
             NpcLootCollection.collectOrDrop(level, target, profile,
                     NpcLootTable.dropsForBlock(blockId, dropRandom));
             NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
-            NpcTaskPlanner.complete(profile);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
-            profile.lastAction = descentBlock
-                    ? "cleared a real Nether block for the safe ancient-debris staircase"
-                    : "gathered " + blockId;
+            boolean continuingTree = false;
+            if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, target)) {
+                BlockPos nextTreeLog = NpcTreeHarvestSession.advance(level, profile, target);
+                if (nextTreeLog != null) {
+                    npc.setTargetLog(nextTreeLog);
+                    profile.lastAction = "felled " + blockId + "; continuing through the remaining tree logs";
+                    NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                    continuingTree = true;
+                } else if (profile.treeHarvestActive && NpcTreeHarvestSession.remaining(profile) > 0) {
+                    // Keep the committed session across unloaded chunk boundaries.
+                    profile.lastAction = "felled " + blockId + "; waiting for the remaining tree logs to load";
+                    npc.setTargetLog(null);
+                    npc.setNextResourceSearch(level.getGameTime() + 20L);
+                    NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                    damageTool(npc, profile);
+                    craftTools(profile);
+                    equipTool(npc, profile);
+                    data.changed();
+                    return;
+                } else {
+                    NpcTreeHarvestSession.clear(profile);
+                    profile.lastAction = "finished felling the whole reachable tree";
+                    NpcTaskPlanner.complete(profile);
+                }
+            } else {
+                NpcTaskPlanner.complete(profile);
+                profile.lastAction = descentBlock
+                        ? "cleared a real Nether block for the safe ancient-debris staircase"
+                        : "gathered " + blockId;
+            }
             if ("minecraft:ancient_debris".equals(blockId)) clearCachedAncientDebrisTarget(profile);
             damageTool(npc, profile);
             craftTools(profile);
             equipTool(npc, profile);
             if (descentBlock) npc.setNextResourceSearch(level.getGameTime() + 1L);
+            if (!continuingTree) npc.setTargetLog(null);
             data.changed();
         } else {
             npc.rejectTargetLog(target, level.getGameTime() + 200L);
-            profile.lastAction = "could not harvest " + blockId + "; searching for another resource";
+            if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, target)) {
+                BlockPos nextTreeLog = NpcTreeHarvestSession.advance(level, profile, target);
+                npc.setTargetLog(nextTreeLog);
+                if (nextTreeLog != null) {
+                    profile.lastAction = "skipped a log that could not be broken and continued felling";
+                    NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                } else {
+                    NpcTreeHarvestSession.clear(profile);
+                    NpcTaskPlanner.complete(profile);
+                    profile.lastAction = "finished the accessible tree logs after a failed block break";
+                }
+            } else {
+                profile.lastAction = "could not harvest " + blockId + "; searching for another resource";
+            }
         }
-        npc.setTargetLog(null);
-        // Mining is a completed subtask, not a reason to idle for the old search interval.
-        npc.setNextResourceSearch(level.getGameTime() + 1L);
+        // One log is only a completed unit inside a tree session, not a completed task.
+        if (!profile.treeHarvestActive) {
+            npc.setTargetLog(null);
+            npc.setNextResourceSearch(level.getGameTime() + 1L);
+        }
     }
 
 
