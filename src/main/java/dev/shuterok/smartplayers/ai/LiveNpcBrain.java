@@ -126,6 +126,7 @@ public final class LiveNpcBrain {
             npc.setTarget(null);
             npc.getNavigation().stop();
             NpcCombatShield.stopBlocking(npc);
+            NpcCombatShield.clearCombatSchedule(profile);
             NpcCombatTactics.clearRangedPosition(profile);
             NpcCombatTactics.clearEmergencyRetreat(profile);
             NpcCombatTaskWatchdog.reset(profile);
@@ -181,6 +182,7 @@ public final class LiveNpcBrain {
                 npc.setTarget(null);
                 npc.getNavigation().stop();
                 NpcCombatShield.stopBlocking(npc);
+                NpcCombatShield.clearCombatSchedule(profile);
                 NpcCombatTactics.clearRangedPosition(profile);
                 NpcCombatTactics.clearEmergencyRetreat(profile);
                 NpcCombatEnvironmentTactics.clear(profile);
@@ -218,6 +220,7 @@ public final class LiveNpcBrain {
             return;
         }
         NpcCombatShield.stopBlocking(npc);
+        if (NpcCombatShield.clearCombatSchedule(profile)) data.changed();
         NpcCombatEnvironmentTactics.clear(profile);
         NpcCombatTactics.clearRangedPosition(profile);
         NpcCombatTactics.clearEmergencyRetreat(profile);
