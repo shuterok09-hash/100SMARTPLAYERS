@@ -122,7 +122,8 @@ public final class NpcRangedCombat {
 
         double distanceSquared = npc.distanceToSqr(target);
         if (distanceSquared < MIN_RANGE_SQUARED || distanceSquared > MAX_RANGE_SQUARED
-                || !npc.hasLineOfSight(target)) return false;
+                || !npc.hasLineOfSight(target)
+                || NpcCombatAttackTiming.shouldDelayRangedAttack(npc, profile, target)) return false;
         if (profile.richInventory == null || profile.richInventory.isEmpty()) return false;
 
         int bowIndex = -1;
