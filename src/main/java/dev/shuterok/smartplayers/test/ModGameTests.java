@@ -2839,58 +2839,92 @@ public final class ModGameTests {
         require(profile.homeTier == 1 && profile.homeBuilt && !profile.virtualHomePending,
                 "starter-hut progression was not committed to the profile");
         require(profile.totalLogs() == 0, "starter hut did not consume its material budget");
+        String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
+                ? "oak" : profile.homeStyle;
+        Block expectedPlanks = BuiltInRegistries.BLOCK.getValue(
+                Identifier.parse("minecraft:" + woodStyle + "_planks"));
+        Block expectedLog = BuiltInRegistries.BLOCK.getValue(Identifier.parse(
+                "minecraft:" + woodStyle + (woodStyle.equals("crimson") || woodStyle.equals("warped")
+                        ? "_stem" : "_log")));
+        Block expectedDoor = BuiltInRegistries.BLOCK.getValue(
+                Identifier.parse("minecraft:" + woodStyle + "_door"));
+        NpcHouseArchitecture.Style architecture = NpcHouseArchitecture.byId(profile.homeArchitecture);
         require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY,
-                        profile.homeZ)).is(Blocks.OAK_PLANKS),
-                "house interior floor was not placed");
+                        profile.homeZ)).is(expectedPlanks),
+                "house interior floor was not placed in its saved wood palette");
         require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 1,
-                        profile.homeZ + 2)).is(Blocks.OAK_DOOR),
-                "starter hut is missing its entrance door");
-        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 3,
-                        profile.homeZ + 2)).is(Blocks.OAK_STAIRS),
-                "starter hut is missing a pitched stair roof");
+                        profile.homeZ + 2)).is(expectedDoor),
+                "starter hut is missing its biome-palette entrance door: " + profile.homeStyle);
 
-        // Check the whole physical roof, not just one representative stair block.
-        // Every roof course must cover the full width and both triangular gable ends
-        // must be filled, otherwise the hut leaks through its side faces.
-        for (int roofZ = -2; roofZ <= 2; roofZ++) {
-            int roofY = profile.homeY + 3 + 2 - Math.abs(roofZ);
-            for (int roofX = -2; roofX <= 2; roofX++) {
-                BlockState roofCell = level.getBlockState(
-                        new BlockPos(profile.homeX + roofX, roofY, profile.homeZ + roofZ));
-                require(!roofCell.isAir(),
-                        "starter hut has a roof hole at local x=" + roofX
-                                + ", z=" + roofZ + ", y=" + roofY);
-                if (roofZ < 0) {
-                    require(roofCell.is(Blocks.OAK_STAIRS)
-                                    && roofCell.getValue(net.minecraft.world.level.block.StairBlock.FACING)
-                                            == net.minecraft.core.Direction.SOUTH,
-                            "north roof slope must face its raised side toward the south ridge");
-                } else if (roofZ > 0) {
-                    require(roofCell.is(Blocks.OAK_STAIRS)
-                                    && roofCell.getValue(net.minecraft.world.level.block.StairBlock.FACING)
-                                            == net.minecraft.core.Direction.NORTH,
-                            "south roof slope must face its raised side toward the north ridge");
-                } else {
-                    require(roofCell.is(Blocks.OAK_PLANKS),
-                            "roof ridge must be a solid plank course");
+        if (architecture.roof() == NpcHouseArchitecture.Roof.FLAT_PARAPET) {
+            Block roofMaterial = architecture.roofBlock().isBlank() ? expectedPlanks
+                    : BuiltInRegistries.BLOCK.getValue(Identifier.parse(architecture.roofBlock()));
+            Block parapetMaterial = BuiltInRegistries.BLOCK.getValue(
+                    Identifier.parse(architecture.accentBlock()));
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    BlockState deck = level.getBlockState(
+                            new BlockPos(profile.homeX + dx, profile.homeY + 3, profile.homeZ + dz));
+                    require(deck.is(roofMaterial),
+                            "flat roof deck has a hole or wrong block at x=" + dx + ", z=" + dz
+                                    + ", state=" + deck + ", architecture=" + architecture.id());
+                    boolean edge = Math.abs(dx) == 2 || Math.abs(dz) == 2;
+                    BlockState parapet = level.getBlockState(
+                            new BlockPos(profile.homeX + dx, profile.homeY + 4, profile.homeZ + dz));
+                    require(edge ? parapet.is(parapetMaterial) : parapet.isAir(),
+                            "flat roof parapet is incomplete or protrudes inside at x=" + dx
+                                    + ", z=" + dz + ", state=" + parapet);
                 }
             }
-        }
-        for (int endX : new int[]{-2, 2}) {
+        } else {
+            // Check every roof cell and both triangular gable faces, not one sample block.
             for (int roofZ = -2; roofZ <= 2; roofZ++) {
                 int roofY = profile.homeY + 3 + 2 - Math.abs(roofZ);
-                for (int roofYCheck = profile.homeY + 3; roofYCheck < roofY; roofYCheck++) {
-                    require(!level.getBlockState(new BlockPos(profile.homeX + endX,
-                                    roofYCheck, profile.homeZ + roofZ)).isAir(),
-                            "starter hut has an open gable at local x=" + endX
-                                    + ", z=" + roofZ + ", y=" + roofYCheck);
+                for (int roofX = -2; roofX <= 2; roofX++) {
+                    BlockState roofCell = level.getBlockState(
+                            new BlockPos(profile.homeX + roofX, roofY, profile.homeZ + roofZ));
+                    require(!roofCell.isAir(),
+                            "starter hut has a roof hole at local x=" + roofX
+                                    + ", z=" + roofZ + ", y=" + roofY);
+                    if (roofZ < 0) {
+                        require(roofCell.is(BuiltInRegistries.BLOCK.getValue(
+                                        Identifier.parse("minecraft:" + woodStyle + "_stairs")))
+                                        && roofCell.getValue(net.minecraft.world.level.block.StairBlock.FACING)
+                                                == net.minecraft.core.Direction.SOUTH,
+                                "north roof slope must face uphill toward the south ridge; state=" + roofCell);
+                    } else if (roofZ > 0) {
+                        require(roofCell.is(BuiltInRegistries.BLOCK.getValue(
+                                        Identifier.parse("minecraft:" + woodStyle + "_stairs")))
+                                        && roofCell.getValue(net.minecraft.world.level.block.StairBlock.FACING)
+                                                == net.minecraft.core.Direction.NORTH,
+                                "south roof slope must face uphill toward the north ridge; state=" + roofCell);
+                    } else {
+                        require(roofCell.is(expectedPlanks),
+                                "roof ridge must be a solid block of the saved timber palette");
+                    }
                 }
             }
+            for (int endX : new int[]{-2, 2}) {
+                for (int roofZ = -2; roofZ <= 2; roofZ++) {
+                    int roofY = profile.homeY + 3 + 2 - Math.abs(roofZ);
+                    for (int roofYCheck = profile.homeY + 3; roofYCheck < roofY; roofYCheck++) {
+                        require(!level.getBlockState(new BlockPos(profile.homeX + endX,
+                                        roofYCheck, profile.homeZ + roofZ)).isAir(),
+                                "starter hut has an open gable at local x=" + endX
+                                        + ", z=" + roofZ + ", y=" + roofYCheck);
+                    }
+                }
+            }
+            BlockState eave = level.getBlockState(
+                    new BlockPos(profile.homeX + 3, profile.homeY + 3, profile.homeZ + 3));
+            require(eave.is(BuiltInRegistries.BLOCK.getValue(
+                            Identifier.parse("minecraft:" + woodStyle + "_stairs"))),
+                    "starter hut is missing its continuous corner roof overhang: " + eave);
         }
         require(level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
-                        profile.homeZ)).is(Blocks.OAK_LOG)
+                        profile.homeZ)).is(expectedLog)
                         || level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
-                                profile.homeZ)).is(Blocks.OAK_PLANKS),
+                                profile.homeZ)).is(expectedPlanks),
                 "starter hut is missing an exterior wall/corner support");
         helper.succeed();
     }
@@ -2952,9 +2986,13 @@ public final class ModGameTests {
                                 + ", progress=" + profile.constructionProgress
                                 + ", action=" + profile.lastAction);
 
-                require(level.getBlockState(site.offset(0, 1, radius)).is(Blocks.OAK_DOOR)
-                                && level.getBlockState(site.offset(0, 2, radius)).is(Blocks.OAK_DOOR),
-                        "biome house entrance is missing or incomplete: " + style.id());
+                Block expectedDoor = BuiltInRegistries.BLOCK.getValue(
+                        Identifier.parse("minecraft:" + wood + "_door"));
+                require(level.getBlockState(site.offset(0, 1, radius)).is(expectedDoor)
+                                && level.getBlockState(site.offset(0, 2, radius)).is(expectedDoor),
+                        "biome house entrance is missing or incomplete: " + style.id()
+                                + ", expected=" + expectedDoor
+                                + ", actual=" + level.getBlockState(site.offset(0, 1, radius)));
                 if (tier >= 2) {
                     require(level.getBlockState(site.offset(0, wallHeight + 1, radius + 1)).is(Blocks.OAK_PLANKS)
                                     || level.getBlockState(site.offset(0, wallHeight + 1, radius + 1))
