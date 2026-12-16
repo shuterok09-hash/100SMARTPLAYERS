@@ -153,6 +153,14 @@ public final class LiveNpcBrain {
             } else if (combatProgress) {
                 NpcTaskPlanner.renew(profile, now, 1_200L);
             }
+            boolean retreating = npc.getTarget() == currentTarget
+                    && NpcCombatTactics.maintainEmergencyRetreat(
+                            level, npc, profile, currentTarget, now);
+            if (retreating) {
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+                data.changed();
+                return;
+            }
             boolean fired = npc.getTarget() == currentTarget
                     && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now);
             boolean repositioning = currentTarget instanceof Enemy
@@ -167,6 +175,7 @@ public final class LiveNpcBrain {
             return;
         }
         NpcCombatTactics.clearRangedPosition(profile);
+        NpcCombatTactics.clearEmergencyRetreat(profile);
         NpcCombatTaskWatchdog.reset(profile);
         if (obeyPlayerCommand(level, npc, profile)) {
             NpcTaskPlanner.activate(profile, "command", now);
