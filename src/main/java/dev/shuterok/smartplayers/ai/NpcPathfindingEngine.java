@@ -4,6 +4,7 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcConstructionManager;
+import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -68,13 +69,21 @@ public final class NpcPathfindingEngine {
     private record SupportMaterial(String itemId, BlockState state) {
     }
 
-    private static final int SEARCH_HORIZONTAL = 12;
-    private static final int SEARCH_VERTICAL = 5;
-    private static final int MAX_EXPANSIONS = 1_440;
-    private static final int MAX_SEARCHES_PER_SERVER_TICK = 12;
+    // Larger local repair radius plus route segmentation make long journeys recoverable
+    // without asking Minecraft to load terrain that is not already naturally loaded.
+    private static final int SEARCH_HORIZONTAL = 16;
+    private static final int SEARCH_VERTICAL = 7;
+    private static final int MAX_EXPANSIONS = 4_096;
+    private static final int MAX_SEARCHES_PER_SERVER_TICK = 8;
+    private static final int MAX_WAYPOINT_SEARCHES_PER_SERVER_TICK = 6;
     private static final int NAVIGATION_BREAK_WORK_TICKS = 3;
     private static long budgetTick = Long.MIN_VALUE;
     private static int searchesThisTick;
+    private static long waypointBudgetTick = Long.MIN_VALUE;
+    private static int waypointSearchesThisTick;
+
+    private record Waypoint(BlockPos position, Path path) {
+    }
 
     private static List<SupportMaterial> supportMaterials() {
         // Do not touch the Blocks registry from a class initializer: JUnit loads policy
@@ -164,16 +173,35 @@ public final class NpcPathfindingEngine {
                 || Math.abs(target.getY() - npc.blockPosition().getY()) > SEARCH_VERTICAL) {
             Path existing = npc.getNavigation().getPath();
             if (existing != null && !npc.getNavigation().isDone()) {
-                // A long-range vanilla path that keeps moving but never approaches its
-                // destination must be abandoned, not blindly re-issued forever.
+                // Watch progress against the final objective, not just movement along
+                // an intermediate segment. Oscillation and repeated partial paths time out.
                 if (npc.isNavigationStuck(target, level.getGameTime())) {
                     npc.getNavigation().stop();
-                    return NavigationResult.BLOCKED;
+                    npc.resetNavigationProgress();
+                } else {
+                    return NavigationResult.MOVING;
                 }
-                return NavigationResult.MOVING;
             }
-            boolean started = npc.getNavigation().moveTo(
-                    target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, speed);
+
+            // Prefer a complete vanilla route when it is available in loaded terrain.
+            // If not, travel through short, reachable waypoints and re-plan each segment.
+            // This avoids abandoning an otherwise valid long journey after one partial path.
+            if (level.hasChunkAt(target)) {
+                Path direct = npc.getNavigation().createPath(target, 0);
+                if (direct != null && direct.canReach()
+                        && npc.getNavigation().moveTo(direct, speed)) {
+                    return NavigationResult.MOVING;
+                }
+            }
+
+            long now = level.getGameTime();
+            if (!takeWaypointBudget(now)) return NavigationResult.DEFERRED;
+            Waypoint waypoint = findForwardWaypoint(level, npc, target);
+            if (waypoint == null) {
+                return level.hasChunkAt(target)
+                        ? NavigationResult.BLOCKED : NavigationResult.DEFERRED;
+            }
+            boolean started = npc.getNavigation().moveTo(waypoint.path(), speed);
             return started ? NavigationResult.MOVING : NavigationResult.DEFERRED;
         }
         return navigate(level, npc, profile, target, null, GoalMode.POSITION, speed);
@@ -257,6 +285,80 @@ public final class NpcPathfindingEngine {
         if (searchesThisTick >= MAX_SEARCHES_PER_SERVER_TICK) return false;
         searchesThisTick++;
         return true;
+    }
+
+    private static boolean takeWaypointBudget(long now) {
+        if (waypointBudgetTick != now) {
+            waypointBudgetTick = now;
+            waypointSearchesThisTick = 0;
+        }
+        if (waypointSearchesThisTick >= MAX_WAYPOINT_SEARCHES_PER_SERVER_TICK) return false;
+        waypointSearchesThisTick++;
+        return true;
+    }
+
+    /**
+     * Finds a reachable forward segment using loaded terrain only. Candidate waypoints
+     * must reduce distance to the final objective; the pathfinder never requests chunks.
+     */
+    private static Waypoint findForwardWaypoint(ServerLevel level, SmartPlayerEntity npc,
+                                                 BlockPos target) {
+        BlockPos origin = npc.blockPosition();
+        double dx = target.getX() - origin.getX();
+        double dz = target.getZ() - origin.getZ();
+        double horizontalLength = Math.sqrt(dx * dx + dz * dz);
+        if (horizontalLength < 1.0D) return null;
+
+        double dirX = dx / horizontalLength;
+        double dirZ = dz / horizontalLength;
+        double currentDistance = Math.sqrt(npc.position().distanceToSqr(
+                target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D));
+        double bestScore = Double.NEGATIVE_INFINITY;
+        Waypoint best = null;
+        int[] radii = {8, SEARCH_HORIZONTAL - 2};
+        int[] lateralOffsets = {-4, 0, 4};
+
+        for (int radius : radii) {
+            if (radius >= horizontalLength || radius <= 0) continue;
+            double centerX = origin.getX() + dirX * radius;
+            double centerZ = origin.getZ() + dirZ * radius;
+            for (int lateral : lateralOffsets) {
+                int x = (int) Math.round(centerX - dirZ * lateral);
+                int z = (int) Math.round(centerZ + dirX * lateral);
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)) continue;
+
+                BlockPos sameHeight = new BlockPos(x, origin.getY(), z);
+                if (!level.hasChunkAt(sameHeight)) continue;
+
+                BlockPos[] candidates = {
+                        sameHeight,
+                        new BlockPos(x, level.getHeight(
+                                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                x, z), z)
+                };
+                for (BlockPos candidate : candidates) {
+                    if (!isStandable(level, candidate)
+                            || !level.getWorldBorder().isWithinBounds(candidate)) continue;
+                    double candidateDistance = Math.sqrt(npc.position().distanceToSqr(
+                            candidate.getX() + 0.5D, candidate.getY(), candidate.getZ() + 0.5D));
+                    double progress = currentDistance - candidateDistance;
+                    if (progress < 2.0D) continue;
+
+                    Path path = npc.getNavigation().createPath(candidate, 0);
+                    if (path == null || !path.canReach() || path.getNodeCount() < 1) continue;
+
+                    double verticalCost = Math.abs(candidate.getY() - origin.getY()) * 1.8D;
+                    double score = progress * 5.0D - path.getNodeCount() * 1.4D
+                            - verticalCost - Math.abs(lateral) * 0.25D;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = new Waypoint(candidate.immutable(), path);
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     private static RouteStep findFirstStep(ServerLevel level, SmartPlayerEntity npc,
