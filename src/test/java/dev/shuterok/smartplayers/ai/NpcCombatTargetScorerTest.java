@@ -59,6 +59,34 @@ class NpcCombatTargetScorerTest {
     }
 
     @Test
+    void closeCreeperIsTreatedAsMoreDangerousThanAnOrdinaryZombie() {
+        int closeCreeper = NpcCombatTargetScorer.threatRating("creeper", 25.0D, false);
+        int distantCreeper = NpcCombatTargetScorer.threatRating("creeper", 400.0D, false);
+        int zombie = NpcCombatTargetScorer.threatRating("zombie", 25.0D, false);
+
+        assertTrue(closeCreeper > distantCreeper);
+        assertTrue(closeCreeper > zombie);
+        assertTrue(NpcCombatTargetScorer.threatRating("warden", 400.0D, false) > zombie);
+        assertTrue(NpcCombatTargetScorer.threatRating("skeleton", 25.0D, true)
+                > NpcCombatTargetScorer.threatRating("skeleton", 25.0D, false));
+    }
+
+    @Test
+    void targetScoringUsesIntrinsicThreatRating() {
+        NpcProfile npc = new NpcProfile("danger-priority", "DangerPriority", -1, 0, 64, 0);
+        var zombie = new NpcCombatTargetScorer.Candidate<>("zombie", "zombie",
+                NpcCombatTargetScorer.TargetKind.HOSTILE_MOB, 49.0D, 1.0D,
+                true, false, false, false,
+                NpcCombatTargetScorer.threatRating("zombie", 49.0D, false));
+        var creeper = new NpcCombatTargetScorer.Candidate<>("creeper", "creeper",
+                NpcCombatTargetScorer.TargetKind.HOSTILE_MOB, 64.0D, 1.0D,
+                true, false, false, false,
+                NpcCombatTargetScorer.threatRating("creeper", 64.0D, false));
+
+        assertEquals("creeper", NpcCombatTargetScorer.selectBest(npc, List.of(zombie, creeper)).id());
+    }
+
+    @Test
     void targetAlreadyFightingSomeoneElseIsNotStolen() {
         NpcProfile npc = new NpcProfile("no-steal", "NoSteal", -1, 0, 64, 0);
         var occupied = candidate("busy", NpcCombatTargetScorer.TargetKind.HOSTILE_MOB,
