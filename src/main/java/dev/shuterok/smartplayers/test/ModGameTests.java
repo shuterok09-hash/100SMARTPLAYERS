@@ -4895,7 +4895,7 @@ public final class ModGameTests {
         // safety apron prevents long detours from taking the fixture off its platform.
         for (int x = 790; x <= 825; x++) {
             for (int z = 790; z <= 814; z++) {
-                level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 64, z), Blocks.BEDROCK.defaultBlockState(), 3);
                 for (int y = 65; y <= 72; y++) {
                     level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
                 }
