@@ -47,6 +47,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     private BlockPos navigationWatchTarget;
     private BlockPos navigationWorkTarget;
     private int navigationWorkTicks;
+    private String lastNavigationFailure = "";
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -278,6 +279,15 @@ public class SmartPlayerEntity extends PathfinderMob {
     public void resetNavigationWork() {
         navigationWorkTarget = null;
         navigationWorkTicks = 0;
+    }
+
+    /** Retains the latest concrete route failure across later scouting/task messages. */
+    public String getLastNavigationFailure() {
+        return lastNavigationFailure;
+    }
+
+    public void setLastNavigationFailure(String reason) {
+        lastNavigationFailure = reason == null ? "" : reason;
     }
 
     public boolean canPickUpLoot() {
