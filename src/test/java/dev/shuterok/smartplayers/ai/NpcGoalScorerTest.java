@@ -57,6 +57,36 @@ class NpcGoalScorerTest {
     }
 
     @Test
+    void wholeTreeHarvestSessionKeepsTheGatheringTaskCommitted() {
+        NpcProfile ordinary = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
+        NpcProfile committed = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
+        committed.treeHarvestActive = true;
+
+        int gatherBefore = NpcGoalScorer.score(ordinary, "resource_gather", 30);
+        int gatherDuring = NpcGoalScorer.score(committed, "resource_gather", 30);
+        int progressionBefore = NpcGoalScorer.score(ordinary, "strategic_progression", 30);
+        int progressionDuring = NpcGoalScorer.score(committed, "strategic_progression", 30);
+
+        assertEquals(105, gatherDuring - gatherBefore);
+        assertEquals(105, progressionDuring - progressionBefore);
+    }
+
+    @Test
+    void emergencyNeedsCanStillInterruptAWholeTreeHarvest() {
+        NpcProfile ordinary = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
+        NpcProfile committed = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
+        committed.treeHarvestActive = true;
+        committed.hunger = 30;
+
+        assertEquals(NpcGoalScorer.score(ordinary, "resource_gather", 30),
+                NpcGoalScorer.score(committed, "resource_gather", 30));
+        ordinary.treeHarvestActive = true;
+        ordinary.hunger = 100;
+        assertEquals(105, NpcGoalScorer.score(ordinary, "resource_gather", 30)
+                - NpcGoalScorer.score(committed, "resource_gather", 30));
+    }
+
+    @Test
     void personalExplorationTemperamentCreatesDifferentPriorities() {
         NpcProfile first = new NpcProfile("explorer-a", "A", -1, 0, 64, 0);
         NpcProfile second = new NpcProfile("explorer-b", "B", -1, 0, 64, 0);
