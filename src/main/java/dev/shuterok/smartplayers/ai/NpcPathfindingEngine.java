@@ -313,14 +313,24 @@ public final class NpcPathfindingEngine {
             profile.lastAction = "navigation blocked: local step is null or unloaded (" + destination + ")";
             return NavigationResult.BLOCKED;
         }
-        boolean started = npc.getNavigation().moveTo(destination.getX() + 0.5D,
-                destination.getY(), destination.getZ() + 0.5D, speed);
+        // Reuse the exact reachable Path checked for this A* step. The coordinate
+        // overload rebuilds a second Path and can reject a valid adjacent step even
+        // when createPath(destination) has already returned a reachable two-node route.
+        Path localPath = npc.getNavigation().createPath(destination, 0);
+        if (localPath == null || !localPath.canReach()) {
+            profile.lastAction = "navigation blocked: vanilla PathNavigation could not build a reachable Path "
+                    + "for local A* step " + destination + " from " + npc.blockPosition()
+                    + "; candidatePath=" + (localPath == null ? "null"
+                            : "nodes=" + localPath.getNodeCount() + ",reachable=" + localPath.canReach());
+            return NavigationResult.BLOCKED;
+        }
+        boolean started = npc.getNavigation().moveTo(localPath, speed);
         if (!started) {
-            var rejectedPath = npc.getNavigation().createPath(destination, 0);
-            profile.lastAction = "navigation blocked: vanilla PathNavigation rejected local A* step "
-                    + destination + " from " + npc.blockPosition() + "; candidatePath="
-                    + (rejectedPath == null ? "null"
-                            : "nodes=" + rejectedPath.getNodeCount() + ",reachable=" + rejectedPath.canReach());
+            profile.lastAction = "navigation blocked: vanilla PathNavigation rejected checked Path "
+                    + "for local A* step " + destination + " from " + npc.blockPosition()
+                    + "; nodes=" + localPath.getNodeCount()
+                    + ",reachable=" + localPath.canReach()
+                    + ",nextNode=" + localPath.getNextNodeIndex();
             npc.getNavigation().stop();
             return NavigationResult.BLOCKED;
         }
