@@ -682,6 +682,11 @@ public final class ModGameTests {
         npc.setOnGround(true);
         require(npc.getBrain() instanceof net.tslat.smartbrainlib.api.internal.SmartBrain,
                 "SmartPlayerEntity did not receive a SmartBrainLib brain");
+        net.tslat.smartbrainlib.api.internal.SmartBrain<?> smartBrain =
+                (net.tslat.smartbrainlib.api.internal.SmartBrain<?>)npc.getBrain();
+        require(smartBrain.getSensors().sensorTypes().contains(
+                        net.tslat.smartbrainlib.registry.SBLSensors.INCOMING_PROJECTILES.get()),
+                "SmartBrainLib brain does not contain its incoming-projectile sensor");
         require(level.addFreshEntity(npc), "server rejected projectile-evasion NPC");
 
         net.minecraft.world.entity.monster.Monster shooter =
