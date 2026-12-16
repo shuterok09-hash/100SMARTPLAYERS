@@ -878,8 +878,9 @@ public final class LiveNpcBrain {
                                                         LivingEntity currentTarget) {
         java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates =
                 collectCombatCandidates(level, npc, profile, data, currentTarget);
-        NpcCombatTargetScorer.Candidate<LivingEntity> best =
-                NpcCombatTargetScorer.selectBest(profile, candidates);
+        NpcCombatTargetScorer.Candidate<LivingEntity> best = currentTarget == null
+                ? NpcCombatTargetScorer.selectBestImmediateThreat(profile, candidates)
+                : NpcCombatTargetScorer.selectBest(profile, candidates);
         return best == null ? null : best.target();
     }
 
