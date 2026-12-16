@@ -33,7 +33,15 @@ public final class NpcCombatTargetScorer {
             boolean visible,
             boolean attackingNpc,
             boolean engagedElsewhere,
-            boolean currentTarget) {
+            boolean currentTarget,
+            int threatRating) {
+        public Candidate(String id, T target, TargetKind kind, double distanceSquared,
+                         double healthFraction, boolean visible, boolean attackingNpc,
+                         boolean engagedElsewhere, boolean currentTarget) {
+            this(id, target, kind, distanceSquared, healthFraction, visible, attackingNpc,
+                    engagedElsewhere, currentTarget, 0);
+        }
+
         public Candidate {
             if (id == null || id.isBlank()) throw new IllegalArgumentException("Target id must not be blank");
             if (target == null) throw new IllegalArgumentException("Target must not be null");
@@ -45,6 +53,7 @@ public final class NpcCombatTargetScorer {
                 healthFraction = 1.0D;
             }
             healthFraction = Math.max(0.0D, Math.min(1.0D, healthFraction));
+            threatRating = Math.max(0, Math.min(60, threatRating));
         }
     }
 
@@ -86,6 +95,29 @@ public final class NpcCombatTargetScorer {
         return selectBest(profile, immediate);
     }
 
+    /**
+     * Intrinsic threat class. Creepers become especially urgent at close range;
+     * ranged threats and high-damage Nether enemies remain important even before
+     * they land their first hit. The result is deliberately capped.
+     */
+    public static int threatRating(String entityPath, double distanceSquared, boolean attackingNpc) {
+        if (entityPath == null) return attackingNpc ? 8 : 0;
+        int rating = switch (entityPath) {
+            case "warden" -> 52;
+            case "creeper" -> distanceSquared <= 64.0D ? 54 : distanceSquared <= 196.0D ? 42 : 28;
+            case "ravager", "evoker" -> 34;
+            case "ghast", "witch", "wither_skeleton" -> 30;
+            case "hoglin", "vindicator", "vex" -> 26;
+            case "blaze", "pillager", "skeleton", "stray" -> 22;
+            case "cave_spider", "enderman" -> 19;
+            case "drowned", "husk", "spider" -> 14;
+            case "zombie", "skeleton_horseman" -> 8;
+            default -> 4;
+        };
+        if (attackingNpc) rating += 8;
+        return Math.max(0, Math.min(60, rating));
+    }
+
     /** Explainable score used by both acquisition and target-switch decisions. */
     public static int score(NpcProfile profile, Candidate<?> candidate) {
         if (profile == null || candidate == null) return Integer.MIN_VALUE;
@@ -93,6 +125,7 @@ public final class NpcCombatTargetScorer {
         int score = 100;
         score -= (int)Math.round(Math.min(48.0D, Math.sqrt(candidate.distanceSquared()) * 3.0D));
         score += candidate.kind().priorityBonus;
+        score += candidate.threatRating();
         if (candidate.visible()) score += 18;
 
         // A mob/player already hurting this NPC is an urgent threat, not merely
