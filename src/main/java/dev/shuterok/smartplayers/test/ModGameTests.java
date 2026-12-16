@@ -3289,6 +3289,28 @@ public final class ModGameTests {
         data.changed();
         require(level.addFreshEntity(npc), "server rejected live tree-route NPC");
 
+        NpcStrategicPlanner.refresh(profile, level.getGameTime());
+        require(level.hasChunkAt(trunk) && level.getBlockState(trunk).is(Blocks.OAK_LOG),
+                "live tree fixture is not a loaded oak trunk: loaded=" + level.hasChunkAt(trunk)
+                        + ", state=" + level.getBlockState(trunk)
+                        + ", dimension=" + level.dimension().identifier());
+        require(NpcDimensionPolicy.withinTravelBounds(level.dimension().identifier().toString(),
+                        trunk.getX(), trunk.getZ()),
+                "live tree fixture lies outside NPC travel bounds");
+        require(NpcStrategicPlanner.needsWoodForPickaxe(profile),
+                "live test profile does not actually need wood: goal=" + profile.strategicGoal
+                        + ", missingIron=" + dev.shuterok.smartplayers.sim.NpcArmorCrafting.missingIronIngots(profile)
+                        + ", pickaxe1=" + dev.shuterok.smartplayers.sim.NpcToolCrafting.hasPickaxeAtTier(profile, 1)
+                        + ", pickaxe2=" + dev.shuterok.smartplayers.sim.NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                        + ", tool=" + profile.equippedTool);
+        BlockPos scannedTree = LiveNpcBrain.previewNearestLogForTesting(level, npc);
+        require(trunk.equals(scannedTree),
+                "live tree scan did not select the visible nearby trunk: scanned=" + scannedTree
+                        + ", expected=" + trunk + ", npc=" + npc.blockPosition()
+                        + ", dimension=" + level.dimension().identifier()
+                        + ", travelBounds=" + NpcDimensionPolicy.withinTravelBounds(
+                                level.dimension().identifier().toString(), trunk.getX(), trunk.getZ()));
+
         double startDistance = npc.distanceToSqr(
                 trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
         double[] closestDistance = {startDistance};
@@ -3343,9 +3365,15 @@ public final class ModGameTests {
                             : path.getTarget() + ",done=" + npc.getNavigation().isDone())
                     + ", activeTask=" + profile.activeTask
                     + ", strategicGoal=" + profile.strategicGoal
+                    + ", needsWoodForPickaxe=" + NpcStrategicPlanner.needsWoodForPickaxe(profile)
+                    + ", hasPickaxe=" + dev.shuterok.smartplayers.sim.NpcToolCrafting.hasPickaxeAtTier(profile, 1)
+                    + ", tool=" + profile.equippedTool
+                    + ", nextResourceSearch=" + npc.getNextResourceSearch()
+                    + ", profession=" + profile.profession
                     + ", lastAction=" + profile.lastAction
                     + ", oakLogs=" + profile.countItem("minecraft:oak_log")
-                    + ", trunk=" + level.getBlockState(trunk));
+                    + ", trunk=" + level.getBlockState(trunk)
+                    + ", dimension=" + level.dimension().identifier());
         }
         helper.runAfterDelay(10, () -> pollLiveTreeRoute(
                 helper, level, data, npc, profile, trunk, startTick, closestDistance));
