@@ -60,6 +60,8 @@ public final class LiveNpcBrain {
     private static final int TREE_MAX_STUMP_GAP = 32;
     private static final int ORE_SEARCH_VERTICAL_RADIUS = 64;
     private static final long HUNGER_INTERVAL = 1200L;
+    private static final String HEALING_FOOD_NEXT_TICK = "healing_food_next_tick";
+    private static final long FOOD_EAT_COOLDOWN_TICKS = 32L;
     private static final String NETHER_DEBRIS_TARGET_KEY = "nether_ancient_debris_target";
 
     private LiveNpcBrain() {
@@ -829,9 +831,25 @@ public final class LiveNpcBrain {
         NpcSurvivalNeeds.advanceHunger(profile, now);
 
         String eaten = NpcSurvivalNeeds.consumeFood(profile);
+        if (eaten.isBlank() && npc.getHealth() <= npc.getMaxHealth() - 4.0F) {
+            if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
+            long nextHealingMeal = profile.taskCooldowns.getOrDefault(HEALING_FOOD_NEXT_TICK, 0L);
+            if (now >= nextHealingMeal) {
+                eaten = NpcSurvivalNeeds.consumeFoodForHealing(profile);
+                if (!eaten.isBlank()) {
+                    profile.taskCooldowns.put(HEALING_FOOD_NEXT_TICK, now + FOOD_EAT_COOLDOWN_TICKS);
+                    profile.lastAction = "ate " + eaten + " to recover health";
+                }
+            }
+        }
         if (!eaten.isBlank()) {
             npc.heal(NpcSurvivalNeeds.HEALTH_PER_MEAL);
-            profile.lastAction = "ate " + eaten;
+            if (profile.taskCooldowns != null) {
+                profile.taskCooldowns.put(HEALING_FOOD_NEXT_TICK, now + FOOD_EAT_COOLDOWN_TICKS);
+            }
+            if (!profile.lastAction.contains("to recover health")) {
+                profile.lastAction = "ate " + eaten;
+            }
         }
 
         int starvationDamage = NpcSurvivalNeeds.advanceStarvation(profile, now);
