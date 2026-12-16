@@ -439,6 +439,7 @@ public final class ModGameTests {
         require(data.npcClansSeeded, "initial NPC clans were not seeded");
 
         Set<String> names = new HashSet<>();
+        Set<Integer> starterGroups = new HashSet<>();
         for (var entry : data.profiles.entrySet()) {
             NpcProfile profile = entry.getValue();
             if (profile != null && "true".equals(profile.structureSites.get("gametest_fixture"))) continue;
@@ -454,8 +455,22 @@ public final class ModGameTests {
                             && profile.z <= NpcSimulation.MAX_TRAVEL_COORD,
                     "NPC Z coordinate outside world area: " + profile.z);
             require(profile.groupId >= -1, "invalid starter-group ID");
+            if (profile.groupId >= 0) starterGroups.add(profile.groupId);
             UUID.fromString(profile.uuid);
         }
+        // Starter groups are small social circles, not one 100-NPC faction.
+        // Clans are tracked separately and never turn the whole server into one team.
+        require(starterGroups.size() >= 4,
+                "100 independent NPCs were collapsed into too few starter groups: " + starterGroups);
+        long largestStarterGroup = data.profiles.values().stream()
+                .filter(profile -> profile != null
+                        && !"true".equals(profile.structureSites.get("gametest_fixture"))
+                        && profile.groupId >= 0)
+                .collect(java.util.stream.Collectors.groupingBy(
+                        profile -> profile.groupId, java.util.stream.Collectors.counting()))
+                .values().stream().mapToLong(Long::longValue).max().orElse(0L);
+        require(largestStarterGroup < NpcSimulation.NPC_COUNT,
+                "all NPCs were assigned to one shared team");
 
         WorldBorder border = server.overworld().getWorldBorder();
         require(Math.abs(border.getSize() - WorldBoundaryWalls.WORLD_SIZE) < 0.01D,
