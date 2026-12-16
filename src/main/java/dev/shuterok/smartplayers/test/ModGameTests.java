@@ -4416,7 +4416,7 @@ public final class ModGameTests {
                 "live planner did not detect safe surplus with a loaded home chest");
         LiveNpcBrain.tick(npc);
         require(profile.countItem("minecraft:dirt") == 32,
-                "live task planner did not deposit the surplus stone from NPC inventory");
+                "live task planner did not deposit the surplus dirt from NPC inventory");
         require(level.getBlockEntity(chestPos) instanceof net.minecraft.world.Container,
                 "home storage block was not a real vanilla container");
         net.minecraft.world.Container chest =
@@ -4432,15 +4432,15 @@ public final class ModGameTests {
         profile.addItem("minecraft:gravel", 64);
         require(NpcSettlementStorage.depositSurplus(level, data, profile) == 32,
                 "unloaded-home storage did not accept the bounded virtual surplus");
-        require(profile.storageInventory.getOrDefault("minecraft:cobblestone", 0) == 32,
+        require(profile.storageInventory.getOrDefault("minecraft:gravel", 0) == 32,
                 "virtual warehouse ledger did not retain the deposited cobblestone");
         level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
         require(NpcSettlementStorage.materializeVirtualStock(level, data, profile) == 32,
                 "virtual warehouse stock did not materialize into the loaded chest");
         chest = (net.minecraft.world.Container) level.getBlockEntity(chestPos);
         require(countContainerItem(chest, Items.GRAVEL) == 32
-                        && profile.storageInventory.getOrDefault("minecraft:cobblestone", 0) == 0,
-                "warehouse materialization duplicated or lost the cobblestone stock");
+                        && profile.storageInventory.getOrDefault("minecraft:gravel", 0) == 0,
+                "warehouse materialization duplicated or lost the gravel stock");
 
         // A partially stocked real chest must not hide the rest of the virtual reserve.
         chest.setItem(1, new ItemStack(Items.BREAD, 1));
