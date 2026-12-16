@@ -69,15 +69,15 @@ class NpcRoofGeometryTest {
                         "flat roof contains duplicate cells");
             }
 
-            for (int x = -radius; x <= radius; x++) {
-                for (int z = -radius; z <= radius; z++) {
+            for (int x = -radius - 1; x <= radius + 1; x++) {
+                for (int z = -radius - 1; z <= radius + 1; z++) {
                     assertEquals(NpcRoofGeometry.Part.FLAT_DECK,
                             cells.get(key(x, wallHeight + 1, z)),
-                            "flat roof deck hole at x=" + x + ", z=" + z);
-                    boolean edge = Math.abs(x) == radius || Math.abs(z) == radius;
+                            "flat roof deck/eave hole at x=" + x + ", z=" + z);
+                    boolean edge = Math.abs(x) == radius + 1 || Math.abs(z) == radius + 1;
                     assertEquals(edge ? NpcRoofGeometry.Part.PARAPET : null,
                             cells.get(key(x, wallHeight + 2, z)),
-                            "flat roof parapet is incomplete or protrudes inward");
+                            "flat roof parapet is incomplete or protrudes inside the eaves");
                 }
             }
         }
