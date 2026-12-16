@@ -9,6 +9,7 @@ A NeoForge 26.4 mod that populates a single-player survival world with one hundr
 - NeoForge 26.4.x (26.4.0.25-beta in the current development branch)
 - Java 25
 - Gradle Wrapper 9.2.1
+- Required AI library: [SmartBrainLib 2.0.3 for NeoForge 26.4](https://modrinth.com/mod/smartbrainlib/version/p5EJGKsb). Install it alongside the mod in the `mods` folder.
 
 ## Build from source
 Install JDK 25, clone the repository, then run:
