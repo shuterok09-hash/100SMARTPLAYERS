@@ -251,6 +251,7 @@ public final class LiveNpcBrain {
         boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
                 && now >= profile.nextHomeBuildAttempt
                 && NpcHouseBuilder.nextAffordableTier(profile) == 1;
+        boolean needsPortalMaterials = NpcNetherExpedition.needsPortalMaterialWork(level, profile, now);
         boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
         BlockPos farmWork = atHomeDimension ? NpcFarming.workPosition(profile) : null;
         boolean needsFarmWork = farmWork != null && level.hasChunkAt(farmWork)
@@ -282,6 +283,7 @@ public final class LiveNpcBrain {
                         : -1),
                 new NpcTaskPlanner.Candidate("nether_expedition",
                         NpcNetherExpedition.needsExecution(level, profile) ? 138 : -1),
+                new NpcTaskPlanner.Candidate("portal_materials", needsPortalMaterials ? 48 : -1),
                 new NpcTaskPlanner.Candidate("construction",
                         atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
@@ -305,6 +307,18 @@ public final class LiveNpcBrain {
             NpcNetherExpedition.tickLive(level, npc, profile, now);
             data.changed();
             NpcTaskPlanner.renew(profile, now, 1_200L);
+            return;
+        }
+
+        if ("portal_materials".equals(selectedTask) && needsPortalMaterials) {
+            if (NpcNetherExpedition.preparePortalMaterials(level, npc, profile)) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
+                // A failed local attempt backs off; normal gathering can then find
+                // obsidian/flint or a safer region instead of spinning on portal prep.
+                NpcTaskPlanner.fail(profile, now);
+            }
             return;
         }
 
