@@ -27,7 +27,7 @@ import java.util.Map;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
-public class SmartPlayerEntity extends PathfinderMob {
+public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartbrainlib.api.SmartBrainOwner<SmartPlayerEntity> {
     private int groupId = -1;
     private String npcName = "Player";
     private BlockPos targetLog;
@@ -70,6 +70,22 @@ public class SmartPlayerEntity extends PathfinderMob {
                 .add(Attributes.MOVEMENT_SPEED, 0.29D)
                 .add(Attributes.ATTACK_DAMAGE, 3.0D)
                 .add(Attributes.FOLLOW_RANGE, 48.0D);
+    }
+
+    @Override
+    public java.util.List<? extends net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor<?>>
+    getSensors(SmartPlayerEntity owner) {
+        // SBL's sensor predicts which projectiles will cross the NPC hitbox in the next few ticks.
+        // The brain ticks this independently of the slower strategic planner cadence.
+        return java.util.List.of(new net.tslat.smartbrainlib.api.core.sensor.custom.IncomingProjectilesSensor<SmartPlayerEntity>()
+                .detectionRadius(12.0F)
+                .scanRate(3));
+    }
+
+    @Override
+    public java.util.List<? extends net.minecraft.world.entity.ai.behavior.BehaviorControl<?>>
+    getAlwaysRunningBehaviours(SmartPlayerEntity owner) {
+        return java.util.List.of(new dev.shuterok.smartplayers.ai.NpcProjectileEvasionBehaviour());
     }
 
     @Override
