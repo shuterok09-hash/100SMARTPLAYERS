@@ -79,7 +79,11 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         // The brain ticks this independently of the slower strategic planner cadence.
         return java.util.List.of(new net.tslat.smartbrainlib.api.core.sensor.custom.IncomingProjectilesSensor<SmartPlayerEntity>()
                 .detectionRadius(16.0F)
-                .scanRate(3));
+                .scanRate(3)
+                .setPredicate((entity, projectile) -> !projectile.onGround()
+                        && !projectile.horizontalCollision && !projectile.verticalCollision
+                        && entity.getBoundingBox().clip(projectile.position(),
+                                projectile.position().add(projectile.getDeltaMovement().scale(8.0D))).isPresent()));
     }
 
     @Override
