@@ -57,7 +57,8 @@ public final class NpcHouseArchitecture {
                 || biome.contains("soul_sand_valley")) return NETHER;
         if (biome.equals("the_end") || biome.startsWith("end_") || biome.contains("end_highlands")
                 || biome.contains("end_midlands") || biome.contains("small_end_islands")) return END;
-        if (biome.contains("ocean") || biome.equals("river") || biome.contains("beach")) return COASTAL;
+        if (biome.contains("ocean") || biome.equals("river") || biome.contains("beach")
+                || biome.contains("stony_shore")) return COASTAL;
         if (biome.contains("taiga") || biome.equals("grove") || biome.contains("snowy")
                 || biome.contains("frozen") || biome.contains("ice_spikes")
                 || biome.contains("jagged_peaks") || biome.contains("stony_peaks")) return TAIGA;
