@@ -146,6 +146,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_navigation_reachable_waypoint",
                     () -> ModGameTests::verifyLongRangeWaypointSelection);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_TREE_ROUTE =
+            TEST_FUNCTIONS.register("npc_live_tree_route_and_harvest",
+                    () -> ModGameTests::verifyLiveTreeRouteAndHarvest);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FULL_INVENTORY_LOOT_OVERFLOW =
             TEST_FUNCTIONS.register("npc_full_inventory_loot_overflow", () -> ModGameTests::verifyLootOverflow);
 
@@ -254,6 +258,9 @@ public final class ModGameTests {
         TestData<Holder<TestEnvironmentDefinition<?>>> netherBarterData = new TestData<>(
                 environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
         );
+        TestData<Holder<TestEnvironmentDefinition<?>>> liveTreeRouteData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 1_500, 0, true
+        );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
@@ -262,6 +269,7 @@ public final class ModGameTests {
         registerTest(event, "npc_navigation_remembers_rejected_resources", NAVIGATION_REJECTION_MEMORY, data);
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
         registerTest(event, "npc_navigation_reachable_waypoint", NAVIGATION_LONG_RANGE, data);
+        registerTest(event, "npc_live_tree_route_and_harvest", LIVE_TREE_ROUTE, liveTreeRouteData);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
         registerTest(event, "npc_enchanting_material_crafting", NPC_ENCHANTING_MATERIALS, equipmentData);
@@ -3199,6 +3207,132 @@ public final class ModGameTests {
                     "long-running save/load lost regional resource pools");
             helper.succeed();
         });
+    }
+
+
+    /**
+     * End-to-end live route regression. This deliberately runs real server ticks:
+     * entity physics and PathfinderMob navigation advance between brain decisions.
+     * The previous obstacle test only called the planner synchronously and teleported
+     * the NPC, so it could not catch a mob that never physically follows its route.
+     */
+    private static void verifyLiveTreeRouteAndHarvest(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(800, 64, 800);
+        level.getChunkAt(origin);
+
+        // A flat, already-loaded walking lane with a natural foliage screen.
+        for (int x = 800; x <= 815; x++) {
+            for (int z = 802; z <= 806; z++) {
+                level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
+                for (int y = 65; y <= 72; y++) {
+                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+        // Two-block-high natural leaves force the NPC to plan a real detour or clear
+        // foliage; a path preview without actual movement is not sufficient.
+        for (int z = 803; z <= 805; z++) {
+            for (int y = 65; y <= 66; y++) {
+                level.setBlock(new BlockPos(805, y, z), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos trunk = new BlockPos(811, 65, 804);
+        for (int y = 65; y <= 68; y++) {
+            level.setBlock(new BlockPos(trunk.getX(), y, trunk.getZ()),
+                    Blocks.OAK_LOG.defaultBlockState(), 3);
+        }
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (Math.abs(dx) + Math.abs(dz) > 3) continue;
+                BlockPos leaf = new BlockPos(trunk.getX() + dx, 68, trunk.getZ() + dz);
+                if (!leaf.equals(trunk)) level.setBlock(leaf, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create live tree-route NPC");
+        String npcId = "00000000-0000-0000-0000-000000000811";
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("LiveTreeRouteTest", -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
+        npc.snapTo(802.5D, 65.0D, 804.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+
+        NpcProfile profile = new NpcProfile(npcId, "LiveTreeRouteTest", -1, 802, 65, 804);
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "lumberjack";
+        profile.equippedTool = "minecraft:iron_axe";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.strategicGoal = NpcStrategicPlanner.GOAL_IRON_ARMOR;
+        profile.hunger = 100;
+        profile.health = 20;
+        profile.addItem("minecraft:bread", 8);
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+        require(level.addFreshEntity(npc), "server rejected live tree-route NPC");
+
+        double startDistance = npc.distanceToSqr(
+                trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
+        double[] closestDistance = {startDistance};
+        long startTick = level.getGameTime();
+        helper.runAfterDelay(10, () -> pollLiveTreeRoute(
+                helper, level, data, npc, profile, trunk, startTick, closestDistance));
+    }
+
+    private static void pollLiveTreeRoute(GameTestHelper helper, ServerLevel level,
+                                          SmartPlayersSavedData data, SmartPlayerEntity npc,
+                                          NpcProfile profile, BlockPos trunk, long startTick,
+                                          double[] closestDistance) {
+        require(npc.isAlive() && !npc.isRemoved(),
+                "live tree-route NPC was removed before reaching its target");
+        double distance = npc.distanceToSqr(
+                trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
+        closestDistance[0] = Math.min(closestDistance[0], distance);
+
+        if (profile.countItem("minecraft:oak_log") > 0
+                || !level.getBlockState(trunk).is(BlockTags.LOGS)) {
+            require(closestDistance[0] <= 3.0D,
+                    "tree was harvested without the NPC physically approaching it; closestDistanceSquared="
+                            + closestDistance[0]);
+            require(npc.position().distanceToSqr(802.5D, 65.0D, 804.5D) >= 9.0D,
+                    "NPC harvested the target without leaving its starting area");
+            require(profile.countItem("minecraft:oak_log") > 0,
+                    "NPC reached the tree but did not collect the real log drop; inventory="
+                            + profile.inventory + ", action=" + profile.lastAction);
+            npc.getNavigation().stop();
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            helper.succeed();
+            return;
+        }
+
+        long elapsed = level.getGameTime() - startTick;
+        if (elapsed >= 1_200L) {
+            var path = npc.getNavigation().getPath();
+            throw new IllegalStateException("NPC failed to walk to and harvest the nearby tree after "
+                    + elapsed + " ticks; startDistanceSquared="
+                    + npc.position().distanceToSqr(802.5D, 65.0D, 804.5D)
+                    + ", bestTreeDistanceSquared=" + closestDistance[0]
+                    + ", currentTreeDistanceSquared=" + distance
+                    + ", targetLog=" + npc.getTargetLog()
+                    + ", path=" + (path == null ? "null"
+                            : path.getTarget() + ",done=" + npc.getNavigation().isDone())
+                    + ", activeTask=" + profile.activeTask
+                    + ", strategicGoal=" + profile.strategicGoal
+                    + ", lastAction=" + profile.lastAction
+                    + ", oakLogs=" + profile.countItem("minecraft:oak_log")
+                    + ", trunk=" + level.getBlockState(trunk));
+        }
+        helper.runAfterDelay(10, () -> pollLiveTreeRoute(
+                helper, level, data, npc, profile, trunk, startTick, closestDistance));
     }
 
     private static boolean isGameTestFixtureProfile(NpcProfile profile) {
