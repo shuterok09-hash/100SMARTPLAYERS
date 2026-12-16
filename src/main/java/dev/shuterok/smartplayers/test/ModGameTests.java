@@ -2861,14 +2861,14 @@ public final class ModGameTests {
                     : BuiltInRegistries.BLOCK.getValue(Identifier.parse(architecture.roofBlock()));
             Block parapetMaterial = BuiltInRegistries.BLOCK.getValue(
                     Identifier.parse(architecture.accentBlock()));
-            for (int dx = -2; dx <= 2; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
+            for (int dx = -3; dx <= 3; dx++) {
+                for (int dz = -3; dz <= 3; dz++) {
                     BlockState deck = level.getBlockState(
                             new BlockPos(profile.homeX + dx, profile.homeY + 3, profile.homeZ + dz));
                     require(deck.is(roofMaterial),
-                            "flat roof deck has a hole or wrong block at x=" + dx + ", z=" + dz
+                            "flat roof deck/eave has a hole or wrong block at x=" + dx + ", z=" + dz
                                     + ", state=" + deck + ", architecture=" + architecture.id());
-                    boolean edge = Math.abs(dx) == 2 || Math.abs(dz) == 2;
+                    boolean edge = Math.abs(dx) == 3 || Math.abs(dz) == 3;
                     BlockState parapet = level.getBlockState(
                             new BlockPos(profile.homeX + dx, profile.homeY + 4, profile.homeZ + dz));
                     require(edge ? parapet.is(parapetMaterial) : parapet.isAir(),
@@ -3023,8 +3023,11 @@ public final class ModGameTests {
                                     + ", expected=" + roofId
                                     + ", actual=" + level.getBlockState(site.offset(0, wallHeight + 1, 0)));
                     require(!expectedAccent.defaultBlockState().isAir()
-                                    && level.getBlockState(site.offset(radius, wallHeight + 2, 0)).is(expectedAccent),
+                                    && level.getBlockState(site.offset(radius + 1, wallHeight + 2, 0)).is(expectedAccent),
                             "flat roof parapet is incomplete: " + style.id());
+                    require(level.getBlockState(site.offset(radius + 1, wallHeight + 1, radius + 1))
+                                    .is(expectedRoof),
+                            "flat roof is missing its corner eave: " + style.id());
                 } else {
                     Block expectedStairs = BuiltInRegistries.BLOCK.getValue(
                             Identifier.parse("minecraft:" + wood + "_stairs"));
