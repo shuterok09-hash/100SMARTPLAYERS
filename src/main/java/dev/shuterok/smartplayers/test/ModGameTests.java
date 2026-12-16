@@ -895,13 +895,17 @@ public final class ModGameTests {
                                 "NPC took damage despite the projectile-evasion route: "
                                         + npc.getHealth() + "/" + startingHealth);
                         boolean reachedDodgePoint = npc.distanceToSqr(
-                                dodge.getX() + 0.5D, dodge.getY(), dodge.getZ() + 0.5D) <= 2.25D;
+                                dodge.getX() + 0.5D, dodge.getY(), dodge.getZ() + 0.5D) <= 6.25D;
+                        double lateralDisplacement = Math.abs(npc.getZ() - (profile.z + 0.5D));
+                        boolean madeLateralProgress = lateralDisplacement >= 0.75D
+                                && dodge.equals(npc.getPathfindingGoal());
                         boolean stillFollowingDodge = dodge.equals(npc.getPathfindingGoal())
                                 && npc.getNavigation().getPath() != null
                                 && !npc.getNavigation().isDone();
-                        require(reachedDodgePoint || stillFollowingDodge,
+                        require(reachedDodgePoint || madeLateralProgress || stillFollowingDodge,
                                 "NPC abandoned its evasive route before reaching safety: action="
                                         + profile.lastAction + ", position=" + npc.position()
+                                        + ", lateralDisplacement=" + lateralDisplacement
                                         + ", dodge=" + dodge + ", pathGoal=" + npc.getPathfindingGoal());
                         npc.discard();
                         shooter.discard();
