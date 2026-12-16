@@ -914,7 +914,10 @@ public final class LiveNpcBrain {
         if (!(npc.level() instanceof ServerLevel level)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = data.profile(npc.getUUID().toString());
-        if (profile == null) return;
+        // LivingDamageEvent.Post may be delivered after LivingDeathEvent. Never let
+        // the still-equipped corpse write its old armor back into the freshly detached
+        // profile/death-drop snapshot after the NPC has transitioned to dead.
+        if (profile == null || !profile.alive || npc.isDeadOrDying()) return;
         if (!npc.isSmartPlayersEquipmentInitialized()) {
             restoreEquipment(npc, profile);
             data.changed();
