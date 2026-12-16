@@ -401,12 +401,12 @@ public final class NpcCombatTactics {
                     Vec3 candidateCenter = new Vec3(
                             feet.getX() + 0.5D, feet.getY() + 0.9D, feet.getZ() + 0.5D);
                     double clearance = distanceToSegment(candidateCenter, lineStart, lineEnd);
-                    if (clearance < 1.45D) continue;
+                    if (clearance < 2.5D) continue;
 
                     double travel = npc.distanceToSqr(
                             feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D);
                     double score = travel + path.getNodeCount() * 0.25D
-                            - Math.min(6.0D, clearance) * 1.5D;
+                            - Math.min(8.0D, clearance) * 2.5D;
                     if (score < bestScore) {
                         best = feet.immutable();
                         bestScore = score;
