@@ -748,8 +748,15 @@ public final class ModGameTests {
                         require(npc.getHealth() >= startingHealth,
                                 "NPC took damage despite the projectile-evasion route: "
                                         + npc.getHealth() + "/" + startingHealth);
-                        require(profile.lastAction.startsWith("dodging incoming projectile"),
-                                "strategic planner overwrote the active per-tick projectile reflex");
+                        boolean reachedDodgePoint = npc.distanceToSqr(
+                                dodge.getX() + 0.5D, dodge.getY(), dodge.getZ() + 0.5D) <= 2.25D;
+                        boolean stillFollowingDodge = dodge.equals(npc.getPathfindingGoal())
+                                && npc.getNavigation().getPath() != null
+                                && !npc.getNavigation().isDone();
+                        require(reachedDodgePoint || stillFollowingDodge,
+                                "NPC abandoned its evasive route before reaching safety: action="
+                                        + profile.lastAction + ", position=" + npc.position()
+                                        + ", dodge=" + dodge + ", pathGoal=" + npc.getPathfindingGoal());
                         npc.discard();
                         shooter.discard();
                         if (arrow.isAlive()) arrow.discard();
