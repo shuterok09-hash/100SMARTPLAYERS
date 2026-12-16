@@ -87,7 +87,11 @@ public final class LiveNpcBrain {
         long now = level.getGameTime();
         NpcStrategicPlanner.refresh(profile, now);
         craftFood(profile);
-        craftTools(profile);
+        if (isCombatOpponent(npc.getTarget())) {
+            NpcToolCrafting.prepareCombatWeapon(profile);
+        } else {
+            craftTools(profile);
+        }
         equipTool(npc, profile);
         NpcArmorCrafting.craftBestArmor(profile);
         NpcStrategicPlanner.refresh(profile, now);
@@ -131,6 +135,10 @@ public final class LiveNpcBrain {
             currentTarget = null;
         }
         if (currentTarget != null) {
+            if (isCombatOpponent(currentTarget)) {
+                NpcToolCrafting.prepareCombatWeapon(profile);
+                equipTool(npc, profile);
+            }
             NpcTaskPlanner.activate(profile, "combat", now);
             boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
                     currentTarget.getUUID().toString(), currentTarget.getHealth(),
@@ -818,6 +826,11 @@ public final class LiveNpcBrain {
         return false;
     }
 
+
+    private static boolean isCombatOpponent(LivingEntity target) {
+        return target instanceof Enemy || target instanceof SmartPlayerEntity
+                || target instanceof ServerPlayer;
+    }
 
     private static boolean isHuntable(Animal animal) {
         String id = BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).getPath();
