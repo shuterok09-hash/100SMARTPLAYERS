@@ -52,6 +52,19 @@ class NpcCombatEnvironmentTacticsTest {
     }
 
     @Test
+    void archerPrefersAPlayablePeekOverRemainingFullyHidden() {
+        NpcProfile archer = new NpcProfile("corner-peeker", "Corner Peeker", -1, 0, 64, 0);
+        NpcCombatEnvironmentTactics.Candidate peek = new NpcCombatEnvironmentTactics.Candidate(
+                NpcCombatEnvironmentTactics.Maneuver.PEEK, 0, 4.0D, 8.0D, 8, true);
+        NpcCombatEnvironmentTactics.Candidate exposedFlank = new NpcCombatEnvironmentTactics.Candidate(
+                NpcCombatEnvironmentTactics.Maneuver.FLANK, 0, 4.0D, 8.0D, 8, true);
+        assertTrue(NpcCombatEnvironmentTactics.scoreCandidate(
+                        archer, peek, true, true, false)
+                > NpcCombatEnvironmentTactics.scoreCandidate(
+                        archer, exposedFlank, true, true, false));
+    }
+
+    @Test
     void unreachableOrInvalidPositionIsNeverRecommended() {
         NpcProfile profile = new NpcProfile("path-conscious", "Path", -1, 0, 64, 0);
         NpcCombatEnvironmentTactics.Candidate unreachable = new NpcCombatEnvironmentTactics.Candidate(
