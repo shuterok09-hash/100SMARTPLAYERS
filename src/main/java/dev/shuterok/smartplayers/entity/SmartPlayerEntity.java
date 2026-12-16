@@ -324,11 +324,10 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         }
         BlockPos target = validatedNavigationTarget;
         if (!(this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel)
-                || !NpcPathfindingEngine.isSafeNavigationStep(serverLevel, target)
-                || !NpcPathfindingEngine.isSafeNavigationStep(serverLevel, this.blockPosition())) {
+                || !NpcPathfindingEngine.isSafeNavigationStep(serverLevel, target)) {
             // Terrain can change after A* planned this edge (for example flowing water,
-            // a newly placed block or a fire update). Drop the stale edge immediately;
-            // the next strategic tick replans against the live world state.
+            // a newly placed block or a fire update). Drop the stale destination immediately;
+            // keep the NPC free to step out of a cell that became unsafe around it.
             clearValidatedNavigationTarget();
             return;
         }
