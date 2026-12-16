@@ -966,9 +966,13 @@ public final class LiveNpcBrain {
                 && targetMob.getTarget() != npc;
         double maxHealth = Math.max(1.0D, target.getMaxHealth());
         double healthFraction = Math.max(0.0D, Math.min(1.0D, target.getHealth() / maxHealth));
+        double distanceSquared = npc.distanceToSqr(target);
+        String entityPath = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath();
+        int threatRating = NpcCombatTargetScorer.threatRating(
+                entityPath, distanceSquared, attackingNpc);
         return new NpcCombatTargetScorer.Candidate<>(target.getUUID().toString(), target, kind,
-                npc.distanceToSqr(target), healthFraction, npc.hasLineOfSight(target),
-                attackingNpc, engagedElsewhere, target == currentTarget);
+                distanceSquared, healthFraction, npc.hasLineOfSight(target),
+                attackingNpc, engagedElsewhere, target == currentTarget, threatRating);
     }
 
 
