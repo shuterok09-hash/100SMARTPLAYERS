@@ -53,6 +53,7 @@ public final class NpcConstructionManager {
                 ? (profile.homeBuilt ? "temperate_cottage"
                     : NpcHouseArchitecture.forBiome(profile.biomeId).id())
                 : profile.homeArchitecture;
+        profile.homeArchitecture = profile.constructionArchitecture;
         profile.constructionUseGlass = useGlass;
         profile.constructionPhase = "clearing";
         profile.constructionProgress = 0;
