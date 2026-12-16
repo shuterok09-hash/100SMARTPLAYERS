@@ -720,7 +720,6 @@ public final class ModGameTests {
         String npcId = UUID.randomUUID().toString();
         npc.setUUID(UUID.fromString(npcId));
         npc.initializeProfile("FlankingArcherTest", -1);
-        npc.setNoAi(true);
         npc.setSmartPlayersEquipmentInitialized(true);
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         npc.setOnGround(true);
@@ -735,6 +734,7 @@ public final class ModGameTests {
         target.setNoAi(true);
         target.snapTo(origin.getX() + 6.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
         require(level.addFreshEntity(target), "server rejected ranged flanking target");
+        npc.setTarget(target);
 
         NpcProfile profile = new NpcProfile(npcId, "FlankingArcherTest", -1,
                 origin.getX(), origin.getY(), origin.getZ());
@@ -743,6 +743,8 @@ public final class ModGameTests {
         require(profile.addStack(new ItemStack(Items.BOW), level.registryAccess()) == 1,
                 "ranged flanking NPC could not store its real bow");
         profile.addItem("minecraft:arrow", 8);
+        require(NpcRangedCombat.hasUsableBow(level, profile),
+                "ranged flanking NPC does not expose a valid personal bow and arrow loadout");
 
         require(npc.hasLineOfSight(target), "ranged flanking fixture has no clear line of sight");
         BlockPos candidate = NpcCombatTactics.previewRangedPosition(level, npc, profile, target);
