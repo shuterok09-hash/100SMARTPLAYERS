@@ -591,7 +591,11 @@ public final class LiveNpcBrain {
             // brain tick immediately searches another tree/ore node instead of idling
             // through the task planner's exponential failure cooldown.
             npc.setNextResourceSearch(now + 1L);
-            profile.lastAction = "resource is unreachable; skipping it and searching for another";
+            String routeFailure = profile.lastAction != null
+                    && profile.lastAction.startsWith("navigation blocked:")
+                    ? profile.lastAction : "navigation engine returned BLOCKED";
+            profile.lastAction = "resource is unreachable; skipping it and searching for another; "
+                    + routeFailure;
             NpcTaskPlanner.renew(profile, now, 1_200L);
             data.changed();
             return;
