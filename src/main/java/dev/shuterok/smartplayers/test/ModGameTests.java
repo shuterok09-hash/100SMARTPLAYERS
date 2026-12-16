@@ -695,7 +695,9 @@ public final class ModGameTests {
 
     private static void verifyRangedCombatFlanking(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos origin = new BlockPos(720, 65, 720);
+        // Keep this larger pathfinding arena far from the ranged-projectile fixture
+        // at (700,700), so concurrent GameTests never force/unforce the same chunks.
+        BlockPos origin = new BlockPos(-700, 65, -700);
         int minChunkX = (origin.getX() >> 4) - 1;
         int maxChunkX = (origin.getX() >> 4) + 1;
         int minChunkZ = (origin.getZ() >> 4) - 1;
