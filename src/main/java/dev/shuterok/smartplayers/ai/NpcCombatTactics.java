@@ -72,6 +72,12 @@ public final class NpcCombatTactics {
                             remembered.getZ() + 0.5D) <= 2.25D) {
                 return true;
             }
+            // Preserve the chosen side during the cooldown, but retry the same route
+            // if vanilla navigation ended early or its first move was deferred.
+            NpcPathfindingEngine.NavigationResult retry = NpcPathfindingEngine.navigateToPosition(
+                    level, npc, profile, remembered, 0.95D);
+            return retry == NpcPathfindingEngine.NavigationResult.MOVING
+                    || retry == NpcPathfindingEngine.NavigationResult.ARRIVED;
         }
         if (now < nextReposition) return false;
 
@@ -142,8 +148,10 @@ public final class NpcCombatTactics {
                 if (!isSafeRangedStand(level, feet)
                         || !level.getWorldBorder().isWithinBounds(feet)) continue;
 
+                // Vanilla direct paths are a useful preference, not a hard gate:
+                // the local A* navigator may still find a valid first step around terrain.
                 Path path = npc.getNavigation().createPath(feet, 0);
-                if (path == null || !path.canReach()) continue;
+                double pathPenalty = path == null || !path.canReach() ? 24.0D : 0.0D;
 
                 double range = Math.sqrt(feet.distToCenterSqr(
                         target.getX(), target.getY(), target.getZ()));
@@ -151,7 +159,7 @@ public final class NpcCombatTactics {
                         feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D);
                 double sidePenalty = attempt % 2 == 0 ? 0.0D : 1.5D;
                 double score = travel + Math.abs(range - desiredRange) * 8.0D
-                        + Math.abs(dy) * 10.0D + sidePenalty;
+                        + Math.abs(dy) * 10.0D + sidePenalty + pathPenalty;
                 if (score < bestScore) {
                     best = feet.immutable();
                     bestScore = score;
