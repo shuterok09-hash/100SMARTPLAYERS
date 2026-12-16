@@ -94,11 +94,15 @@ public final class NpcToolCrafting {
             for (int index = 0; index < profile.richInventory.size(); index++) {
                 NpcStoredStack stored = profile.richInventory.get(index);
                 if (stored == null || !stored.isValid() || !stored.itemId.endsWith("_sword")) continue;
-                ItemStack stack = stored.toItemStack();
-                if (stack.isEmpty() || (stack.isDamageableItem()
-                        && stack.getDamageValue() >= stack.getMaxDamage() - 1)) continue;
+                int candidateDamage = stored.damage;
+                if (stored.stackData != null && !stored.stackData.isBlank()) {
+                    ItemStack stack = stored.toItemStack();
+                    if (stack.isEmpty()) continue;
+                    candidateDamage = stack.getDamageValue();
+                }
+                int maximumDamage = maxDurability(stored.itemId);
+                if (maximumDamage > 0 && candidateDamage >= maximumDamage - 1) continue;
                 int candidateTier = tier(stored.itemId);
-                int candidateDamage = stack.getDamageValue();
                 if (candidateTier > bestTier
                         || (candidateTier == bestTier && candidateDamage < bestDamage)) {
                     bestRichIndex = index;
@@ -183,14 +187,19 @@ public final class NpcToolCrafting {
             // the dedicated equipment-progression update. Never replace a pristine tool
             // with a merely more-damaged copy of the same tier.
             if (candidateTier <= effectiveCurrentTier) continue;
-            ItemStack candidate = stored.toItemStack();
-            if (candidate.isEmpty()) continue;
+            int candidateDamage = stored.damage;
+            if (stored.stackData != null && !stored.stackData.isBlank()) {
+                ItemStack candidate = stored.toItemStack();
+                if (candidate.isEmpty()) continue;
+                candidateDamage = candidate.getDamageValue();
+            }
+            if (candidateDamage >= maxDurability(stored.itemId)) continue;
             if (profile.equippedTool != null && !profile.equippedTool.isBlank()
                     && !profile.hasFreeInventorySlot()) return false;
 
             returnEquippedTool(profile);
             profile.equippedTool = stored.itemId;
-            profile.equippedToolDamage = candidate.getDamageValue();
+            profile.equippedToolDamage = candidateDamage;
             profile.equippedToolData = stored.stackData;
             profile.richInventory.remove(index);
             profile.lastAction = "equipped collected " + stored.itemId;
