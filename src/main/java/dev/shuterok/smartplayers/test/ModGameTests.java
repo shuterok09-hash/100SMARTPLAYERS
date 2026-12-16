@@ -4787,6 +4787,18 @@ public final class ModGameTests {
                             + ", ownHomeLog=" + level.getBlockState(ownHomeLog)
                             + ", villageLog=" + level.getBlockState(villageLog));
 
+            // Starting a session from a middle trunk log must normalize back to the
+            // bottom and capture the entire vertical trunk, not just the upper half.
+            BlockPos upperTrunkLog = lowTree.above(5);
+            require(NpcTreeHarvestSession.begin(level, npc, profile, upperTrunkLog),
+                    "tree session did not start from a valid middle-trunk target");
+            require(profile.treeHarvestRootY == lowTree.getY()
+                            && NpcTreeHarvestSession.remaining(profile) == 10,
+                    "tree session failed to normalize to the trunk base and capture every log; rootY="
+                            + profile.treeHarvestRootY
+                            + ", queued=" + NpcTreeHarvestSession.remaining(profile));
+            NpcTreeHarvestSession.clear(profile);
+
             // Removing the base log must not make the rest of the same tree invisible.
             level.setBlock(lowTree, Blocks.AIR.defaultBlockState(), 3);
             BlockPos nextLog = LiveNpcBrain.previewNearestLogForTesting(level, npc);
