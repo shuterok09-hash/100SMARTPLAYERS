@@ -80,6 +80,7 @@ public final class LiveNpcBrain {
         profile.y = npc.blockPosition().getY();
         profile.z = npc.blockPosition().getZ();
         profile.dimensionId = level.dimension().identifier().toString();
+        NpcTreeHarvestSession.ensureDimension(level, profile);
         profile.biomeId = level.getBiome(npc.blockPosition()).unwrapKey()
                 .map(key -> key.identifier().toString()).orElse(profile.biomeId);
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
