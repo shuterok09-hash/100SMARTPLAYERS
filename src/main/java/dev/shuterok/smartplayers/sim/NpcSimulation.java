@@ -531,6 +531,23 @@ public final class NpcSimulation {
             return;
         }
 
+        // Synthetic GameTest profiles are marked explicitly by the test fixtures.
+        // Keep their live entities in the ticking simulation so integration tests can
+        // exercise real navigation/physics without a connected player nearby. Normal
+        // production NPCs never carry this marker and retain the regular off-screen path.
+        if (profile.structureSites != null
+                && "true".equals(profile.structureSites.get("gametest_fixture"))) {
+            if (live != null) {
+                profile.dimensionId = level.dimension().identifier().toString();
+                profile.x = live.blockPosition().getX();
+                profile.y = live.blockPosition().getY();
+                profile.z = live.blockPosition().getZ();
+                profile.health = Math.max(0, Math.min(20, Math.round(live.getHealth())));
+            }
+            profile.lastSimTick = level.getGameTime();
+            return;
+        }
+
         boolean requiresPhysicalPresence = NpcNetherExpedition.requiresPhysicalPresence(profile);
         if (live != null) {
             profile.dimensionId = level.dimension().identifier().toString();
