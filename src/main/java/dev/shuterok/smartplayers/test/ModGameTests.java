@@ -2853,6 +2853,20 @@ public final class ModGameTests {
                 require(!roofCell.isAir(),
                         "starter hut has a roof hole at local x=" + roofX
                                 + ", z=" + roofZ + ", y=" + roofY);
+                if (roofZ < 0) {
+                    require(roofCell.is(Blocks.OAK_STAIRS)
+                                    && roofCell.getValue(net.minecraft.world.level.block.StairBlock.FACING)
+                                            == net.minecraft.core.Direction.SOUTH,
+                            "north roof slope must face its raised side toward the south ridge");
+                } else if (roofZ > 0) {
+                    require(roofCell.is(Blocks.OAK_STAIRS)
+                                    && roofCell.getValue(net.minecraft.world.level.block.StairBlock.FACING)
+                                            == net.minecraft.core.Direction.NORTH,
+                            "south roof slope must face its raised side toward the north ridge");
+                } else {
+                    require(roofCell.is(Blocks.OAK_PLANKS),
+                            "roof ridge must be a solid plank course");
+                }
             }
         }
         for (int endX : new int[]{-2, 2}) {
