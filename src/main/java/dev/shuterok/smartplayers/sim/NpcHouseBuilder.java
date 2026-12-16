@@ -401,21 +401,22 @@ public final class NpcHouseBuilder {
 
     private static void placeRoof(ServerLevel level, BlockPos base, int radius, int wallHeight,
                                   Block stairs, Block planks, int tier) {
-        for (int inset = 0; inset <= radius; inset++) {
-            int z = radius - inset;
-            int y = wallHeight + 1 + inset;
-            for (int x = -radius + inset; x <= radius - inset; x++) {
-                Direction front = Direction.SOUTH;
-                Direction back = Direction.NORTH;
-                BlockState frontStair = stairs.defaultBlockState().setValue(StairBlock.FACING, front);
-                BlockState backStair = stairs.defaultBlockState().setValue(StairBlock.FACING, back);
-                level.setBlock(base.offset(x, y, z), frontStair, 3);
-                level.setBlock(base.offset(x, y, -z), backStair, 3);
+        // Close both triangular gable ends before placing the two full-width roof slopes.
+        for (int x : new int[]{-radius, radius}) {
+            for (int z = -radius; z <= radius; z++) {
+                int roofY = wallHeight + 1 + radius - Math.abs(z);
+                for (int y = wallHeight + 1; y < roofY; y++) {
+                    level.setBlock(base.offset(x, y, z), planks.defaultBlockState(), 3);
+                }
             }
         }
-        if (tier >= 2) {
-            for (int x = -radius + 1; x <= radius - 1; x++) {
-                level.setBlock(base.offset(x, wallHeight + radius + 1, 0), planks.defaultBlockState(), 3);
+        for (int z = -radius; z <= radius; z++) {
+            int y = wallHeight + 1 + radius - Math.abs(z);
+            BlockState roofState = z == 0 ? planks.defaultBlockState()
+                    : stairs.defaultBlockState().setValue(
+                            StairBlock.FACING, z > 0 ? Direction.SOUTH : Direction.NORTH);
+            for (int x = -radius; x <= radius; x++) {
+                level.setBlock(base.offset(x, y, z), roofState, 3);
             }
         }
     }
