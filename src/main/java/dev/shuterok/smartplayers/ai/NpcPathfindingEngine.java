@@ -175,7 +175,9 @@ public final class NpcPathfindingEngine {
             if (existing != null && !npc.getNavigation().isDone()) {
                 // Watch progress against the final objective, not just movement along
                 // an intermediate segment. Oscillation and repeated partial paths time out.
-                if (npc.isNavigationStuck(target, level.getGameTime())) {
+                BlockPos segmentGoal = npc.getNavigationWatchTarget();
+                if (npc.isNavigationStuck(segmentGoal == null ? target : segmentGoal,
+                        level.getGameTime())) {
                     npc.getNavigation().stop();
                     npc.resetNavigationProgress();
                 } else {
@@ -193,9 +195,11 @@ public final class NpcPathfindingEngine {
             // This avoids abandoning an otherwise valid long journey after one partial path.
             if (level.hasChunkAt(target)) {
                 Path direct = npc.getNavigation().createPath(target, 0);
-                if (direct != null && direct.canReach()
-                        && npc.getNavigation().moveTo(direct, speed)) {
-                    return NavigationResult.MOVING;
+                if (direct != null && direct.canReach()) {
+                    npc.setNavigationWatchTarget(target);
+                    if (npc.getNavigation().moveTo(direct, speed)) {
+                        return NavigationResult.MOVING;
+                    }
                 }
             }
             Waypoint waypoint = findForwardWaypoint(level, npc, target);
@@ -203,6 +207,7 @@ public final class NpcPathfindingEngine {
                 return level.hasChunkAt(target)
                         ? NavigationResult.BLOCKED : NavigationResult.DEFERRED;
             }
+            npc.setNavigationWatchTarget(waypoint.position());
             boolean started = npc.getNavigation().moveTo(waypoint.path(), speed);
             return started ? NavigationResult.MOVING : NavigationResult.DEFERRED;
         }
@@ -213,6 +218,7 @@ public final class NpcPathfindingEngine {
                                               NpcProfile profile, BlockPos target,
                                               Vec3 entityPosition, GoalMode mode, double speed) {
         long now = level.getGameTime();
+        npc.setNavigationWatchTarget(target);
         if (!target.equals(npc.getPathfindingGoal())) {
             npc.getNavigation().stop();
             npc.resetNavigationProgress();
