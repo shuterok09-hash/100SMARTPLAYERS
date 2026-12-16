@@ -896,7 +896,9 @@ public final class LiveNpcBrain {
             LivingEntity currentTarget) {
         java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates = new java.util.ArrayList<>();
 
-        for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(32.0D),
+        // Keep the broad phase local. A 32-block scan also sees unrelated nearby
+        // server activity and can pull an NPC away from a personal objective.
+        for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(16.0D),
                 candidate -> candidate != npc && candidate.isAlive() && candidate instanceof Enemy
                         && !(candidate instanceof Piglin)
                         && !NpcCombatTaskWatchdog.isRejected(profile,
@@ -905,7 +907,7 @@ public final class LiveNpcBrain {
         }
 
         for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
-                npc.getBoundingBox().inflate(24.0D),
+                npc.getBoundingBox().inflate(16.0D),
                 candidate -> candidate != npc && candidate.isAlive()
                         && !NpcCombatTaskWatchdog.isRejected(profile,
                                 candidate.getUUID().toString(), level.getGameTime()))) {
@@ -913,7 +915,7 @@ public final class LiveNpcBrain {
         }
 
         for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class,
-                npc.getBoundingBox().inflate(24.0D),
+                npc.getBoundingBox().inflate(16.0D),
                 candidate -> !NpcCombatTaskWatchdog.isRejected(profile,
                         candidate.getUUID().toString(), level.getGameTime()))) {
             addCombatCandidate(level, npc, profile, data, player, currentTarget, candidates);
