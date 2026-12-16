@@ -402,15 +402,11 @@ public final class NpcHouseBuilder {
     private static void placeRoof(ServerLevel level, BlockPos base, int radius, int wallHeight,
                                   Block stairs, Block planks, int tier) {
         BlockState gable = planks.defaultBlockState();
-        BlockState northSlope = stairs.defaultBlockState()
-                .setValue(StairBlock.FACING, Direction.NORTH);
-        BlockState southSlope = stairs.defaultBlockState()
-                .setValue(StairBlock.FACING, Direction.SOUTH);
         for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.gable(radius, wallHeight)) {
             BlockState state = switch (cell.part()) {
                 case GABLE_WALL, RIDGE -> gable;
-                case NORTH_SLOPE -> northSlope;
-                case SOUTH_SLOPE -> southSlope;
+                case NORTH_SLOPE, SOUTH_SLOPE -> stairs.defaultBlockState()
+                        .setValue(StairBlock.FACING, NpcRoofGeometry.stairFacing(cell.part()));
             };
             level.setBlock(base.offset(cell.x(), cell.y(), cell.z()), state, 3);
         }
