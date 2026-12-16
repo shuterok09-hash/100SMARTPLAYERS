@@ -386,80 +386,122 @@ public final class NpcSimulation {
             try {
                 item = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(entry.getKey()));
             } catch (RuntimeException exception) {
-                profile.pendingDeathInventory.remove(entry.getKey());
-                continue;
+                // A missing mod/item registry entry is not permission to delete old-life loot.
+                data.changed();
+                return;
             }
             if (item == net.minecraft.world.item.Items.AIR) {
-                profile.pendingDeathInventory.remove(entry.getKey());
-                continue;
+                data.changed();
+                return;
             }
-            int remaining = Math.max(0, entry.getValue());
+            int remaining = Math.max(0, entry.getValue() == null ? 0 : entry.getValue());
             int stackLimit = Math.max(1, new net.minecraft.world.item.ItemStack(item).getMaxStackSize());
             while (remaining > 0) {
                 int count = Math.min(stackLimit, remaining);
                 net.minecraft.world.entity.item.ItemEntity drop =
                         new net.minecraft.world.entity.item.ItemEntity(level, dropX, dropY + 0.25D,
                                 dropZ, new net.minecraft.world.item.ItemStack(item, count));
+                drop.setDefaultPickUpDelay();
                 if (!level.addFreshEntity(drop)) {
                     // A blocked border or entity-cap rejection must not silently destroy old-life loot.
                     profile.pendingDeathInventory.put(entry.getKey(), remaining);
+                    data.changed();
                     return;
                 }
                 remaining -= count;
+                data.changed(); // persist partial progress so a crash cannot duplicate already spawned stacks
             }
             profile.pendingDeathInventory.remove(entry.getKey());
+            data.changed();
         }
 
         if (profile.pendingDeathTool != null && !profile.pendingDeathTool.isBlank()) {
             try {
-                net.minecraft.world.item.ItemStack toolStack = profile.pendingDeathToolData != null
-                        && !profile.pendingDeathToolData.isBlank()
+                boolean hasComponentPayload = profile.pendingDeathToolData != null
+                        && !profile.pendingDeathToolData.isBlank();
+                net.minecraft.world.item.ItemStack toolStack = hasComponentPayload
                         ? new dev.shuterok.smartplayers.data.NpcStoredStack(profile.pendingDeathTool, 1,
-                                profile.pendingDeathToolData).toItemStack(level.registryAccess())
+                                profile.pendingDeathToolData, profile.pendingDeathToolDamage)
+                                .toItemStack(level.registryAccess())
                         : net.minecraft.world.item.ItemStack.EMPTY;
-                if (toolStack.isEmpty()) {
+                // Never downgrade or delete a component-bearing tool if a registry codec
+                // cannot decode it yet. Retry it after the required registries are available.
+                if (hasComponentPayload && toolStack.isEmpty()) {
+                    data.changed();
+                    return;
+                }
+                if (!hasComponentPayload) {
                     Item item = BuiltInRegistries.ITEM.getValue(
                             net.minecraft.resources.Identifier.parse(profile.pendingDeathTool));
-                    if (item != net.minecraft.world.item.Items.AIR) {
-                        toolStack = new net.minecraft.world.item.ItemStack(item);
-                        if (toolStack.getMaxDamage() > 0) {
-                            toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
-                                    Math.max(0, profile.pendingDeathToolDamage)));
-                        }
+                    if (item == net.minecraft.world.item.Items.AIR) {
+                        data.changed();
+                        return;
+                    }
+                    toolStack = new net.minecraft.world.item.ItemStack(item);
+                    if (toolStack.getMaxDamage() > 0) {
+                        toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
+                                Math.max(0, profile.pendingDeathToolDamage)));
                     }
                 }
-                if (!toolStack.isEmpty()) {
-                    net.minecraft.world.entity.item.ItemEntity drop =
-                            new net.minecraft.world.entity.item.ItemEntity(level, dropX, dropY + 0.25D,
-                                    dropZ, toolStack);
-                    if (!level.addFreshEntity(drop)) return;
+                net.minecraft.world.entity.item.ItemEntity drop =
+                        new net.minecraft.world.entity.item.ItemEntity(level, dropX, dropY + 0.25D,
+                                dropZ, toolStack);
+                drop.setDefaultPickUpDelay();
+                if (!level.addFreshEntity(drop)) {
+                    data.changed();
+                    return;
                 }
             } catch (RuntimeException ignored) {
-                // Invalid legacy equipment is discarded rather than keeping the death queue stuck forever.
+                data.changed();
+                return;
             }
             profile.pendingDeathTool = "";
             profile.pendingDeathToolData = "";
             profile.pendingDeathToolDamage = 0;
+            data.changed();
         }
         if (profile.pendingDeathInventoryStacks != null) {
             for (var stored : new ArrayList<>(profile.pendingDeathInventoryStacks)) {
-                var stack = stored == null ? net.minecraft.world.item.ItemStack.EMPTY
-                        : stored.toItemStack(level.registryAccess());
-                if (stack.isEmpty()) {
+                if (stored == null || !stored.isValid()) {
                     profile.pendingDeathInventoryStacks.remove(stored);
+                    data.changed();
                     continue;
+                }
+                var stack = stored.toItemStack(level.registryAccess());
+                if (stack.isEmpty()) {
+                    // Preserve undecodable component stacks (for example an item whose
+                    // addon registry has not loaded yet); do not silently discard them.
+                    data.changed();
+                    return;
                 }
                 net.minecraft.world.entity.item.ItemEntity drop =
                         new net.minecraft.world.entity.item.ItemEntity(level, dropX, dropY + 0.25D,
                                 dropZ, stack);
-                if (!level.addFreshEntity(drop)) return;
+                drop.setDefaultPickUpDelay();
+                if (!level.addFreshEntity(drop)) {
+                    data.changed();
+                    return;
+                }
                 profile.pendingDeathInventoryStacks.remove(stored);
+                data.changed();
             }
         }
-        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "helmet")) return;
-        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "chestplate")) return;
-        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "leggings")) return;
-        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "boots")) return;
+        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "helmet")) {
+            data.changed();
+            return;
+        }
+        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "chestplate")) {
+            data.changed();
+            return;
+        }
+        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "leggings")) {
+            data.changed();
+            return;
+        }
+        if (!dropPendingArmor(level, dropX, dropY + 0.25D, dropZ, profile, "boots")) {
+            data.changed();
+            return;
+        }
 
         profile.pendingDeathDrops = false;
         profile.pendingDeathInventory.clear();
@@ -491,9 +533,29 @@ public final class NpcSimulation {
             default -> 0;
         };
         if (itemId != null && !itemId.isBlank()) {
-            ItemStack stack = new NpcStoredStack(itemId, 1, payload, damage).toItemStack(level.registryAccess());
-            if (!stack.isEmpty() && !level.addFreshEntity(
-                    new net.minecraft.world.entity.item.ItemEntity(level, x, y, z, stack))) return false;
+            ItemStack stack;
+            if (payload != null && !payload.isBlank()) {
+                stack = new NpcStoredStack(itemId, 1, payload, damage).toItemStack(level.registryAccess());
+                // Keep the original component data in the death queue until it can decode.
+                if (stack.isEmpty()) return false;
+            } else {
+                Item item;
+                try {
+                    item = BuiltInRegistries.ITEM.getValue(
+                            net.minecraft.resources.Identifier.parse(itemId));
+                } catch (RuntimeException exception) {
+                    return false;
+                }
+                if (item == net.minecraft.world.item.Items.AIR) return false;
+                stack = new ItemStack(item);
+                if (stack.getMaxDamage() > 0) {
+                    stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, Math.max(0, damage)));
+                }
+            }
+            net.minecraft.world.entity.item.ItemEntity drop =
+                    new net.minecraft.world.entity.item.ItemEntity(level, x, y, z, stack);
+            drop.setDefaultPickUpDelay();
+            if (!level.addFreshEntity(drop)) return false;
         }
         switch (slot) {
             case "helmet" -> {
