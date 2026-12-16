@@ -254,6 +254,8 @@ public final class NpcPathfindingEngine {
         // navigation reports its short path as done. Otherwise a failed moveTo can
         // cause the same first step to be planned and issued forever without a watchdog.
         if (npc.isNavigationStuck(target, now)) {
+            profile.lastAction = "navigation blocked: no progress toward " + target
+                    + " from " + npc.blockPosition() + " for 60 ticks";
             npc.getNavigation().stop();
             npc.resetNavigationWork();
             return NavigationResult.BLOCKED;
@@ -264,12 +266,17 @@ public final class NpcPathfindingEngine {
 
         if (!takeSearchBudget(now)) return NavigationResult.DEFERRED;
         RouteStep next = findFirstStep(level, npc, profile, target, entityPosition, mode);
-        if (next == null) return NavigationResult.BLOCKED;
+        if (next == null) {
+            profile.lastAction = "navigation blocked: local A* found no step from "
+                    + npc.blockPosition() + " to " + target + " (" + mode + ")";
+            return NavigationResult.BLOCKED;
+        }
 
         if (next.action() == Action.BREAK) {
             BlockPos obstacle = next.blockTarget();
             if (obstacle == null || !level.hasChunkAt(obstacle)
                     || !canBreakForNavigation(level, obstacle)) {
+                profile.lastAction = "navigation blocked: unsafe or unloaded break target " + obstacle;
                 npc.resetNavigationWork();
                 return NavigationResult.BLOCKED;
             }
@@ -282,7 +289,10 @@ public final class NpcPathfindingEngine {
             }
             boolean removed = level.destroyBlock(obstacle, true);
             npc.resetNavigationWork();
-            if (!removed) return NavigationResult.BLOCKED;
+            if (!removed) {
+                profile.lastAction = "navigation blocked: Minecraft refused to clear natural obstacle " + obstacle;
+                return NavigationResult.BLOCKED;
+            }
             profile.lastAction = "cleared a safe natural obstacle to recover its route";
             SmartPlayersSavedData.get(level.getServer()).changed();
             return NavigationResult.MOVING;
@@ -291,6 +301,7 @@ public final class NpcPathfindingEngine {
         if (next.action() == Action.PLACE) {
             if (next.blockTarget() == null
                     || !placeSupportBlock(level, npc, profile, next.blockTarget())) {
+                profile.lastAction = "navigation blocked: could not place route support at " + next.blockTarget();
                 return NavigationResult.BLOCKED;
             }
             return NavigationResult.MOVING;
@@ -298,10 +309,18 @@ public final class NpcPathfindingEngine {
 
         npc.resetNavigationWork();
         BlockPos destination = next.destination();
-        if (destination == null || !level.hasChunkAt(destination)) return NavigationResult.BLOCKED;
+        if (destination == null || !level.hasChunkAt(destination)) {
+            profile.lastAction = "navigation blocked: local step is null or unloaded (" + destination + ")";
+            return NavigationResult.BLOCKED;
+        }
         boolean started = npc.getNavigation().moveTo(destination.getX() + 0.5D,
                 destination.getY(), destination.getZ() + 0.5D, speed);
         if (!started) {
+            var rejectedPath = npc.getNavigation().createPath(destination, 0);
+            profile.lastAction = "navigation blocked: vanilla PathNavigation rejected local A* step "
+                    + destination + " from " + npc.blockPosition() + "; candidatePath="
+                    + (rejectedPath == null ? "null"
+                            : "nodes=" + rejectedPath.getNodeCount() + ",reachable=" + rejectedPath.canReach());
             npc.getNavigation().stop();
             return NavigationResult.BLOCKED;
         }
