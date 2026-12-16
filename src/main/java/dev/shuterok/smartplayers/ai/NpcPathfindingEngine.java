@@ -149,9 +149,9 @@ public final class NpcPathfindingEngine {
     }
 
     /**
-     * Local route recovery for houses, workstations, guard points and follow commands.
-     * Far-away travel is still delegated to vanilla navigation; local block actions are
-     * used only when the target is close enough for a bounded search.
+     * Route planning for houses, workstations, guard points and follow commands.
+     * Nearby goals use local A* recovery; distant goals use bounded, reachable waypoint
+     * segments so a long trip can continue as naturally loaded terrain becomes available.
      */
     public static NavigationResult navigateToPosition(ServerLevel level, SmartPlayerEntity npc,
                                                        NpcProfile profile, BlockPos target, double speed) {
@@ -183,6 +183,11 @@ public final class NpcPathfindingEngine {
                 }
             }
 
+            long now = level.getGameTime();
+            // Count both full-goal and intermediate path attempts against one server-tick
+            // budget. Ten NPC brains can run per tick, so route searches must stay bounded.
+            if (!takeWaypointBudget(now)) return NavigationResult.DEFERRED;
+
             // Prefer a complete vanilla route when it is available in loaded terrain.
             // If not, travel through short, reachable waypoints and re-plan each segment.
             // This avoids abandoning an otherwise valid long journey after one partial path.
@@ -193,9 +198,6 @@ public final class NpcPathfindingEngine {
                     return NavigationResult.MOVING;
                 }
             }
-
-            long now = level.getGameTime();
-            if (!takeWaypointBudget(now)) return NavigationResult.DEFERRED;
             Waypoint waypoint = findForwardWaypoint(level, npc, target);
             if (waypoint == null) {
                 return level.hasChunkAt(target)
