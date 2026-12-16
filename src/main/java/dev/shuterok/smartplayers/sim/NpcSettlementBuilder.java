@@ -320,11 +320,12 @@ public final class NpcSettlementBuilder {
         }));
 
         int radius = spec.radius();
+        int extent = radius + 1; // roof eaves extend beyond the wall footprint
         for (int[] offset : offsets) {
             int x = centerX + offset[0], z = centerZ + offset[1];
             var border = level.getWorldBorder();
-            if (!border.isWithinBounds(new BlockPos(x - radius, referenceY, z - radius))
-                    || !border.isWithinBounds(new BlockPos(x + radius, referenceY, z + radius))) continue;
+            if (!border.isWithinBounds(new BlockPos(x - extent, referenceY, z - extent))
+                    || !border.isWithinBounds(new BlockPos(x + extent, referenceY, z + extent))) continue;
             if ("farmstead".equals(id) && !hasNearbySourceWater(level, x, referenceY, z, 10)) continue;
             BlockPos site = flatClearSite(level, x, referenceY, z, radius);
             if (site != null) return site;
@@ -349,9 +350,10 @@ public final class NpcSettlementBuilder {
 
     private static BlockPos flatClearSite(ServerLevel level, int centerX, int referenceY,
                                           int centerZ, int radius) {
+        int extent = radius + 1;
         int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
+        for (int dx = -extent; dx <= extent; dx++) {
+            for (int dz = -extent; dz <= extent; dz++) {
                 BlockPos probe = new BlockPos(centerX + dx, referenceY, centerZ + dz);
                 if (!level.hasChunkAt(probe)) return null;
                 int groundY = findNaturalGroundY(level, centerX + dx, referenceY, centerZ + dz);
@@ -369,8 +371,8 @@ public final class NpcSettlementBuilder {
         // Cut back up to three blocks of natural slope, using the lowest point as the finished floor.
         if (maxY - minY > 3) return null;
         int baseY = minY;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
+        for (int dx = -extent; dx <= extent; dx++) {
+            for (int dz = -extent; dz <= extent; dz++) {
                 for (int dy = 1; dy <= 9; dy++) {
                     BlockPos check = new BlockPos(centerX + dx, baseY + dy, centerZ + dz);
                     if (!level.hasChunkAt(check)) return null;
