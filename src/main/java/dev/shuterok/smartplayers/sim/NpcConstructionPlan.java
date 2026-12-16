@@ -72,16 +72,7 @@ final class NpcConstructionPlan {
         }
 
         putDoor(blocks, base.offset(0, 1, radius), door);
-        for (int inset = 0; inset <= radius; inset++) {
-            int z = radius - inset;
-            int y = height + 1 + inset;
-            for (int x = -radius + inset; x <= radius - inset; x++) {
-                put(blocks, base.offset(x, y, z),
-                        stairs.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH));
-                put(blocks, base.offset(x, y, -z),
-                        stairs.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH));
-            }
-        }
+        addGableRoof(blocks, base, radius, height, stairs, planks);
         if (tier >= 2) {
             BlockPos porch = base.offset(0, 0, radius + 1);
             for (int dx = -1; dx <= 1; dx++) {
@@ -105,6 +96,37 @@ final class NpcConstructionPlan {
             }
         }
         return asList(blocks);
+    }
+
+    /**
+     * A complete gabled roof. Each roof course spans the full building width;
+     * the triangular end walls close the two gable faces so there are no open
+     * attic gaps at the sides of the roof.
+     */
+    private static void addGableRoof(Map<BlockPos, BlockState> blocks, BlockPos base,
+                                     int radius, int wallHeight, Block stairs, Block planks) {
+        BlockState gable = planks.defaultBlockState();
+
+        // Close both triangular gable ends before laying the roof surfaces.
+        for (int x : new int[]{-radius, radius}) {
+            for (int z = -radius; z <= radius; z++) {
+                int roofY = wallHeight + 1 + radius - Math.abs(z);
+                for (int y = wallHeight + 1; y < roofY; y++) {
+                    put(blocks, base.offset(x, y, z), gable);
+                }
+            }
+        }
+
+        // Two continuous slopes run from the eaves to one solid ridge.
+        for (int z = -radius; z <= radius; z++) {
+            int y = wallHeight + 1 + radius - Math.abs(z);
+            BlockState roofState = z == 0 ? gable
+                    : stairs.defaultBlockState().setValue(
+                            StairBlock.FACING, z > 0 ? Direction.SOUTH : Direction.NORTH);
+            for (int x = -radius; x <= radius; x++) {
+                put(blocks, base.offset(x, y, z), roofState);
+            }
+        }
     }
 
     static List<Placement> facility(BlockPos base, String id, String woodStyle, String stoneStyle) {
@@ -138,16 +160,7 @@ final class NpcConstructionPlan {
             }
         }
         putDoor(blocks, base.offset(0, 1, radius), door);
-        for (int inset = 0; inset <= radius; inset++) {
-            int z = radius - inset;
-            int y = 4 + inset;
-            for (int x = -radius + inset; x <= radius - inset; x++) {
-                put(blocks, base.offset(x, y, z),
-                        stairs.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH));
-                put(blocks, base.offset(x, y, -z),
-                        stairs.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH));
-            }
-        }
+        addGableRoof(blocks, base, radius, 3, stairs, planks);
 
         switch (id) {
             case "farmstead" -> {
