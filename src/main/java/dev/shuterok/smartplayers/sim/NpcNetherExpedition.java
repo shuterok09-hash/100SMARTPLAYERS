@@ -121,6 +121,15 @@ public final class NpcNetherExpedition {
      * Uses a real water bucket on a real source-lava block. Vanilla fluid updates
      * perform the lava-to-obsidian conversion; the NPC only handles bucket contents.
      */
+    /** A scheduled portal-material operation, rather than a free-running brain side effect. */
+    public static boolean needsPortalMaterialWork(ServerLevel level, NpcProfile profile, long now) {
+        if (level == null || profile == null
+                || !NpcDimensionPolicy.OVERWORLD.equals(level.dimension().identifier().toString())
+                || now < readLong(profile, "nether_material_next_action", 0L)) return false;
+        String ownedWater = sites(profile).getOrDefault("nether_expedition_water", "");
+        return !ownedWater.isBlank() || needsObsidian(profile);
+    }
+
     public static boolean preparePortalMaterials(ServerLevel level, SmartPlayerEntity npc,
                                                  NpcProfile profile) {
         if (level == null || profile == null
@@ -317,6 +326,9 @@ public final class NpcNetherExpedition {
         }
 
         if (phase.equals("exploring") && NpcDimensionPolicy.isNether(dimension)) {
+            // Bartering is part of the expedition work cycle, not an unrelated inventory
+            // mutation that can run during crafting, gathering or combat.
+            if (maintainPiglinBarter(level, npc, profile, now)) return true;
             if (shouldReturn(level, profile)) {
                 setState(profile, "returning");
                 profile.lastAction = "returning to the Overworld portal";
@@ -661,12 +673,12 @@ public final class NpcNetherExpedition {
     }
 
     /** During a Nether expedition, barter by dropping a real gold item beside a real Piglin. */
-    public static void maintainPiglinBarter(ServerLevel level, SmartPlayerEntity npc,
+    public static boolean maintainPiglinBarter(ServerLevel level, SmartPlayerEntity npc,
                                             NpcProfile profile, long now) {
         if (level == null || npc == null || profile == null || npc.level() != level
                 || !NpcDimensionPolicy.isNether(level.dimension().identifier().toString())
                 || !state(profile).equals("exploring")
-                || profile.countItem("minecraft:gold_ingot") <= 0) return;
+                || profile.countItem("minecraft:gold_ingot") <= 0) return false;
         boolean hasPreviousBarter = sites(profile).containsKey("nether_last_barter");
         long last = readLong(profile, "nether_last_barter", 0L);
         String outstandingId = sites(profile).getOrDefault(BARTER_ITEM, "");
@@ -679,28 +691,28 @@ public final class NpcNetherExpedition {
                 sites(profile).remove(BARTER_ITEM);
             }
             // Once a Piglin picks up the gold, give vanilla bartering ample time to finish.
-            if (stillExists || now - last < 2_400L) return;
+            if (stillExists || now - last < 2_400L) return false;
             sites(profile).remove(BARTER_ITEM);
         }
-        if (hasPreviousBarter && (now < last || now - last < 200L)) return;
+        if (hasPreviousBarter && (now < last || now - last < 200L)) return false;
 
         List<net.minecraft.world.entity.monster.piglin.Piglin> piglins =
                 nearbyAdultPiglins(level, npc, 12.0D);
         if (piglins.isEmpty()) {
             profile.lastAction = "barter deferred: no adult Piglin is present in loaded entity sections";
-            return;
+            return false;
         }
         var piglin = piglins.stream()
                 .min(java.util.Comparator.comparingDouble(npc::distanceToSqr))
                 .orElse(null);
         if (piglin == null) {
             profile.lastAction = "barter deferred: no valid adult Piglin target";
-            return;
+            return false;
         }
 
         if (!profile.takeItem("minecraft:gold_ingot", 1)) {
             profile.lastAction = "barter deferred: gold ingot was no longer in inventory";
-            return;
+            return false;
         }
         Direction dropDirection = piglin.getDirection();
         double dropX = piglin.getX() + dropDirection.getStepX() * 0.85D;
@@ -713,11 +725,12 @@ public final class NpcNetherExpedition {
         if (!level.addFreshEntity(gold)) {
             profile.addItem("minecraft:gold_ingot", 1);
             profile.lastAction = "barter deferred: the Nether rejected the gold offer entity";
-            return;
+            return false;
         }
         writeLong(profile, "nether_last_barter", now);
         sites(profile).put(BARTER_ITEM, gold.getUUID().toString());
         profile.lastAction = "offered a real gold ingot to a Piglin for vanilla bartering";
+        return true;
     }
 
     /**
