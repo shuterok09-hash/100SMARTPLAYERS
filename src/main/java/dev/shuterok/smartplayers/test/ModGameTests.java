@@ -1046,6 +1046,7 @@ public final class ModGameTests {
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(npc != null, "could not create long-range navigation NPC");
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
         require(level.addFreshEntity(npc), "server rejected long-range navigation NPC");
 
         BlockPos distantGoal = origin.offset(320, 0, 0);
@@ -1068,7 +1069,17 @@ public final class ModGameTests {
         }
         require(waypoint != null,
                 "planner did not find a reachable intermediate waypoint in loaded terrain;"
-                        + candidateDiagnostics);
+                        + candidateDiagnostics + " "
+                        + NpcPathfindingEngine.diagnoseForwardWaypointsForTesting(
+                                level, npc, distantGoal));
+        NpcProfile profile = new NpcProfile("00000000-0000-0000-0000-000000000783",
+                "Waypoint Test", -1, origin.getX(), origin.getY(), origin.getZ());
+        NpcPathfindingEngine.RouteStep firstLocalStep =
+                NpcPathfindingEngine.previewPositionStepForTesting(level, npc, profile, waypoint);
+        require(firstLocalStep != null,
+                "local A* could not start a route to the selected waypoint; waypoint=" + waypoint
+                        + ", diagnostics=" + NpcPathfindingEngine.diagnoseForwardWaypointsForTesting(
+                                level, npc, distantGoal));
         require(level.hasChunkAt(waypoint),
                 "planner selected a waypoint in an unloaded chunk");
         require(Math.sqrt(waypoint.distSqr(origin)) < Math.sqrt(distantGoal.distSqr(origin)),
