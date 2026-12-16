@@ -3311,6 +3311,17 @@ public final class ModGameTests {
                         + ", travelBounds=" + NpcDimensionPolicy.withinTravelBounds(
                                 level.dimension().identifier().toString(), trunk.getX(), trunk.getZ()));
 
+        NpcPathfindingEngine.RouteStep firstTreeStep =
+                NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk);
+        require(firstTreeStep != null,
+                "live A* could not produce its first physical tree-approach step: npc="
+                        + npc.blockPosition() + ", target=" + trunk
+                        + ", startFloor=" + level.getBlockState(npc.blockPosition().below())
+                        + ", targetFloor=" + level.getBlockState(trunk.below())
+                        + ", loaded=" + level.hasChunkAt(trunk)
+                        + ", diagnostics=" + NpcPathfindingEngine.diagnoseForwardWaypointsForTesting(
+                                level, npc, trunk));
+
         double startDistance = npc.distanceToSqr(
                 trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
         double[] closestDistance = {startDistance};
@@ -3369,6 +3380,8 @@ public final class ModGameTests {
                     + ", hasPickaxe=" + dev.shuterok.smartplayers.sim.NpcToolCrafting.hasPickaxeAtTier(profile, 1)
                     + ", tool=" + profile.equippedTool
                     + ", nextResourceSearch=" + npc.getNextResourceSearch()
+                    + ", rejectedTree=" + npc.isRejectedTargetLog(trunk, level.getGameTime())
+                    + ", routePreview=" + NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk)
                     + ", profession=" + profile.profession
                     + ", lastAction=" + profile.lastAction
                     + ", oakLogs=" + profile.countItem("minecraft:oak_log")
