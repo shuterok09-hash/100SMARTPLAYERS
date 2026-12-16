@@ -109,8 +109,12 @@ public final class NpcCombatTargetScorer {
         if (current.id().equals(challenger.id())) return false;
         if (challenger.attackingNpc() && !current.attackingNpc()) return true;
 
+        return score(profile, challenger) >= score(profile, current) + switchMargin(profile);
+    }
+
+    /** Cautious identities require a larger score advantage before abandoning a target. */
+    public static int switchMargin(NpcProfile profile) {
         int risk = NpcIndividualStrategy.traits(profile).riskTolerance();
-        int switchMargin = 18 + (100 - risk) / 7;
-        return score(profile, challenger) >= score(profile, current) + switchMargin;
+        return 18 + (100 - risk) / 7;
     }
 }
