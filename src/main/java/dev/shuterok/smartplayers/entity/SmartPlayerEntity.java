@@ -144,7 +144,7 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         }
         // Spread the 100 live brains across the ten-tick cadence instead of making
         // every NPC request path searches on the same server tick.
-        if (!this.level().isClientSide()
+        if (!this.level().isClientSide() && !this.isNoAi()
                 && Math.floorMod(this.level().getGameTime()
                 + this.getUUID().getLeastSignificantBits(), 10L) == 0L) {
             LiveNpcBrain.tick(this);
