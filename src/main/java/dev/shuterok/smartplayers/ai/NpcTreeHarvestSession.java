@@ -40,6 +40,15 @@ public final class NpcTreeHarvestSession {
 
         if (!LiveNpcBrain.isHarvestableTreeLog(level, npc, root)) return false;
 
+        // Resource discovery may select a middle/upper trunk block. Normalize to the
+        // bottom of the connected vertical trunk before scanning so the session never
+        // leaves lower trunk courses behind just because the NPC approached from above.
+        for (int depth = 0; depth < VERTICAL_HEIGHT; depth++) {
+            BlockPos below = root.below();
+            if (!level.hasChunkAt(below) || !level.getBlockState(below).is(BlockTags.LOGS)) break;
+            root = below;
+        }
+
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         String dimension = level.dimension().identifier().toString();
         ArrayDeque<BlockPos> pending = new ArrayDeque<>();
@@ -50,9 +59,9 @@ public final class NpcTreeHarvestSession {
 
         while (!pending.isEmpty() && logs.size() < MAX_TREE_LOGS) {
             BlockPos current = pending.removeFirst();
-            if (!level.hasChunkAt(current)) continue;
-            if (data.isPlayerPlacedBlock(dimension, current)
-                    || !level.getBlockState(current).is(BlockTags.LOGS)) continue;
+            if (!level.hasChunkAt(current)
+                    || !level.getBlockState(current).is(BlockTags.LOGS)
+                    || LiveNpcBrain.isProtectedTreeHarvestLog(level, npc, current)) continue;
             logs.add(current.immutable());
 
             for (int dx = -1; dx <= 1; dx++) {
@@ -67,7 +76,7 @@ public final class NpcTreeHarvestSession {
                                 || !level.hasChunkAt(next)
                                 || visited.contains(next.asLong())) continue;
                         if (!level.getBlockState(next).is(BlockTags.LOGS)
-                                || data.isPlayerPlacedBlock(dimension, next)) continue;
+                                || LiveNpcBrain.isProtectedTreeHarvestLog(level, npc, next)) continue;
                         visited.add(next.asLong());
                         pending.addLast(next.immutable());
                     }
