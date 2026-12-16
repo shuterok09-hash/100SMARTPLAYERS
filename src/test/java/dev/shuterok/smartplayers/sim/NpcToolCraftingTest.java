@@ -37,6 +37,42 @@ class NpcToolCraftingTest {
     }
 
     @Test
+    void minerTemporarilyCraftsACombatSwordAndRestoresItsPickaxeAfterCombat() {
+        NpcProfile miner = new NpcProfile("miner-combat", "Miner", -1, 0, 64, 0);
+        miner.profession = "miner";
+        miner.equippedTool = "minecraft:iron_pickaxe";
+        miner.equippedToolDamage = 23;
+        miner.addItem("minecraft:iron_ingot", 2);
+        miner.addItem("minecraft:stick", 1);
+
+        assertTrue(NpcToolCrafting.prepareCombatWeapon(miner));
+        assertEquals("minecraft:iron_sword", miner.equippedTool);
+        assertEquals(1, miner.countItem("minecraft:iron_pickaxe"));
+        assertTrue(miner.richInventory.stream().anyMatch(stack ->
+                "minecraft:iron_pickaxe".equals(stack.itemId) && stack.damage == 23));
+
+        assertTrue(NpcToolCrafting.craftBestTool(miner),
+                "the miner must restore its profession pickaxe once combat is over");
+        assertEquals("minecraft:iron_pickaxe", miner.equippedTool);
+        assertEquals(1, miner.countItem("minecraft:iron_sword"));
+    }
+
+    @Test
+    void combatLoadoutPrefersACollectedPersonalSwordOverAWorkTool() {
+        NpcProfile builder = new NpcProfile("builder-combat", "Builder", -1, 0, 64, 0);
+        builder.profession = "builder";
+        builder.equippedTool = "minecraft:diamond_axe";
+        builder.equippedToolDamage = 41;
+        builder.addItem("minecraft:diamond_sword", 1);
+
+        assertTrue(NpcToolCrafting.prepareCombatWeapon(builder));
+        assertEquals("minecraft:diamond_sword", builder.equippedTool);
+        assertTrue(builder.richInventory.stream().anyMatch(stack ->
+                "minecraft:diamond_axe".equals(stack.itemId) && stack.damage == 41));
+        assertEquals(0, builder.countItem("minecraft:diamond_sword"));
+    }
+
+    @Test
     void fullInventoryDoesNotConsumeMaterialsForAnUnequippableUpgrade() {
         NpcProfile miner = new NpcProfile("miner-full", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
