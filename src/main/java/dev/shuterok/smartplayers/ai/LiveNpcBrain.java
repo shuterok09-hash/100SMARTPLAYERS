@@ -884,6 +884,13 @@ public final class LiveNpcBrain {
         return best == null ? null : best.target();
     }
 
+    /** Candidate view for server-side combat diagnostics and GameTests. */
+    public static java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> previewCombatCandidatesForTesting(
+            ServerLevel level, SmartPlayerEntity npc, NpcProfile profile,
+            SmartPlayersSavedData data, LivingEntity currentTarget) {
+        return java.util.List.copyOf(collectCombatCandidates(level, npc, profile, data, currentTarget));
+    }
+
     /** Preview used by the live-world GameTest; follows the same candidate and scoring path as acquisition. */
     public static LivingEntity previewBestCombatTargetForTesting(ServerLevel level, SmartPlayerEntity npc,
                                                                    NpcProfile profile,
