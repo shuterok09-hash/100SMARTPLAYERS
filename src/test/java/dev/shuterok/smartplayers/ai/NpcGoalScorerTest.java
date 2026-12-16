@@ -8,50 +8,60 @@ import static org.junit.jupiter.api.Assertions.*;
 class NpcGoalScorerTest {
     @Test
     void professionIsASoftPreferenceRatherThanAJobLock() {
-        NpcProfile lumberjack = new NpcProfile("lumber", "Lumber", -1, 0, 64, 0);
+        NpcProfile lumberjack = new NpcProfile("same-person", "Lumber", -1, 0, 64, 0);
         lumberjack.profession = "lumberjack";
-        NpcProfile wanderer = new NpcProfile("wanderer", "Wanderer", -1, 0, 64, 0);
+        NpcProfile wanderer = new NpcProfile("same-person", "Wanderer", -1, 0, 64, 0);
 
         int lumberScore = NpcGoalScorer.score(lumberjack, "resource_gather", 34);
         int wandererScore = NpcGoalScorer.score(wanderer, "resource_gather", 34);
 
-        assertTrue(lumberScore > wandererScore);
-        assertEquals(34 + 14, NpcGoalScorer.score(wanderer, "resource_gather", 34));
+        assertEquals(16, lumberScore - wandererScore);
+        assertEquals(160, NpcGoalScorer.score(wanderer, "food", 160));
         assertEquals(160, NpcGoalScorer.score(lumberjack, "food", 160));
     }
 
     @Test
     void gatheringBecomesMoreImportantWhenTheFirstHomeNeedsWood() {
-        NpcProfile empty = new NpcProfile("empty", "Empty", -1, 0, 64, 0);
-        NpcProfile supplied = new NpcProfile("supplied", "Supplied", -1, 0, 64, 0);
+        NpcProfile empty = new NpcProfile("same-person", "Empty", -1, 0, 64, 0);
+        NpcProfile supplied = new NpcProfile("same-person", "Supplied", -1, 0, 64, 0);
         supplied.addItem("minecraft:oak_log", 14);
 
-        assertTrue(NpcGoalScorer.score(empty, "resource_gather", 34)
-                > NpcGoalScorer.score(supplied, "resource_gather", 34));
+        assertEquals(22, NpcGoalScorer.score(empty, "resource_gather", 34)
+                - NpcGoalScorer.score(supplied, "resource_gather", 34));
         assertTrue(NpcGoalScorer.score(supplied, "starter_home", 94) > 94);
     }
 
     @Test
     void nearlyFullInventoryStopsGenericGatheringFromDominating() {
-        NpcProfile profile = new NpcProfile("loaded", "Loaded", -1, 0, 64, 0);
-        for (int i = 0; i < 30; i++) {
-            profile.addItem("test:item_" + i, 1);
-        }
+        NpcProfile normal = new NpcProfile("same-person", "Normal", -1, 0, 64, 0);
+        NpcProfile loaded = new NpcProfile("same-person", "Loaded", -1, 0, 64, 0);
+        for (int i = 0; i < 30; i++) loaded.addItem("test:item_" + i, 1);
 
-        int normal = NpcGoalScorer.score(new NpcProfile("normal", "Normal", -1, 0, 64, 0),
-                "resource_gather", 34);
-        int loaded = NpcGoalScorer.score(profile, "resource_gather", 34);
+        int normalScore = NpcGoalScorer.score(normal, "resource_gather", 34);
+        int loadedScore = NpcGoalScorer.score(loaded, "resource_gather", 34);
 
-        assertTrue(loaded < normal);
+        assertEquals(24, normalScore - loadedScore);
     }
 
     @Test
     void builderPrefersConstructionButCanStillChooseAnySurvivalTask() {
-        NpcProfile builder = new NpcProfile("builder", "Builder", -1, 0, 64, 0);
+        NpcProfile builder = new NpcProfile("same-person", "Builder", -1, 0, 64, 0);
         builder.profession = "builder";
+        NpcProfile wanderer = new NpcProfile("same-person", "Wanderer", -1, 0, 64, 0);
 
-        assertTrue(NpcGoalScorer.score(builder, "construction", 100) > 100);
+        assertEquals(14, NpcGoalScorer.score(builder, "construction", 100)
+                - NpcGoalScorer.score(wanderer, "construction", 100));
         assertEquals(160, NpcGoalScorer.score(builder, "food", 160));
-        assertEquals(34 + 6 + 14, NpcGoalScorer.score(builder, "resource_gather", 34));
+        assertEquals(6, NpcGoalScorer.score(builder, "resource_gather", 34)
+                - NpcGoalScorer.score(wanderer, "resource_gather", 34));
+    }
+
+    @Test
+    void personalExplorationTemperamentCreatesDifferentPriorities() {
+        NpcProfile first = new NpcProfile("explorer-a", "A", -1, 0, 64, 0);
+        NpcProfile second = new NpcProfile("explorer-b", "B", -1, 0, 64, 0);
+
+        assertNotEquals(NpcGoalScorer.score(first, "explore", 20),
+                NpcGoalScorer.score(second, "explore", 20));
     }
 }
