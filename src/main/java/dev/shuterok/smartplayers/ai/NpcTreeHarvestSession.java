@@ -86,15 +86,27 @@ public final class NpcTreeHarvestSession {
         profile.treeHarvestRootX = root.getX();
         profile.treeHarvestRootY = root.getY();
         profile.treeHarvestRootZ = root.getZ();
+        profile.treeHarvestDimensionId = level.dimension().identifier().toString();
         profile.treeHarvestQueue = new ArrayList<>(logs.size());
         for (BlockPos log : logs) profile.treeHarvestQueue.add(log.asLong());
         profile.treeHarvestActive = true;
         return true;
     }
 
+    /** Drop a saved queue if the NPC has travelled to a different dimension. */
+    public static void ensureDimension(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || !profile.treeHarvestActive) return;
+        String current = level.dimension().identifier().toString();
+        String owner = profile.treeHarvestDimensionId == null ? "" : profile.treeHarvestDimensionId;
+        if (!owner.isBlank() && !owner.equals(current)) clear(profile);
+        else if (owner.isBlank()) profile.treeHarvestDimensionId = current;
+    }
+
     /** Returns the next still-existing log. Empty unloaded space is never generated. */
     public static BlockPos peek(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null || !profile.treeHarvestActive) return null;
+        ensureDimension(level, profile);
+        if (!profile.treeHarvestActive) return null;
         if (profile.treeHarvestQueue == null) profile.treeHarvestQueue = new ArrayList<>();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         String dimension = level.dimension().identifier().toString();
@@ -141,6 +153,7 @@ public final class NpcTreeHarvestSession {
         profile.treeHarvestRootX = 0;
         profile.treeHarvestRootY = 0;
         profile.treeHarvestRootZ = 0;
+        profile.treeHarvestDimensionId = "";
         if (profile.treeHarvestQueue == null) profile.treeHarvestQueue = new ArrayList<>();
         else profile.treeHarvestQueue.clear();
     }
