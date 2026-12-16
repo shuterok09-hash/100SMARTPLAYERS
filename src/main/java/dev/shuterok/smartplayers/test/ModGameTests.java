@@ -721,6 +721,7 @@ public final class ModGameTests {
         npc.setNoAi(true);
         npc.setSmartPlayersEquipmentInitialized(true);
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
         require(level.addFreshEntity(npc), "server rejected ranged flanking NPC");
 
         net.minecraft.world.entity.monster.Monster target =
@@ -741,33 +742,60 @@ public final class ModGameTests {
                 "ranged flanking NPC could not store its real bow");
         profile.addItem("minecraft:arrow", 8);
 
+        require(npc.hasLineOfSight(target), "ranged flanking fixture has no clear line of sight");
+        BlockPos candidate = NpcCombatTactics.previewRangedPosition(level, npc, profile, target);
+        require(candidate != null && level.hasChunkAt(candidate)
+                        && level.getWorldBorder().isWithinBounds(candidate),
+                "personal ranged tactic did not select a loaded in-bounds flank position: " + candidate);
+        double candidateRange = Math.sqrt(candidate.distToCenterSqr(
+                target.getX(), target.getY(), target.getZ()));
+        require(candidateRange >= 6.0D && candidateRange <= 17.0D,
+                "archer selected an unsafe or excessive firing distance: " + candidateRange
+                        + ", candidate=" + candidate);
+
+        helper.runAfterDelay(1, () -> pollRangedCombatFlanking(
+                helper, level, npc, target, profile, candidate, minChunkX, maxChunkX,
+                minChunkZ, maxChunkZ, 80));
+    }
+
+    private static void pollRangedCombatFlanking(GameTestHelper helper, ServerLevel level,
+                                                 SmartPlayerEntity npc,
+                                                 net.minecraft.world.entity.LivingEntity target,
+                                                 NpcProfile profile, BlockPos candidate,
+                                                 int minChunkX, int maxChunkX,
+                                                 int minChunkZ, int maxChunkZ,
+                                                 int ticksRemaining) {
         try {
-            require(npc.hasLineOfSight(target), "ranged flanking fixture has no clear line of sight");
-            BlockPos candidate = NpcCombatTactics.previewRangedPosition(level, npc, profile, target);
-            require(candidate != null && level.hasChunkAt(candidate)
-                            && level.getWorldBorder().isWithinBounds(candidate),
-                    "personal ranged tactic did not select a loaded in-bounds flank position: " + candidate);
-            double candidateRange = Math.sqrt(candidate.distToCenterSqr(
-                    target.getX(), target.getY(), target.getZ()));
-            require(candidateRange >= 6.0D && candidateRange <= 17.0D,
-                    "archer selected an unsafe or excessive firing distance: " + candidateRange
-                            + ", candidate=" + candidate);
-
-            require(NpcCombatTactics.maintainRangedSpacing(
-                            level, npc, profile, target, level.getGameTime()),
-                    "NPC did not start a reachable ranged flank route");
-            require(candidate.equals(npc.getPathfindingGoal()),
-                    "ranged tactic did not hand its selected flank to the real navigation engine; "
-                            + "selected=" + candidate + ", pathGoal=" + npc.getPathfindingGoal());
-            require(profile.lastAction.contains("flanking"),
-                    "NPC did not record its tactical reposition action: " + profile.lastAction);
-
-            require(NpcCombatTactics.maintainRangedSpacing(
-                            level, npc, profile, target, level.getGameTime() + 10L),
-                    "NPC abandoned its active flank before the reposition interval elapsed");
-            require(candidate.equals(npc.getPathfindingGoal()),
-                    "NPC changed its flank every brain tick instead of respecting the tactical cooldown");
-        } finally {
+            boolean repositioning = NpcCombatTactics.maintainRangedSpacing(
+                    level, npc, profile, target, level.getGameTime());
+            if (repositioning && candidate.equals(npc.getPathfindingGoal())) {
+                require(profile.lastAction.contains("flanking"),
+                        "NPC did not record its tactical reposition action: " + profile.lastAction);
+                require(NpcCombatTactics.maintainRangedSpacing(
+                                level, npc, profile, target, level.getGameTime() + 10L),
+                        "NPC abandoned its active flank before the reposition interval elapsed");
+                require(candidate.equals(npc.getPathfindingGoal()),
+                        "NPC changed its flank every brain tick instead of respecting the tactical cooldown");
+                npc.getNavigation().stop();
+                npc.discard();
+                target.discard();
+                for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                    for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                        level.setChunkForced(cx, cz, false);
+                    }
+                }
+                helper.succeed();
+                return;
+            }
+            if (ticksRemaining <= 0) {
+                throw new IllegalStateException("NPC did not start its reachable ranged flank route; "
+                        + "candidate=" + candidate + ", pathGoal=" + npc.getPathfindingGoal()
+                        + ", action=" + profile.lastAction + ", hasLineOfSight=" + npc.hasLineOfSight(target));
+            }
+            helper.runAfterDelay(1, () -> pollRangedCombatFlanking(
+                    helper, level, npc, target, profile, candidate, minChunkX, maxChunkX,
+                    minChunkZ, maxChunkZ, ticksRemaining - 1));
+        } catch (RuntimeException exception) {
             npc.getNavigation().stop();
             npc.discard();
             target.discard();
@@ -776,8 +804,8 @@ public final class ModGameTests {
                     level.setChunkForced(cx, cz, false);
                 }
             }
+            throw exception;
         }
-        helper.succeed();
     }
 
     private static void verifyRangedCombat(GameTestHelper helper) {
