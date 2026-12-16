@@ -75,7 +75,8 @@ public final class NpcGoalScorer {
         // Felling one tree can require many separate block placements. Keep the
         // gathering/progression objective committed until the captured log component
         // is exhausted; emergency food, explicit commands and combat still pre-empt it.
-        if (profile.treeHarvestActive
+        boolean emergencySurvival = profile.health <= 8 || profile.hunger <= 35;
+        if (profile.treeHarvestActive && !emergencySurvival
                 && ("resource_gather".equals(taskId) || "strategic_progression".equals(taskId))) {
             score += 105;
         }
