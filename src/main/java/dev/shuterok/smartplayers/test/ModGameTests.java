@@ -1589,7 +1589,7 @@ public final class ModGameTests {
         level.getChunkAt(origin);
         for (int x = 593; x <= 607; x++) {
             for (int z = 593; z <= 597; z++) {
-                level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 64, z), Blocks.BEDROCK.defaultBlockState(), 3);
                 level.setBlock(new BlockPos(x, 65, z), Blocks.AIR.defaultBlockState(), 3);
                 level.setBlock(new BlockPos(x, 66, z), Blocks.AIR.defaultBlockState(), 3);
             }
@@ -4862,7 +4862,16 @@ public final class ModGameTests {
                                           java.util.List<BlockPos> treeLogs, long startTick,
                                           double[] closestDistance) {
         require(npc.isAlive() && !npc.isRemoved(),
-                "live tree-route NPC was removed before reaching its target");
+                "live tree-route NPC was removed before reaching its target; position=" + npc.position()
+                        + ", block=" + npc.blockPosition()
+                        + ", floorAtCurrentY64=" + level.getBlockState(
+                                new BlockPos(npc.blockPosition().getX(), 64, npc.blockPosition().getZ()))
+                        + ", floorBelow=" + level.getBlockState(npc.blockPosition().below())
+                        + ", activeTask=" + profile.activeTask
+                        + ", lastAction=" + profile.lastAction
+                        + ", treeActive=" + profile.treeHarvestActive
+                        + ", treeRemaining=" + NpcTreeHarvestSession.remaining(profile)
+                        + ", targetLog=" + npc.getTargetLog());
         double distance = npc.distanceToSqr(
                 trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
         closestDistance[0] = Math.min(closestDistance[0], distance);
