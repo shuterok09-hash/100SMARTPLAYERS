@@ -90,7 +90,7 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
                 .setPredicate((entity, projectile) -> !projectile.onGround()
                         && !projectile.horizontalCollision && !projectile.verticalCollision
                         && entity.getBoundingBox().clip(projectile.position(),
-                                projectile.position().add(projectile.getDeltaMovement().scale(8.0D))).isPresent()));
+                                projectile.position().add(projectile.getDeltaMovement().scale(18.0D))).isPresent()));
     }
 
     @Override
