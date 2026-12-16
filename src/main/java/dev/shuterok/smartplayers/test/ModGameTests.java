@@ -701,6 +701,7 @@ public final class ModGameTests {
 
         Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
         arrow.setPos(origin.getX() + 6.5D, origin.getY() + 1.35D, origin.getZ() + 0.5D);
+        arrow.setOwner(shooter);
         arrow.setNoGravity(true);
         arrow.setDeltaMovement(-1.0D, 0.0D, 0.0D);
         require(level.addFreshEntity(arrow), "server rejected incoming test projectile");
@@ -726,6 +727,14 @@ public final class ModGameTests {
                                                         int minChunkZ, int maxChunkZ,
                                                         int ticksRemaining) {
         try {
+            // GameTest's distant fixture chunks do not always tick custom MISC entities;
+            // drive the registered SBL brain explicitly so this tests its sensor/behaviour,
+            // not the test world's entity-ticking ticket implementation.
+            @SuppressWarnings("unchecked")
+            net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity> smartBrain =
+                    (net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity>)npc.getBrain();
+            smartBrain.tick(level, npc);
+
             if (profile.lastAction != null && profile.lastAction.startsWith("dodging incoming projectile")) {
                 BlockPos dodge = npc.getPathfindingGoal();
                 require(dodge != null, "SBL detected the projectile but the NPC did not choose an evasive route");
