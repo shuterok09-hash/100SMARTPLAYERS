@@ -78,4 +78,50 @@ class NpcIndividualStrategyTest {
         assertTrue(NpcIndividualStrategy.dangerPenalty(cautious, 2)
                 > NpcIndividualStrategy.dangerPenalty(bold, 2));
     }
+
+    @Test
+    void oneHundredNpcsInOneClanKeepDistinctPersonalStrategies() {
+        java.util.Set<NpcIndividualStrategy.Traits> distinctTraits = new java.util.HashSet<>();
+        java.util.List<NpcProfile> population = new java.util.ArrayList<>();
+
+        for (int i = 0; i < 100; i++) {
+            NpcProfile npc = new NpcProfile("server-npc-" + i, "NPC " + i,
+                    i % 4, 0, 64, 0);
+            npc.clanId = "one-shared-clan";
+            population.add(npc);
+            distinctTraits.add(NpcIndividualStrategy.traits(npc));
+        }
+
+        assertTrue(distinctTraits.size() >= 95,
+                "same-clan NPCs were given too few distinct personal profiles");
+
+        NpcProfile starving = population.get(0);
+        starving.hunger = 5;
+        NpcProfile stockpiling = population.get(1);
+        stockpiling.homeBuilt = true;
+        stockpiling.homeFurnished = true;
+        for (int i = 0; i < 31; i++) {
+            stockpiling.addItem("test:stock_" + i, 1);
+        }
+
+        assertEquals(NpcIndividualStrategy.Focus.SURVIVAL,
+                NpcIndividualStrategy.focus(starving));
+        assertEquals(NpcIndividualStrategy.Focus.STOCKPILE,
+                NpcIndividualStrategy.focus(stockpiling));
+        assertEquals(NpcIndividualStrategy.Focus.SETTLEMENT,
+                NpcIndividualStrategy.focus(population.get(2)));
+    }
+
+    @Test
+    void failedTaskHistoryIsOwnedByOnlyOneNpcProfile() {
+        NpcProfile first = new NpcProfile("same-personality", "First", -1, 0, 64, 0);
+        NpcProfile second = new NpcProfile("same-personality", "Second", -1, 0, 64, 0);
+
+        first.activeTask = "construction";
+        NpcTaskPlanner.fail(first, 100L);
+
+        assertEquals(1, first.taskFailures.get("construction"));
+        assertTrue(second.taskFailures.isEmpty());
+        assertTrue(second.taskCooldowns.isEmpty());
+    }
 }
