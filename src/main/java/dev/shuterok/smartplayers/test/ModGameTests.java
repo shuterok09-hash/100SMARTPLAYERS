@@ -3375,6 +3375,12 @@ public final class ModGameTests {
         long elapsed = level.getGameTime() - startTick;
         if (elapsed >= 1_200L) {
             var path = npc.getNavigation().getPath();
+            var diagnosticStep = NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk);
+            var diagnosticVanillaPath = diagnosticStep == null ? null
+                    : npc.getNavigation().createPath(diagnosticStep.destination(), 0);
+            String vanillaPathSummary = diagnosticVanillaPath == null ? "null"
+                    : "nodes=" + diagnosticVanillaPath.getNodeCount()
+                            + ",reachable=" + diagnosticVanillaPath.canReach();
             throw new IllegalStateException("NPC failed to walk to and harvest the nearby tree after "
                     + elapsed + " ticks; startDistanceSquared="
                     + npc.position().distanceToSqr(802.5D, 65.0D, 804.5D)
@@ -3392,9 +3398,7 @@ public final class ModGameTests {
                     + ", rejectedTree=" + npc.isRejectedTargetLog(trunk, level.getGameTime())
                     + ", lastNavigationFailure=" + npc.getLastNavigationFailure()
                     + ", routePreview=" + NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk)
-                    + ", vanillaPathPreview=" + (() -> { var p = npc.getNavigation().createPath(
-                            NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk).destination(), 0);
-                        return p == null ? "null" : "nodes=" + p.getNodeCount() + ",reachable=" + p.canReach(); })()
+                    + ", vanillaPathPreview=" + vanillaPathSummary
                     + ", profession=" + profile.profession
                     + ", lastAction=" + profile.lastAction
                     + ", oakLogs=" + profile.countItem("minecraft:oak_log")
