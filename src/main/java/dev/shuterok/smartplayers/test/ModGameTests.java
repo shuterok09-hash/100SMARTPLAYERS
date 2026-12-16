@@ -3095,7 +3095,8 @@ public final class ModGameTests {
     private static void verifyLiveDeathPreservesEquipmentComponents(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        BlockPos origin = new BlockPos(700, 64, 700);
+        // Keep this death/drop arena away from the ranged-combat fixture at (700,700).
+        BlockPos origin = new BlockPos(960, 64, 960);
         int minChunkX = (origin.getX() >> 4) - 1;
         int maxChunkX = (origin.getX() >> 4) + 1;
         int minChunkZ = (origin.getZ() >> 4) - 1;
@@ -3105,8 +3106,8 @@ public final class ModGameTests {
                 level.setChunkForced(cx, cz, true);
             }
         }
-        for (int x = 700; x <= 704; x++) {
-            for (int z = 700; z <= 704; z++) {
+        for (int x = origin.getX(); x <= origin.getX() + 4; x++) {
+            for (int z = origin.getZ(); z <= origin.getZ() + 4; z++) {
                 level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
                 level.setBlock(new BlockPos(x, 65, z), Blocks.AIR.defaultBlockState(), 3);
                 level.setBlock(new BlockPos(x, 66, z), Blocks.AIR.defaultBlockState(), 3);
