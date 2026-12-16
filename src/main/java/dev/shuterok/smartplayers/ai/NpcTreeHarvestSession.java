@@ -49,8 +49,6 @@ public final class NpcTreeHarvestSession {
             root = below;
         }
 
-        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        String dimension = level.dimension().identifier().toString();
         ArrayDeque<BlockPos> pending = new ArrayDeque<>();
         Set<Long> visited = new HashSet<>();
         List<BlockPos> logs = new ArrayList<>();
@@ -61,7 +59,7 @@ public final class NpcTreeHarvestSession {
             BlockPos current = pending.removeFirst();
             if (!level.hasChunkAt(current)
                     || !level.getBlockState(current).is(BlockTags.LOGS)
-                    || LiveNpcBrain.isProtectedTreeHarvestLog(level, npc, current)) continue;
+                    || LiveNpcBrain.isProtectedTreeHarvestLog(level, current)) continue;
             logs.add(current.immutable());
 
             for (int dx = -1; dx <= 1; dx++) {
@@ -76,7 +74,7 @@ public final class NpcTreeHarvestSession {
                                 || !level.hasChunkAt(next)
                                 || visited.contains(next.asLong())) continue;
                         if (!level.getBlockState(next).is(BlockTags.LOGS)
-                                || LiveNpcBrain.isProtectedTreeHarvestLog(level, npc, next)) continue;
+                                || LiveNpcBrain.isProtectedTreeHarvestLog(level, next)) continue;
                         visited.add(next.asLong());
                         pending.addLast(next.immutable());
                     }
@@ -134,7 +132,7 @@ public final class NpcTreeHarvestSession {
                 return null;
             }
             if (level.getBlockState(next).is(BlockTags.LOGS)
-                    && !data.isPlayerPlacedBlock(dimension, next)) return next;
+                    && !LiveNpcBrain.isProtectedTreeHarvestLog(level, next)) return next;
             profile.treeHarvestQueue.removeFirst();
             profile.treeHarvestLastProgressTick = level.getGameTime();
         }
