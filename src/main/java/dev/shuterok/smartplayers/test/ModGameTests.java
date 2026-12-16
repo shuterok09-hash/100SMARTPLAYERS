@@ -199,6 +199,18 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_navigation_reachable_waypoint",
                     () -> ModGameTests::verifyLongRangeWaypointSelection);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_SAFETY =
+            TEST_FUNCTIONS.register("npc_navigation_environmental_safety",
+                    () -> ModGameTests::verifyNavigationEnvironmentalSafety);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_VERTICAL =
+            TEST_FUNCTIONS.register("npc_navigation_jump_and_safe_drop",
+                    () -> ModGameTests::verifyNavigationJumpAndSafeDrop);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_RETARGET =
+            TEST_FUNCTIONS.register("npc_navigation_live_goal_retarget",
+                    () -> ModGameTests::verifyNavigationLiveGoalRetarget);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_TREE_ROUTE =
             TEST_FUNCTIONS.register("npc_live_tree_route_and_harvest",
                     () -> ModGameTests::verifyLiveTreeRouteAndHarvest);
@@ -358,6 +370,9 @@ public final class ModGameTests {
         registerTest(event, "npc_navigation_remembers_rejected_resources", NAVIGATION_REJECTION_MEMORY, data);
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
         registerTest(event, "npc_navigation_reachable_waypoint", NAVIGATION_LONG_RANGE, data);
+        registerTest(event, "npc_navigation_environmental_safety", NAVIGATION_SAFETY, data);
+        registerTest(event, "npc_navigation_jump_and_safe_drop", NAVIGATION_VERTICAL, data);
+        registerTest(event, "npc_navigation_live_goal_retarget", NAVIGATION_RETARGET, data);
         registerTest(event, "npc_live_tree_route_and_harvest", LIVE_TREE_ROUTE, liveTreeRouteData);
         registerTest(event, "npc_tree_harvest_session_safety", TREE_SESSION_SAFETY, data);
         registerTest(event, "npc_vertical_resource_search_and_house_protection", VERTICAL_RESOURCE_PROTECTION, data);
@@ -1683,6 +1698,191 @@ public final class ModGameTests {
         require(!level.hasChunkAt(distantGoal),
                 "waypoint planning force-loaded the final destination chunk");
 
+        NpcPathfindingEngine.NavigationResult liveRoute =
+                NpcPathfindingEngine.navigateToPosition(level, npc, profile, distantGoal, 1.0D);
+        require(liveRoute != NpcPathfindingEngine.NavigationResult.BLOCKED,
+                "live long-range navigation rejected the unloaded final goal: " + liveRoute
+                        + ", action=" + profile.lastAction);
+        require(distantGoal.equals(npc.getPathfindingGoal()),
+                "long-range navigation replaced the final goal with a temporary waypoint");
+        if (liveRoute == NpcPathfindingEngine.NavigationResult.MOVING) {
+            BlockPos liveWaypoint = npc.getNavigationWatchTarget();
+            require(liveWaypoint != null && !liveWaypoint.equals(distantGoal)
+                            && level.hasChunkAt(liveWaypoint),
+                    "live long-range navigation did not execute a loaded intermediate segment: "
+                            + liveWaypoint);
+        }
+        require(!level.hasChunkAt(distantGoal),
+                "live long-range navigation force-loaded the final destination chunk");
+
+        npc.discard();
+        helper.succeed();
+    }
+
+    private static void verifyNavigationEnvironmentalSafety(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 1, 2);
+        level.getChunkAt(origin);
+
+        // A straight route is blocked by multiple environmental hazards.
+        // The NPC must take the available side corridor, not accept replaceable hazard blocks.
+        for (int x = -1; x <= 11; x++) {
+            for (int z = -3; z <= 3; z++) {
+                level.setBlock(origin.offset(x, -1, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(origin.offset(x, 0, z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(origin.offset(x, 1, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+        level.setBlock(origin.offset(1, 0, 0), Blocks.FIRE.defaultBlockState(), 3);
+        level.setBlock(origin.offset(2, 0, 0), Blocks.SOUL_FIRE.defaultBlockState(), 3);
+        level.setBlock(origin.offset(3, 0, 0), Blocks.WITHER_ROSE.defaultBlockState(), 3);
+        level.setBlock(origin.offset(4, 0, 0), Blocks.SWEET_BERRY_BUSH.defaultBlockState(), 3);
+        level.setBlock(origin.offset(5, 0, 0), Blocks.POWDER_SNOW.defaultBlockState(), 3);
+        level.setBlock(origin.offset(6, -1, 0), Blocks.MAGMA_BLOCK.defaultBlockState(), 3);
+        level.setBlock(origin.offset(7, 0, 0), Blocks.CAMPFIRE.defaultBlockState(), 3);
+        level.setBlock(origin.offset(8, 0, 0), Blocks.CACTUS.defaultBlockState(), 3);
+        for (int x = 1; x <= 4; x++) {
+            level.setBlock(origin.offset(x, 0, 1), Blocks.WATER.defaultBlockState(), 3);
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create environmental-navigation NPC");
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        NpcProfile profile = new NpcProfile("10000000-0000-0000-0000-000000000841",
+                "Hazard Route", -1, origin.getX(), origin.getY(), origin.getZ());
+        BlockPos target = origin.offset(10, 0, 0);
+
+        List<NpcPathfindingEngine.RouteStep> route =
+                NpcPathfindingEngine.previewPathForTesting(level, npc, profile, target);
+        require(!route.isEmpty(), "A* failed to route around hazards and the shallow water pool");
+        require(route.stream().noneMatch(step -> step.action() == NpcPathfindingEngine.Action.BREAK),
+                "route attempted to break through a hazard: " + route);
+        for (NpcPathfindingEngine.RouteStep step : route) {
+            BlockPos feet = step.destination();
+            BlockState feetState = level.getBlockState(feet);
+            BlockState floorState = level.getBlockState(feet.below());
+            require(!NpcPathfindingEngine.isHazardousBlock(feetState)
+                            && !NpcPathfindingEngine.isHazardousBlock(floorState)
+                            && level.getFluidState(feet).isEmpty()
+                            && level.getFluidState(feet.below()).isEmpty(),
+                    "A* route enters hazardous or fluid cell: " + step
+                            + ", feet=" + feetState + ", floor=" + floorState);
+        }
+
+        BlockPos dryStone = origin.offset(0, 0, -2);
+        level.setBlock(dryStone, Blocks.STONE.defaultBlockState(), 3);
+        require(NpcPathfindingEngine.canBreakForNavigation(level, dryStone),
+                "dry natural stone should be a valid path-clearing candidate");
+        level.setBlock(dryStone.east(), Blocks.WATER.defaultBlockState(), 3);
+        require(!NpcPathfindingEngine.canBreakForNavigation(level, dryStone),
+                "route clearing was allowed to break a block directly beside water");
+
+        BlockPos lavaEdgeStone = origin.offset(0, 0, -3);
+        level.setBlock(lavaEdgeStone, Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(lavaEdgeStone.west(), Blocks.LAVA.defaultBlockState(), 3);
+        require(!NpcPathfindingEngine.canBreakForNavigation(level, lavaEdgeStone),
+                "route clearing was allowed to break a block directly beside lava");
+
+        npc.discard();
+        helper.succeed();
+    }
+
+    private static void verifyNavigationJumpAndSafeDrop(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 1, 2);
+        level.getChunkAt(origin);
+
+        // A one-block rise requires a jump transition.
+        for (int x = 0; x <= 8; x++) {
+            level.setBlock(origin.offset(x, -1, 0), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(origin.offset(x, 0, 0), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(origin.offset(x, 1, 0), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(origin.offset(x, 2, 0), Blocks.AIR.defaultBlockState(), 3);
+        }
+        for (int x = 2; x <= 8; x++) {
+            level.setBlock(origin.offset(x, -1, 0), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(origin.offset(x, 0, 0), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(origin.offset(x, 1, 0), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(origin.offset(x, 2, 0), Blocks.AIR.defaultBlockState(), 3);
+        }
+
+        SmartPlayerEntity jumper = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(jumper != null, "could not create jump-route NPC");
+        jumper.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        NpcProfile jumpProfile = new NpcProfile("10000000-0000-0000-0000-000000000842",
+                "Jump Route", -1, origin.getX(), origin.getY(), origin.getZ());
+        List<NpcPathfindingEngine.RouteStep> jumpRoute =
+                NpcPathfindingEngine.previewPathForTesting(level, jumper, jumpProfile, origin.offset(7, 1, 0));
+        require(jumpRoute.stream().anyMatch(step -> step.action() == NpcPathfindingEngine.Action.JUMP),
+                "A* did not include a one-block jump to reach the raised platform: " + jumpRoute);
+        jumper.discard();
+
+        // Separate three-block descent with a fully clear landing column.
+        BlockPos highStart = origin.offset(0, 12, 3);
+        for (int x = 0; x <= 4; x++) {
+            BlockPos floor = highStart.offset(x, -1, 0);
+            level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(floor.above(), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(floor.above(2), Blocks.AIR.defaultBlockState(), 3);
+        }
+        for (int x = 5; x <= 9; x++) {
+            BlockPos floor = highStart.offset(x, -4, 0);
+            level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+            for (int dy = 1; dy <= 4; dy++)
+                level.setBlock(floor.above(dy), Blocks.AIR.defaultBlockState(), 3);
+        }
+
+        SmartPlayerEntity dropper = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(dropper != null, "could not create safe-drop NPC");
+        dropper.snapTo(highStart.getX() + 0.5D, highStart.getY(), highStart.getZ() + 0.5D, 0.0F, 0.0F);
+        NpcProfile dropProfile = new NpcProfile("10000000-0000-0000-0000-000000000843",
+                "Drop Route", -1, highStart.getX(), highStart.getY(), highStart.getZ());
+        List<NpcPathfindingEngine.RouteStep> dropRoute =
+                NpcPathfindingEngine.previewPathForTesting(level, dropper, dropProfile,
+                        highStart.offset(7, -3, 0));
+        require(dropRoute.stream().anyMatch(step -> step.action() == NpcPathfindingEngine.Action.DROP),
+                "A* did not plan the safe three-block descent: " + dropRoute);
+        dropper.discard();
+        helper.succeed();
+    }
+
+    private static void verifyNavigationLiveGoalRetarget(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 1, 2);
+        level.getChunkAt(origin);
+        for (int x = -1; x <= 10; x++) {
+            for (int z = -1; z <= 10; z++) {
+                level.setBlock(origin.offset(x, -1, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(origin.offset(x, 0, z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(origin.offset(x, 1, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create navigation-retarget NPC");
+        NpcProfile profile = new NpcProfile("10000000-0000-0000-0000-000000000844",
+                "Retarget Route", -1, origin.getX(), origin.getY(), origin.getZ());
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected navigation-retarget NPC");
+
+        BlockPos firstGoal = origin.offset(8, 0, 0);
+        NpcPathfindingEngine.NavigationResult first =
+                NpcPathfindingEngine.navigateToPosition(level, npc, profile, firstGoal, 1.0D);
+        require(first != NpcPathfindingEngine.NavigationResult.BLOCKED,
+                "NPC could not start its first live route: " + first + ", " + profile.lastAction);
+        require(firstGoal.equals(npc.getPathfindingGoal()),
+                "first route did not retain its requested final goal");
+
+        BlockPos secondGoal = origin.offset(0, 0, 8);
+        NpcPathfindingEngine.NavigationResult second =
+                NpcPathfindingEngine.navigateToPosition(level, npc, profile, secondGoal, 1.0D);
+        require(second != NpcPathfindingEngine.NavigationResult.BLOCKED,
+                "NPC could not abandon its old path and start the replacement route: "
+                        + second + ", " + profile.lastAction);
+        require(secondGoal.equals(npc.getPathfindingGoal()),
+                "retarget left the stale first destination as the final goal");
+        require(secondGoal.equals(npc.getNavigationWatchTarget()),
+                "retarget kept watching the previous route segment");
         npc.discard();
         helper.succeed();
     }
