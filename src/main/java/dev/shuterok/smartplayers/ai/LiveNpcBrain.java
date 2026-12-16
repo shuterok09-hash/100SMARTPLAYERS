@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.ai;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.market.NpcSettlementStorage;
 import dev.shuterok.smartplayers.ai.NpcTaskPlanner;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcClanEngine;
@@ -276,6 +277,10 @@ public final class LiveNpcBrain {
         BlockPos stableWork = NpcStableManager.workPosition(profile);
         boolean needsStable = atHomeDimension && stableWork != null
                 && level.hasChunkAt(stableWork) && NpcStableManager.canWork(level, profile);
+        boolean needsStorageWork = atHomeDimension
+                && NpcSettlementStorage.hasWork(level, data, profile);
+        boolean storedFoodAvailable = needsFood
+                && NpcSettlementStorage.hasFoodAvailable(level, data, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
                 new NpcTaskPlanner.Candidate("food", needsFood
@@ -299,6 +304,8 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("enchanting", needsEnchanting ? 52 : -1),
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
                 new NpcTaskPlanner.Candidate("stable", needsStable ? 38 : -1),
+                new NpcTaskPlanner.Candidate("settlement_storage", needsStorageWork
+                        ? (storedFoodAvailable ? 170 : 62) : -1),
                 new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
 
@@ -317,6 +324,19 @@ public final class LiveNpcBrain {
             } else {
                 // A failed local attempt backs off; normal gathering can then find
                 // obsidian/flint or a safer region instead of spinning on portal prep.
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
+        }
+
+        if ("settlement_storage".equals(selectedTask) && needsStorageWork) {
+            int materialized = NpcSettlementStorage.materializeVirtualStock(level, data, profile);
+            int withdrawn = NpcSettlementStorage.withdrawNeeded(level, data, profile);
+            int deposited = NpcSettlementStorage.depositSurplus(level, data, profile);
+            if (materialized + withdrawn + deposited > 0) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
                 NpcTaskPlanner.fail(profile, now);
             }
             return;

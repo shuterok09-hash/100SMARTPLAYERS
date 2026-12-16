@@ -42,6 +42,91 @@ public final class NpcSettlementStorage {
                 || NpcSettlementBuilder.hasBuiltFacility(profile, "market");
     }
 
+    /**
+     * True when the live task planner can make a real transfer this tick: deposit
+     * surplus, replenish a currently missing requirement, or flush virtual stock
+     * into a loaded chest. A full chest/warehouse does not create a permanent task.
+     */
+    public static boolean hasWork(ServerLevel level, SmartPlayersSavedData data, NpcProfile profile) {
+        if (level == null || data == null || profile == null || !profile.alive || !hasStorage(profile)) return false;
+        List<StorageAccess> containers = loadedContainers(level, data, profile);
+        Map<String, Integer> virtual = virtualStorage(data, profile);
+
+        if (!containers.isEmpty()) {
+            for (Map.Entry<String, Integer> entry : virtual.entrySet()) {
+                if (entry.getValue() != null && entry.getValue() > 0
+                        && hasInsertRoom(containers, entry.getKey())) return true;
+            }
+        }
+
+        if (profile.inventory != null) {
+            for (Map.Entry<String, Integer> entry : profile.inventory.entrySet()) {
+                int amount = entry.getValue() == null ? 0 : entry.getValue();
+                int surplus = Math.max(0, amount - NpcMarketplace.reserveFor(profile, entry.getKey(), amount));
+                if (surplus > 0 && (canDepositToVirtual(data, profile, entry.getKey())
+                        || hasInsertRoom(containers, entry.getKey()))) return true;
+            }
+        }
+
+        for (String itemId : marketItems()) {
+            int missing = Math.min(NpcMarketDemand.wantedQuantity(profile, itemId),
+                    profile.inventoryRoomForItem(itemId));
+            if (missing > 0 && (countInContainers(containers, itemId) > 0
+                    || Math.max(0, virtual.getOrDefault(itemId, 0)) > 0)) return true;
+        }
+        return false;
+    }
+
+    /** Allows the survival candidate to give the warehouse precedence over food gathering. */
+    public static boolean hasFoodAvailable(ServerLevel level, SmartPlayersSavedData data, NpcProfile profile) {
+        if (level == null || data == null || profile == null || !hasStorage(profile)) return false;
+        List<StorageAccess> containers = loadedContainers(level, data, profile);
+        Map<String, Integer> virtual = virtualStorage(data, profile);
+        for (String itemId : marketItems()) {
+            if (!NpcProfile.isFood(itemId)) continue;
+            int missing = Math.min(NpcMarketDemand.wantedQuantity(profile, itemId),
+                    profile.inventoryRoomForItem(itemId));
+            if (missing > 0 && (countInContainers(containers, itemId) > 0
+                    || Math.max(0, virtual.getOrDefault(itemId, 0)) > 0)) return true;
+        }
+        return false;
+    }
+
+    private static boolean canDepositToVirtual(SmartPlayersSavedData data, NpcProfile profile, String itemId) {
+        return Math.max(0, virtualStorage(data, profile).getOrDefault(itemId, 0))
+                < MAX_VIRTUAL_STOCK_PER_ITEM;
+    }
+
+    private static boolean hasInsertRoom(List<StorageAccess> containers, String itemId) {
+        Item item = findItem(itemId);
+        if (item == null) return false;
+        if (containers == null || containers.isEmpty()) return false;
+        for (StorageAccess access : containers) {
+            Container container = access.container();
+            for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                ItemStack existing = container.getItem(slot);
+                if (existing.isEmpty() && container.canPlaceItem(slot, new ItemStack(item))) return true;
+                if (existing.is(item) && existing.getCount() < existing.getMaxStackSize()
+                        && container.canPlaceItem(slot, new ItemStack(item))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static int countInContainers(List<StorageAccess> containers, String itemId) {
+        Item item = findItem(itemId);
+        if (item == null || containers == null) return 0;
+        int count = 0;
+        for (StorageAccess access : containers) {
+            Container container = access.container();
+            for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                ItemStack stack = container.getItem(slot);
+                if (stack.is(item)) count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
     private static boolean hasBuiltWarehouse(NpcProfile profile) {
         return profile != null && NpcSettlementBuilder.hasBuiltFacility(profile, "warehouse");
     }
@@ -132,8 +217,12 @@ public final class NpcSettlementStorage {
             int stored = 0;
             if (!containers.isEmpty()) {
                 stored = insertIntoContainers(containers, itemId, offering);
-            } else {
-                stored = addToVirtualStorage(data, profile, itemId, offering);
+            }
+            // A loaded chest may be full or have room for only part of this stack.
+            // Keep the remaining surplus in the persistent ledger instead of dropping
+            // it on the floor or making the storage task spin forever.
+            if (stored < offering) {
+                stored += addToVirtualStorage(data, profile, itemId, offering - stored);
             }
             if (stored > 0 && profile.takeItem(itemId, stored)) {
                 deposited += stored;
@@ -177,8 +266,12 @@ public final class NpcSettlementStorage {
             if (count <= 0) continue;
 
             int taken = containers.isEmpty()
-                    ? removeFromVirtualStorage(data, profile, itemId, count)
-                    : withdrawFromContainers(containers, profile, itemId, count);
+                    ? 0 : withdrawFromContainers(containers, profile, itemId, count);
+            // Real stock is preferred, but a partly filled chest must not hide the
+            // remainder of the shared/offline ledger from an NPC with a real warehouse.
+            if (taken < count) {
+                taken += removeFromVirtualStorage(data, profile, itemId, count - taken);
+            }
             withdrawn += taken;
         }
         if (withdrawn > 0) {
