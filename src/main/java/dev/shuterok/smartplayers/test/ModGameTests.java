@@ -3390,7 +3390,11 @@ public final class ModGameTests {
                     + ", tool=" + profile.equippedTool
                     + ", nextResourceSearch=" + npc.getNextResourceSearch()
                     + ", rejectedTree=" + npc.isRejectedTargetLog(trunk, level.getGameTime())
+                    + ", lastNavigationFailure=" + npc.getLastNavigationFailure()
                     + ", routePreview=" + NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk)
+                    + ", vanillaPathPreview=" + (() -> { var p = npc.getNavigation().createPath(
+                            NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk).destination(), 0);
+                        return p == null ? "null" : "nodes=" + p.getNodeCount() + ",reachable=" + p.canReach(); })()
                     + ", profession=" + profile.profession
                     + ", lastAction=" + profile.lastAction
                     + ", oakLogs=" + profile.countItem("minecraft:oak_log")
