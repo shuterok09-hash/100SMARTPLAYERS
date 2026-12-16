@@ -122,6 +122,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_live_starvation_and_food_rescue",
                     () -> ModGameTests::verifyLiveStarvationAndFoodRescue);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_DEATH_COMPONENTS =
+            TEST_FUNCTIONS.register("npc_live_death_preserves_equipment_components",
+                    () -> ModGameTests::verifyLiveDeathPreservesEquipmentComponents);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DEATH_RESPAWN =
             TEST_FUNCTIONS.register("npc_death_respawn_recovery", () -> ModGameTests::verifyDeathRespawnRecovery);
 
@@ -247,6 +251,8 @@ public final class ModGameTests {
         registerTest(event, "simulation_ticks", TICK, data);
 
         registerTest(event, "npc_live_starvation_and_food_rescue", LIVE_SURVIVAL, data);
+
+        registerTest(event, "npc_live_death_preserves_equipment_components", LIVE_DEATH_COMPONENTS, data);
 
         TestData<Holder<TestEnvironmentDefinition<?>>> simulationSoakData = new TestData<>(
                 environment, Identifier.withDefaultNamespace("empty"), 12_500, 0, true
@@ -3079,6 +3085,109 @@ public final class ModGameTests {
             }
             helper.succeed();
         });
+    }
+
+    /**
+     * Drives the real LivingDeathEvent path, not only SavedData.markNpcDead:
+     * equipped component-bearing weapons and armor must be dropped intact.
+     */
+    private static void verifyLiveDeathPreservesEquipmentComponents(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(700, 64, 700);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        for (int x = 700; x <= 704; x++) {
+            for (int z = 700; z <= 704; z++) {
+                level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 65, z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 66, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos feet = origin.offset(2, 1, 2);
+        SmartPlayerEntity npc = createSurvivalTestNpc(
+                level, data, feet, "Death Component Test NPC");
+        require(npc != null, "could not create live death-component NPC");
+        NpcProfile profile = data.profile(npc.getUUID().toString());
+        require(profile != null, "live death-component NPC profile was not registered");
+
+        ItemStack blade = new ItemStack(Items.DIAMOND_SWORD);
+        blade.set(DataComponents.CUSTOM_NAME, Component.literal("Death Test Blade"));
+        blade.setDamageValue(17);
+        profile.equippedTool = "minecraft:diamond_sword";
+        profile.equippedToolDamage = 17;
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack
+                .encodeSingle(blade, level.registryAccess());
+        require(!profile.equippedToolData.isBlank(), "could not encode named, damaged death-test blade");
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, blade.copy());
+
+        ItemStack helmet = new ItemStack(Items.DIAMOND_HELMET);
+        helmet.set(DataComponents.CUSTOM_NAME, Component.literal("Death Test Helmet"));
+        helmet.setDamageValue(11);
+        profile.helmet = "minecraft:diamond_helmet";
+        profile.helmetDamage = 11;
+        profile.helmetData = dev.shuterok.smartplayers.data.NpcStoredStack
+                .encodeSingle(helmet, level.registryAccess());
+        require(!profile.helmetData.isBlank(), "could not encode named, damaged death-test helmet");
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, helmet.copy());
+        profile.addItem("minecraft:diamond", 2);
+        profile.health = 1;
+        npc.setHealth(1.0F);
+
+        require(npc.hurtServer(level, level.damageSources().generic(), 5.0F),
+                "lethal live damage was rejected by the NPC entity");
+        require(!profile.alive && profile.deaths == 1,
+                "real LivingDeathEvent did not transition the live NPC profile to dead: health="
+                        + npc.getHealth() + ", alive=" + profile.alive
+                        + ", deaths=" + profile.deaths + ", cause=" + profile.deathCause);
+
+        List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class,
+                npc.getBoundingBox().inflate(4.0D),
+                item -> item.isAlive() && !item.getItem().isEmpty());
+        ItemStack bladeDrop = drops.stream().map(ItemEntity::getItem)
+                .filter(stack -> stack.is(Items.DIAMOND_SWORD)).findFirst().orElse(ItemStack.EMPTY);
+        ItemStack helmetDrop = drops.stream().map(ItemEntity::getItem)
+                .filter(stack -> stack.is(Items.DIAMOND_HELMET)).findFirst().orElse(ItemStack.EMPTY);
+        ItemStack diamondDrop = drops.stream().map(ItemEntity::getItem)
+                .filter(stack -> stack.is(Items.DIAMOND)).findFirst().orElse(ItemStack.EMPTY);
+
+        require(!bladeDrop.isEmpty()
+                        && bladeDrop.getDamageValue() == 17
+                        && bladeDrop.has(DataComponents.CUSTOM_NAME)
+                        && "Death Test Blade".equals(bladeDrop.get(DataComponents.CUSTOM_NAME).getString()),
+                "live death lost the equipped blade's custom name or durability: " + bladeDrop
+                        + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+        require(!helmetDrop.isEmpty()
+                        && helmetDrop.getDamageValue() == 11
+                        && helmetDrop.has(DataComponents.CUSTOM_NAME)
+                        && "Death Test Helmet".equals(helmetDrop.get(DataComponents.CUSTOM_NAME).getString()),
+                "live death lost the equipped helmet's custom name or durability: " + helmetDrop
+                        + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+        require(diamondDrop.getCount() == 2,
+                "ordinary inventory was not dropped on live death: " + drops.stream().map(ItemEntity::getItem).toList());
+        require(profile.equippedTool.isBlank() && profile.equippedToolData.isBlank()
+                        && profile.helmet.isBlank() && profile.helmetData.isBlank(),
+                "old-life equipped components leaked into the next life after death");
+        require(!profile.pendingDeathDrops,
+                "already materialized live-death equipment was incorrectly queued for a second drop");
+
+        npc.discard();
+        data.profiles.remove(profile.uuid);
+        data.changed();
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, false);
+            }
+        }
+        helper.succeed();
     }
 
     private static SmartPlayerEntity createSurvivalTestNpc(ServerLevel level,
