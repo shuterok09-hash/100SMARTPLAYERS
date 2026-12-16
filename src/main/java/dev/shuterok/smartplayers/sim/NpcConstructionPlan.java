@@ -77,13 +77,16 @@ final class NpcConstructionPlan {
             BlockPos porch = base.offset(0, 0, radius + 1);
             for (int dx = -1; dx <= 1; dx++) {
                 put(blocks, porch.offset(dx, 0, 0), foundation);
-                put(blocks, porch.offset(dx, 1, 0), log.defaultBlockState());
+                // Keep the doorway clear; only the two outer posts support the canopy.
+                if (dx != 0) put(blocks, porch.offset(dx, 1, 0), log.defaultBlockState());
             }
             put(blocks, porch.offset(0, 2, 0), wall);
         }
         if (tier >= 3) {
             int back = -radius + 1;
-            for (int dy = height + 1; dy <= height + 3; dy++) {
+            // Sit the chimney on top of the roof, not inside a roof stair cell.
+            int chimneyBaseY = NpcRoofGeometry.roofY(radius, height, back) + 1;
+            for (int dy = chimneyBaseY; dy < chimneyBaseY + 3; dy++) {
                 put(blocks, base.offset(radius - 1, dy, back), stone);
             }
         }
