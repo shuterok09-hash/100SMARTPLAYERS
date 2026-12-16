@@ -25,6 +25,18 @@ class NpcRoofGeometryTest {
     }
 
     @Test
+    void stairFullBlockSideAlwaysFacesTheRidge() {
+        assertEquals(net.minecraft.core.Direction.SOUTH,
+                NpcRoofGeometry.stairFacing(NpcRoofGeometry.Part.NORTH_SLOPE));
+        assertEquals(net.minecraft.core.Direction.NORTH,
+                NpcRoofGeometry.stairFacing(NpcRoofGeometry.Part.SOUTH_SLOPE));
+        assertThrows(IllegalArgumentException.class,
+                () -> NpcRoofGeometry.stairFacing(NpcRoofGeometry.Part.GABLE_WALL));
+        assertThrows(IllegalArgumentException.class,
+                () -> NpcRoofGeometry.stairFacing(NpcRoofGeometry.Part.RIDGE));
+    }
+
+    @Test
     void invalidRoofDimensionsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> NpcRoofGeometry.gable(0, 2));
         assertThrows(IllegalArgumentException.class, () -> NpcRoofGeometry.gable(2, 0));
