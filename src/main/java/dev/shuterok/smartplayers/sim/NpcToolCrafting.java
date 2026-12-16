@@ -72,6 +72,102 @@ public final class NpcToolCrafting {
         return false;
     }
 
+    /**
+     * Temporarily equips the best real sword available for a live hostile encounter.
+     * The profession tool is returned intact to personal inventory and is restored
+     * naturally once combat ends and craftBestTool runs again.
+     */
+    public static boolean prepareCombatWeapon(NpcProfile profile) {
+        if (profile == null) return false;
+        String current = profile.equippedTool == null ? "" : profile.equippedTool;
+        boolean currentIsSword = current.endsWith("_sword");
+        int currentTier = currentIsSword ? tier(current) : 0;
+        int currentDamage = currentIsSword ? Math.max(0, profile.equippedToolDamage) : Integer.MAX_VALUE;
+
+        int bestRichIndex = -1;
+        String bestItemId = "";
+        String bestStackData = "";
+        int bestTier = 0;
+        int bestDamage = Integer.MAX_VALUE;
+
+        if (profile.richInventory != null) {
+            for (int index = 0; index < profile.richInventory.size(); index++) {
+                NpcStoredStack stored = profile.richInventory.get(index);
+                if (stored == null || !stored.isValid() || !stored.itemId.endsWith("_sword")) continue;
+                ItemStack stack = stored.toItemStack();
+                if (stack.isEmpty() || (stack.isDamageableItem()
+                        && stack.getDamageValue() >= stack.getMaxDamage() - 1)) continue;
+                int candidateTier = tier(stored.itemId);
+                int candidateDamage = stack.getDamageValue();
+                if (candidateTier > bestTier
+                        || (candidateTier == bestTier && candidateDamage < bestDamage)) {
+                    bestRichIndex = index;
+                    bestItemId = stored.itemId;
+                    bestStackData = stored.stackData;
+                    bestTier = candidateTier;
+                    bestDamage = candidateDamage;
+                }
+            }
+        }
+
+        String bestSimpleId = "";
+        if (profile.inventory != null) {
+            for (Map.Entry<String, Integer> entry : profile.inventory.entrySet()) {
+                if (entry.getValue() == null || entry.getValue() <= 0
+                        || !entry.getKey().endsWith("_sword")) continue;
+                int candidateTier = tier(entry.getKey());
+                if (candidateTier > bestTier) {
+                    bestRichIndex = -1;
+                    bestSimpleId = entry.getKey();
+                    bestItemId = bestSimpleId;
+                    bestStackData = "";
+                    bestTier = candidateTier;
+                    bestDamage = 0;
+                }
+            }
+        }
+
+        boolean storedWeaponBeatsCurrent = bestTier > currentTier
+                || (bestTier == currentTier && bestTier > 0 && bestDamage < currentDamage);
+        if (storedWeaponBeatsCurrent) {
+            if (!current.isBlank() && !profile.hasFreeInventorySlot()) return false;
+            if (bestRichIndex >= 0) {
+                NpcStoredStack selected = profile.richInventory.get(bestRichIndex);
+                ItemStack stack = selected.toItemStack();
+                if (stack.isEmpty()) return false;
+                returnEquippedTool(profile);
+                profile.richInventory.remove(bestRichIndex);
+                profile.equippedTool = selected.itemId;
+                profile.equippedToolData = selected.stackData;
+                profile.equippedToolDamage = stack.getDamageValue();
+            } else {
+                if (bestSimpleId.isBlank() || !profile.takeItem(bestSimpleId, 1)) return false;
+                returnEquippedTool(profile);
+                profile.equippedTool = bestSimpleId;
+                profile.equippedToolData = "";
+                profile.equippedToolDamage = 0;
+            }
+            profile.lastAction = "equipped " + profile.equippedTool + " for combat";
+            return true;
+        }
+
+        if (currentIsSword) return false;
+        if (!current.isBlank() && !profile.hasFreeInventorySlot()) return false;
+
+        // Craft only from surplus personal materials, highest tier first. This does
+        // not bypass the starter-home reserve or conjure free equipment.
+        for (String material : MATERIAL_TIERS) {
+            if (!craftRecipe(profile, material, "sword")) continue;
+            returnEquippedTool(profile);
+            profile.equippedTool = "minecraft:" + material + "_sword";
+            profile.equippedToolData = "";
+            profile.equippedToolDamage = 0;
+            profile.lastAction = "crafted " + profile.equippedTool + " for combat";
+            return true;
+        }
+        return false;
+    }
+
     /** Prefer a collected, genuinely better tool over crafting a duplicate from raw materials. */
     private static boolean equipBetterStoredTool(NpcProfile profile, String preferredSuffix) {
         if (profile.richInventory == null || profile.richInventory.isEmpty()) return false;
