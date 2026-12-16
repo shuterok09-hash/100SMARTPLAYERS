@@ -1495,6 +1495,12 @@ public final class LiveNpcBrain {
         return best;
     }
 
+    /** Read-only GameTest hook for verifying the same live tree scan used by the brain. */
+    public static BlockPos previewNearestLogForTesting(ServerLevel level, SmartPlayerEntity npc) {
+        if (level == null || npc == null) return null;
+        return findNearestLog(level, npc, npc.blockPosition());
+    }
+
     private static BlockPos findNearestLog(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
