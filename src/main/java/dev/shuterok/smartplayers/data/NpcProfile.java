@@ -141,6 +141,10 @@ public final class NpcProfile {
     public String homeStyle = "";
     /** Saved stone palette: cobblestone, stone_bricks or deepslate_bricks. */
     public String homeStoneStyle = "";
+    /** Biome-selected architectural blueprint; persisted so upgrades keep the same silhouette. */
+    public String homeArchitecture = "";
+    /** Architecture snapshot for the current resumable block-by-block build. */
+    public String constructionArchitecture = "";
     /** True after the home contains its bed, storage, crafting station, furnace and light. */
     public boolean homeFurnished;
     /** Wear on the NPC's inventory-held shears; the shears item itself remains in inventory. */
