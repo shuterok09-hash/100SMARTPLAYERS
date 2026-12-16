@@ -530,21 +530,53 @@ public final class LiveNpcBrain {
 
         // Do not break natural blocks when the persistent inventory has no room for drops.
         if (!inventoryHasRoom) {
+            NpcTreeHarvestSession.clear(profile);
             npc.setTargetLog(null);
             wanderNearby(level, npc, profile);
             return;
         }
 
-        // Professions are preferences, not job locks: every NPC keeps gathering and surviving.
+        // Professions are preferences, not job locks. A captured tree-log component,
+        // however, remains one work order until all of its connected logs are removed.
         BlockPos target = npc.getTargetLog();
+        if (profile.treeHarvestActive) {
+            BlockPos queued = NpcTreeHarvestSession.peek(level, profile);
+            if (queued == null) {
+                if (NpcTreeHarvestSession.remaining(profile) == 0) {
+                    NpcTreeHarvestSession.clear(profile);
+                    NpcTaskPlanner.complete(profile);
+                    target = null;
+                } else {
+                    // The next remaining log is in an unloaded chunk. Do not generate it;
+                    // retain the saved work order and resume when it is naturally loaded.
+                    npc.setTargetLog(null);
+                    npc.setNextResourceSearch(now + 20L);
+                    return;
+                }
+            } else if (target == null || !NpcTreeHarvestSession.isCurrent(profile, target)) {
+                npc.setTargetLog(queued);
+                target = queued;
+            }
+        }
+
         if (target != null && (!level.hasChunkAt(target)
                 || !isTargetResource(level, npc, target, profile))) {
-            npc.setTargetLog(null);
-            // A phase change can make the old resource obsolete (for example, once the
-            // wooden pickaxe is crafted). Search for the next dependency immediately;
-            // retaining the previous 100-tick scan cooldown leaves the NPC idle.
-            npc.setNextResourceSearch(level.getGameTime());
-            target = null;
+            if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, target)) {
+                BlockPos nextTreeLog = NpcTreeHarvestSession.advance(level, profile, target);
+                npc.setTargetLog(nextTreeLog);
+                target = nextTreeLog;
+                if (target == null && profile.treeHarvestActive) {
+                    npc.setNextResourceSearch(now + 20L);
+                    return;
+                }
+                if (!profile.treeHarvestActive) NpcTaskPlanner.complete(profile);
+            } else {
+                npc.setTargetLog(null);
+                // A phase change can make the old resource obsolete. Search for the
+                // next dependency immediately rather than idling through the old cooldown.
+                npc.setNextResourceSearch(level.getGameTime());
+                target = null;
+            }
         }
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
