@@ -91,32 +91,27 @@ public final class LiveNpcBrain {
         // projectile-dodge path with the ten-tick strategic/task planner.
         if (NpcCombatTactics.isProjectileEvasionActive(profile, now)) return;
         NpcStrategicPlanner.refresh(profile, now);
-        craftFood(profile);
-        if (isCombatOpponent(npc.getTarget())) {
+        LivingEntity currentTarget = npc.getTarget();
+        boolean targetAlreadyEngaged = currentTarget != null && currentTarget.isAlive()
+                && !currentTarget.isRemoved() && currentTarget.level() == level;
+        // Do not run crafting jobs while an active target owns the NPC. Combat loadout
+        // changes are allowed, but ordinary food/tool/armor crafting waits until after
+        // the fight so inventories and reserved project materials remain stable.
+        if (!targetAlreadyEngaged) craftFood(profile);
+        if (isCombatOpponent(currentTarget)) {
             NpcToolCrafting.prepareCombatWeapon(profile);
-        } else {
+        } else if (!targetAlreadyEngaged) {
             craftTools(profile);
         }
         equipTool(npc, profile);
-        NpcArmorCrafting.craftBestArmor(profile);
+        if (!targetAlreadyEngaged) NpcArmorCrafting.craftBestArmor(profile);
         NpcStrategicPlanner.refresh(profile, now);
         equipArmor(npc, profile);
         npc.setSmartPlayersEquipmentInitialized(true);
         boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                 level.dimension().identifier().toString());
-        if (atHomeDimension) {
-            NpcFarming.plantNearby(level, npc.blockPosition(), profile);
-            NpcFarming.createFarmPlot(level, profile);
-        }
-        if (atHomeDimension && "farmer".equals(profile.profession)) {
-            BlockPos farmCenter = NpcFarming.farmCenter(profile);
-            if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
-            NpcFarming.workFarm(level, profile);
-        }
+        // Hunger is a survival reflex and is intentionally maintained even during combat.
         maintainHunger(level, npc, profile);
-        NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
-        NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
-        LivingEntity currentTarget = npc.getTarget();
         if (NpcNetherExpedition.protectsPiglins(profile) && currentTarget instanceof Piglin) {
             npc.setTarget(null);
             npc.getNavigation().stop();
@@ -218,6 +213,22 @@ public final class LiveNpcBrain {
         NpcCombatTactics.clearRangedPosition(profile);
         NpcCombatTactics.clearEmergencyRetreat(profile);
         NpcCombatTaskWatchdog.reset(profile);
+
+        // These are background world jobs. They run only after the combat branch has
+        // returned, so a fight cannot be interrupted by tilling, planting, portal work,
+        // or a barter offer that changes the inventory in the middle of an encounter.
+        if (atHomeDimension) {
+            NpcFarming.plantNearby(level, npc.blockPosition(), profile);
+            NpcFarming.createFarmPlot(level, profile);
+        }
+        if (atHomeDimension && "farmer".equals(profile.profession)) {
+            BlockPos farmCenter = NpcFarming.farmCenter(profile);
+            if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
+            NpcFarming.workFarm(level, profile);
+        }
+        NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
+        NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
+
         if (obeyPlayerCommand(level, npc, profile)) {
             NpcTaskPlanner.activate(profile, "command", now);
             NpcTaskPlanner.renew(profile, now, 1_200L);
