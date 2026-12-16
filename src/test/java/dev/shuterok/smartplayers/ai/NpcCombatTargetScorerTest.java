@@ -78,21 +78,19 @@ class NpcCombatTargetScorerTest {
     }
 
     @Test
-    void differentPersonalRiskTraitsCreateDifferentSwitchThresholds() {
-        NpcProfile cautious = new NpcProfile("risk-cautious-0", "Cautious", -1, 0, 64, 0);
-        NpcProfile bold = new NpcProfile("risk-bold-1", "Bold", -1, 0, 64, 0);
-        var current = candidate("current", NpcCombatTargetScorer.TargetKind.HOSTILE_MOB,
-                100.0D, 0.8D, false, false, false, true);
-        var challenger = candidate("challenger", NpcCombatTargetScorer.TargetKind.HOSTILE_MOB,
-                36.0D, 0.8D, true, false, false, false);
-
-        boolean cautiousSwitches = NpcCombatTargetScorer.shouldSwitch(cautious, current, challenger);
-        boolean boldSwitches = NpcCombatTargetScorer.shouldSwitch(bold, current, challenger);
-
-        int cautiousRisk = NpcIndividualStrategy.traits(cautious).riskTolerance();
-        int boldRisk = NpcIndividualStrategy.traits(bold).riskTolerance();
-        if (cautiousRisk != boldRisk) {
-            assertTrue(cautiousRisk < boldRisk ? !cautiousSwitches || boldSwitches : !boldSwitches || cautiousSwitches);
+    void cautiousIdentitiesRequireALargerTargetSwitchAdvantage() {
+        NpcProfile cautious = null;
+        NpcProfile bold = null;
+        for (int i = 0; i < 10_000 && (cautious == null || bold == null); i++) {
+            NpcProfile candidate = new NpcProfile("combat-risk-" + i, "Candidate", -1, 0, 64, 0);
+            int risk = NpcIndividualStrategy.traits(candidate).riskTolerance();
+            if (risk <= 10 && cautious == null) cautious = candidate;
+            if (risk >= 90 && bold == null) bold = candidate;
         }
-    }
-}
+
+        assertNotNull(cautious, "test could not find a cautious identity");
+        assertNotNull(bold, "test could not find a bold identity");
+        assertTrue(NpcCombatTargetScorer.switchMargin(cautious)
+                        > NpcCombatTargetScorer.switchMargin(bold),
+                "cautious NPCs should need a larger advantage before changing opponents");
+    }}
