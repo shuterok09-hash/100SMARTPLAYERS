@@ -325,13 +325,31 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         double dx = target.getX() + 0.5D - this.getX();
         double dz = target.getZ() + 0.5D - this.getZ();
         double dy = target.getY() - this.getY();
-        if (dx * dx + dz * dz <= 0.12D * 0.12D
-                && Math.abs(dy) <= 0.65D) {
+        double horizontalDistance = Math.sqrt(dx * dx + dz * dz);
+        if (horizontalDistance <= 0.18D && Math.abs(dy) <= 0.65D) {
             clearValidatedNavigationTarget();
             return;
         }
-        this.getMoveControl().setWantedPosition(target.getX() + 0.5D,
-                target.getY(), target.getZ() + 0.5D, validatedNavigationSpeed);
+
+        // SMART_PLAYER uses MobCategory.MISC so it does not participate in normal
+        // mob-spawn/cap accounting. In this category its MoveControl operation is not
+        // guaranteed to be serviced by the ordinary mob AI step. Apply only the
+        // already-validated adjacent horizontal correction through Entity.move(),
+        // which still performs Minecraft's collision resolution every server tick.
+        if (horizontalDistance > 1.0E-4D) {
+            double stepLength = Math.min(0.07D * validatedNavigationSpeed, horizontalDistance);
+            double moveX = dx / horizontalDistance * stepLength;
+            double moveZ = dz / horizontalDistance * stepLength;
+            net.minecraft.world.phys.Vec3 movement =
+                    new net.minecraft.world.phys.Vec3(moveX, 0.0D, moveZ);
+            if (this.level().noCollision(this, this.getBoundingBox().move(movement))) {
+                this.move(net.minecraft.world.entity.MoverType.SELF, movement);
+            } else {
+                // A new obstruction invalidates this one-cell fallback. The brain will
+                // run A* again and select another adjacent edge rather than pushing through.
+                clearValidatedNavigationTarget();
+            }
+        }
     }
 
     /**
