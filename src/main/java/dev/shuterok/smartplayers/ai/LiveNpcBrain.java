@@ -1994,6 +1994,21 @@ public final class LiveNpcBrain {
         return true;
     }
 
+    /**
+     * A captured tree may have branches touching a house even when the trunk root itself
+     * is outside the structure radius. Apply the same structure-protection rules to every
+     * queued log component, not only to the initial target.
+     */
+    static boolean isProtectedTreeHarvestLog(ServerLevel level, SmartPlayerEntity npc,
+                                             BlockPos position) {
+        if (level == null || position == null || !level.hasChunkAt(position)) return true;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        String dimension = level.dimension().identifier().toString();
+        return data.isPlayerPlacedBlock(dimension, position)
+                || isNearKnownNpcStructure(data, dimension, position)
+                || hasNearbyBuiltStructure(level, data, position, position);
+    }
+
     private static boolean isNaturalTreeSoil(BlockState state) {
         return state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT)
                 || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
