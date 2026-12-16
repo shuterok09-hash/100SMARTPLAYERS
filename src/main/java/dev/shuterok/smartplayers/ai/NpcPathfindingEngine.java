@@ -263,6 +263,7 @@ public final class NpcPathfindingEngine {
             return NavigationResult.BLOCKED;
         }
         if (active != null && !npc.getNavigation().isDone()) {
+            npc.clearValidatedNavigationTarget();
             return NavigationResult.MOVING;
         }
 
@@ -375,8 +376,7 @@ public final class NpcPathfindingEngine {
         npc.getNavigation().stop();
         npc.getLookControl().setLookAt(destination.getX() + 0.5D,
                 destination.getY() + 0.1D, destination.getZ() + 0.5D);
-        npc.getMoveControl().setWantedPosition(destination.getX() + 0.5D,
-                destination.getY(), destination.getZ() + 0.5D, speed);
+        npc.setValidatedNavigationTarget(destination, speed);
         if (step.action() == Action.JUMP) npc.getJumpControl().jump();
         profile.lastAction = "navigation followed a validated adjacent " + step.action().name().toLowerCase()
                 + " step after vanilla path creation returned no route";
@@ -767,7 +767,11 @@ public final class NpcPathfindingEngine {
         int dz = Math.abs(position.getZ() - target.getZ());
         int dy = Math.abs(position.getY() - target.getY());
         int horizontal = Math.max(0, dx + dz - (mode == GoalMode.ENTITY ? 1 : 2));
-        return horizontal + dy * 1.6D;
+        // Every transition changes at most one horizontal cell and costs at least 1.
+        // Jump/drop height is intentionally omitted: charging vertical distance at
+        // 1.6 per block overestimates routes whose jump/drop transition is much cheaper,
+        // breaking A*'s lower-bound property.
+        return (double) horizontal;
     }
 
     /** Test-facing A* preview; it does not mutate the world or move the NPC. */
