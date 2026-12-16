@@ -78,7 +78,7 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         // SBL's sensor predicts which projectiles will cross the NPC hitbox in the next few ticks.
         // The brain ticks this independently of the slower strategic planner cadence.
         return java.util.List.of(new net.tslat.smartbrainlib.api.core.sensor.custom.IncomingProjectilesSensor<SmartPlayerEntity>()
-                .detectionRadius(12.0F)
+                .detectionRadius(16.0F)
                 .scanRate(3));
     }
 
