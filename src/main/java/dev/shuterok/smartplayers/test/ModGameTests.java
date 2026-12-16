@@ -284,7 +284,10 @@ public final class ModGameTests {
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
-        registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
+        TestData<Holder<TestEnvironmentDefinition<?>>> navigationObstacleData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 500, 0, true
+        );
+        registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, navigationObstacleData);
         registerTest(event, "npc_navigation_requires_approach_progress", NAVIGATION_PROGRESS, data);
         registerTest(event, "npc_navigation_remembers_rejected_resources", NAVIGATION_REJECTION_MEMORY, data);
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
