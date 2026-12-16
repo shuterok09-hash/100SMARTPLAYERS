@@ -20,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class NpcCombatShield {
     private static final String EQUIPPED_MARKER = "combat_shield_equipped";
+    private static final String BLOCK_UNTIL = "combat_shield_block_until";
+    private static final String COUNTER_UNTIL = "combat_shield_counter_until";
 
     private NpcCombatShield() {
     }
@@ -38,12 +40,34 @@ public final class NpcCombatShield {
         if (!shield.is(Items.SHIELD) || threat == null || !threat.isAlive()
                 || threat.level() != level || !shouldBlock(npc, threat)) {
             stopBlocking(npc);
-            return changed;
+            return clearSchedule(profile) || changed;
         }
 
         npc.getLookControl().setLookAt(threat, 30.0F, 30.0F);
+        long counterUntil = readTick(profile, COUNTER_UNTIL);
+        if (now < counterUntil) {
+            // A deliberate opening lets the vanilla melee goal or ranged brain attack.
+            stopBlocking(npc);
+            return changed;
+        }
+
+        if (npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD)) {
+            long blockUntil = readTick(profile, BLOCK_UNTIL);
+            if (now < blockUntil) return changed;
+
+            // Do not turn a shield into an infinite turtle stance. After a short
+            // defensive window, lower it long enough to make a real counterattack.
+            stopBlocking(npc);
+            writeTick(profile, BLOCK_UNTIL, 0L);
+            writeTick(profile, COUNTER_UNTIL, now + counterWindow(profile));
+            return true;
+        }
+
         if (!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD)) {
             npc.startUsingItem(InteractionHand.OFF_HAND);
+            writeTick(profile, BLOCK_UNTIL, now + blockWindow(profile));
+            writeTick(profile, COUNTER_UNTIL, 0L);
+            return true;
         }
         return changed;
     }
@@ -75,6 +99,33 @@ public final class NpcCombatShield {
                 && distanceSquared <= 9.0D;
         boolean recentlyHit = npc.getLastHurtByMob() == threat;
         return engagedAtContact || recentlyHit || closingSpeed >= 0.035D;
+    }
+
+    private static long blockWindow(NpcProfile profile) {
+        int risk = NpcIndividualStrategy.traits(profile).riskTolerance();
+        return Math.max(8L, Math.min(20L, 10L + (50L - risk) / 5L));
+    }
+
+    private static long counterWindow(NpcProfile profile) {
+        int risk = NpcIndividualStrategy.traits(profile).riskTolerance();
+        return Math.max(5L, Math.min(18L, 10L + (risk - 50L) / 4L));
+    }
+
+    private static long readTick(NpcProfile profile, String key) {
+        if (profile.taskCooldowns == null) return 0L;
+        return Math.max(0L, profile.taskCooldowns.getOrDefault(key, 0L));
+    }
+
+    private static void writeTick(NpcProfile profile, String key, long tick) {
+        if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
+        if (tick <= 0L) profile.taskCooldowns.remove(key);
+        else profile.taskCooldowns.put(key, tick);
+    }
+
+    private static boolean clearSchedule(NpcProfile profile) {
+        if (profile.taskCooldowns == null) return false;
+        boolean changed = profile.taskCooldowns.remove(BLOCK_UNTIL) != null;
+        return profile.taskCooldowns.remove(COUNTER_UNTIL) != null || changed;
     }
 
     private static boolean equipIfAvailable(ServerLevel level, SmartPlayerEntity npc,
