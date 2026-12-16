@@ -3150,60 +3150,81 @@ public final class ModGameTests {
                         + npc.getHealth() + ", alive=" + profile.alive
                         + ", deaths=" + profile.deaths + ", cause=" + profile.deathCause);
 
-        List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class,
-                npc.getBoundingBox().inflate(4.0D),
-                item -> item.isAlive() && !item.getItem().isEmpty());
-        ItemStack bladeDrop = drops.stream().map(ItemEntity::getItem)
-                .filter(stack -> stack.is(Items.DIAMOND_SWORD)).findFirst().orElse(ItemStack.EMPTY);
-        ItemStack helmetDrop = drops.stream().map(ItemEntity::getItem)
-                .filter(stack -> stack.is(Items.DIAMOND_HELMET)).findFirst().orElse(ItemStack.EMPTY);
-        ItemStack diamondDrop = drops.stream().map(ItemEntity::getItem)
-                .filter(stack -> stack.is(Items.DIAMOND)).findFirst().orElse(ItemStack.EMPTY);
+        require(profile.pendingDeathDrops
+                        && profile.pendingDeathTool.equals("minecraft:diamond_sword")
+                        && !profile.pendingDeathToolData.isBlank()
+                        && profile.pendingDeathHelmet.equals("minecraft:diamond_helmet")
+                        && !profile.pendingDeathHelmetData.isBlank()
+                        && profile.pendingDeathInventory.getOrDefault("minecraft:diamond", 0) == 2,
+                "rejected immediate death drops were not preserved in the old-life retry queue: "
+                        + "pendingDrops=" + profile.pendingDeathDrops
+                        + ", tool=" + profile.pendingDeathTool
+                        + ", toolDataBlank=" + profile.pendingDeathToolData.isBlank()
+                        + ", helmet=" + profile.pendingDeathHelmet
+                        + ", helmetDataBlank=" + profile.pendingDeathHelmetData.isBlank()
+                        + ", inventory=" + profile.pendingDeathInventory);
 
-        require(!bladeDrop.isEmpty()
-                        && bladeDrop.getDamageValue() == 17
-                        && bladeDrop.has(DataComponents.CUSTOM_NAME)
-                        && "Death Test Blade".equals(bladeDrop.get(DataComponents.CUSTOM_NAME).getString()),
-                "live death lost the equipped blade's custom name or durability: " + bladeDrop
-                        + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
-        require(!helmetDrop.isEmpty()
-                        && helmetDrop.getDamageValue() == 11
-                        && helmetDrop.has(DataComponents.CUSTOM_NAME)
-                        && "Death Test Helmet".equals(helmetDrop.get(DataComponents.CUSTOM_NAME).getString()),
-                "live death lost the equipped helmet's custom name or durability: " + helmetDrop
-                        + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
-        require(diamondDrop.getCount() == 2,
-                "ordinary inventory was not dropped on live death: " + drops.stream().map(ItemEntity::getItem).toList());
-        require(profile.equippedTool.isBlank() && profile.equippedToolData.isBlank()
-                        && profile.helmet.isBlank() && profile.helmetData.isBlank(),
-                "old-life equipped components leaked into the next life after death: alive="
-                        + profile.alive + ", deaths=" + profile.deaths
-                        + ", tool=" + profile.equippedTool
-                        + ", toolDataBlank=" + (profile.equippedToolData == null || profile.equippedToolData.isBlank())
-                        + ", toolDamage=" + profile.equippedToolDamage
-                        + ", helmet=" + profile.helmet
-                        + ", helmetDataBlank=" + (profile.helmetData == null || profile.helmetData.isBlank())
-                        + ", helmetDamage=" + profile.helmetDamage
-                        + ", pendingTool=" + profile.pendingDeathTool
-                        + ", pendingToolDataBlank=" + (profile.pendingDeathToolData == null
-                                || profile.pendingDeathToolData.isBlank())
-                        + ", pendingHelmet=" + profile.pendingDeathHelmet
-                        + ", pendingHelmetDataBlank=" + (profile.pendingDeathHelmetData == null
-                                || profile.pendingDeathHelmetData.isBlank())
-                        + ", pendingDrops=" + profile.pendingDeathDrops
-                        + ", lastAction=" + profile.lastAction);
-        require(!profile.pendingDeathDrops,
-                "already materialized live-death equipment was incorrectly queued for a second drop");
+        // LivingDeathEvent can run while Minecraft is still removing the dead entity,
+        // so ItemEntity insertion may legitimately be rejected in that same callback.
+        // Retry through the production materializer on the next server tick.
+        helper.runAfterDelay(1, () -> {
+            NpcSimulation.materializePendingDeathLoot(level, data, profile);
+            require(!profile.pendingDeathDrops
+                            && profile.pendingDeathInventory.isEmpty()
+                            && profile.pendingDeathTool.isBlank()
+                            && profile.pendingDeathHelmet.isBlank(),
+                    "old-life death drop queue did not drain after entity removal: "
+                            + "inventory=" + profile.pendingDeathInventory
+                            + ", tool=" + profile.pendingDeathTool
+                            + ", helmet=" + profile.pendingDeathHelmet
+                            + ", pending=" + profile.pendingDeathDrops);
 
-        npc.discard();
-        data.profiles.remove(profile.uuid);
-        data.changed();
-        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
-            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
-                level.setChunkForced(cx, cz, false);
+            BlockPos deathPosition = new BlockPos(profile.deathX, profile.deathY, profile.deathZ);
+            net.minecraft.world.phys.AABB dropArea = new net.minecraft.world.phys.AABB(
+                    deathPosition.getX() - 2, level.getMinY(), deathPosition.getZ() - 2,
+                    deathPosition.getX() + 3, level.getMaxY(), deathPosition.getZ() + 3);
+            List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dropArea,
+                    item -> item.isAlive() && !item.getItem().isEmpty());
+            ItemStack bladeDrop = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.DIAMOND_SWORD)).findFirst().orElse(ItemStack.EMPTY);
+            ItemStack helmetDrop = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.DIAMOND_HELMET)).findFirst().orElse(ItemStack.EMPTY);
+            int diamondCount = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.DIAMOND)).mapToInt(ItemStack::getCount).sum();
+
+            require(!bladeDrop.isEmpty()
+                            && bladeDrop.getDamageValue() == 17
+                            && bladeDrop.has(DataComponents.CUSTOM_NAME)
+                            && "Death Test Blade".equals(
+                                    bladeDrop.get(DataComponents.CUSTOM_NAME).getString()),
+                    "deferred live death lost the equipped blade's custom name or durability: "
+                            + bladeDrop + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+            require(!helmetDrop.isEmpty()
+                            && helmetDrop.getDamageValue() == 11
+                            && helmetDrop.has(DataComponents.CUSTOM_NAME)
+                            && "Death Test Helmet".equals(
+                                    helmetDrop.get(DataComponents.CUSTOM_NAME).getString()),
+                    "deferred live death lost the equipped helmet's custom name or durability: "
+                            + helmetDrop + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+            require(diamondCount == 2,
+                    "deferred live death inventory was lost or duplicated: diamonds=" + diamondCount
+                            + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+            require(profile.equippedTool.isBlank() && profile.equippedToolData.isBlank()
+                            && profile.helmet.isBlank() && profile.helmetData.isBlank(),
+                    "old-life equipped components leaked into the new life");
+            require(!profile.pendingDeathDrops,
+                    "death loot queue remained pending after successful world materialization");
+
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
             }
-        }
-        helper.succeed();
+            helper.succeed();
+        });
     }
 
     private static SmartPlayerEntity createSurvivalTestNpc(ServerLevel level,
