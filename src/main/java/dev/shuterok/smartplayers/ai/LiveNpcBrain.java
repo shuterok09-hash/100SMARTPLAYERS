@@ -236,20 +236,6 @@ public final class LiveNpcBrain {
             return;
         }
 
-        // These are background world jobs. They run only after combat and explicit
-        // player commands have returned, so no side job can steal the active work cycle.
-        if (atHomeDimension) {
-            NpcFarming.plantNearby(level, npc.blockPosition(), profile);
-            NpcFarming.createFarmPlot(level, profile);
-        }
-        if (atHomeDimension && "farmer".equals(profile.profession)) {
-            BlockPos farmCenter = NpcFarming.farmCenter(profile);
-            if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
-            NpcFarming.workFarm(level, profile);
-        }
-        NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
-        NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
-
         if (NpcPathfindingEngine.mayCollectItemsNow(profile)
                 && handleGroundPickup(level, npc, profile, data)) {
             NpcTaskPlanner.activate(profile, "pickup", now);
@@ -266,6 +252,9 @@ public final class LiveNpcBrain {
                 && now >= profile.nextHomeBuildAttempt
                 && NpcHouseBuilder.nextAffordableTier(profile) == 1;
         boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
+        BlockPos farmWork = atHomeDimension ? NpcFarming.workPosition(profile) : null;
+        boolean needsFarmWork = farmWork != null && level.hasChunkAt(farmWork)
+                && NpcFarming.workDue(level, profile);
         boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
@@ -298,6 +287,7 @@ public final class LiveNpcBrain {
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
                 new NpcTaskPlanner.Candidate("starter_home", needsStarterHome ? 94 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
+                new NpcTaskPlanner.Candidate("farm_work", needsFarmWork ? 46 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
                 new NpcTaskPlanner.Candidate("strategic_progression",
@@ -378,6 +368,38 @@ public final class LiveNpcBrain {
                     }
                 }
             }
+        }
+
+        if ("farm_work".equals(selectedTask) && needsFarmWork) {
+            double distance = npc.distanceToSqr(
+                    farmWork.getX() + 0.5D, farmWork.getY(), farmWork.getZ() + 0.5D);
+            if (distance > 4.0D) {
+                moveToPositionIfNeeded(npc, farmWork, 1.0D);
+                if (npc.isNavigationStuck(farmWork, now)) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    NpcTaskPlanner.fail(profile, now);
+                    profile.lastAction = "could not reach the farmstead work point";
+                } else {
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                }
+                return;
+            }
+
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            boolean worked = NpcFarming.workFarm(level, profile);
+            if (!worked) worked = NpcFarming.plantNearby(level, NpcFarming.farmCenter(profile), profile);
+            if (!worked) worked = NpcFarming.gatherSeedsFromGrass(
+                    level, NpcFarming.farmCenter(profile), profile);
+            if (!worked) worked = NpcFarming.createFarmPlot(level, profile);
+            if (worked) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
         }
 
         if ("house_upgrade".equals(selectedTask) && profile.homeFurnished && !profile.virtualHomePending
