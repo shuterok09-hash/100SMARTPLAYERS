@@ -30,9 +30,12 @@ public final class NpcProjectileEvasionBehaviour extends ExtendedBehaviour<Smart
 
     @Override
     protected void tick(SmartPlayerEntity npc) {
-        if (!(npc.level() instanceof ServerLevel level) || !npc.isAlive()) return;
+        runReflex(npc);
+    }
 
-        // The entity uses this marker to avoid a second brain tick when MobMixin already ran.
+    /** Per-entity fallback for custom NPC categories that do not receive Mob's AI callback. */
+    public static void runReflex(SmartPlayerEntity npc) {
+        if (!(npc.level() instanceof ServerLevel level) || !npc.isAlive()) return;
         npc.markSmartBrainTick(level.getGameTime());
 
         List<Projectile> incoming = BrainUtil.memoryOrDefault(
