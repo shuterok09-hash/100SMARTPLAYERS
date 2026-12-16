@@ -3985,12 +3985,16 @@ public final class ModGameTests {
         SmartPlayerEntity directAttacker = null;
 
         try {
+            // Keep the hostile faction outside the ally's scan for this first assertion;
+            // otherwise the ally would correctly acquire that separate enemy.
+            enemy.snapTo(base.getX() + 30.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
             // Same-clan NPCs are not automatic targets even when standing within reach.
             LiveNpcBrain.tick(ally);
             require(ally.getTarget() == null,
                     "an NPC selected its same-clan ally as a combat target");
 
             // A declared war between clans is sufficient for autonomous NPC-vs-NPC PvP.
+            enemy.snapTo(base.getX() + 5.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
             LiveNpcBrain.tick(leader);
             require(leader.getTarget() == enemy,
                     "an NPC failed to acquire a nearby member of a hostile clan; target="
