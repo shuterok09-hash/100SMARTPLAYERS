@@ -475,8 +475,25 @@ public final class ModGameTests {
                 .collect(java.util.stream.Collectors.groupingBy(
                         profile -> profile.groupId, java.util.stream.Collectors.counting()))
                 .values().stream().mapToLong(Long::longValue).max().orElse(0L);
-        require(largestStarterGroup < NpcSimulation.NPC_COUNT,
-                "all NPCs were assigned to one shared team");
+        require(largestStarterGroup <= 5L,
+                "an initial social group exceeded its intended 2-5 NPC size: largest="
+                        + largestStarterGroup + ", groups=" + starterGroups.size());
+
+        long npcClanCount = data.clans.values().stream().filter(clan -> clan.npcFounded).count();
+        long largestNpcClan = data.clans.values().stream().filter(clan -> clan.npcFounded)
+                .mapToLong(clan -> clan.npcMembers == null ? 0L : clan.npcMembers.size())
+                .max().orElse(0L);
+        long totalNpcClanMembers = data.clans.values().stream().filter(clan -> clan.npcFounded)
+                .mapToLong(clan -> clan.npcMembers == null ? 0L : clan.npcMembers.size()).sum();
+        // NPC-founded clans start as several small communities, never as a server-wide faction.
+        require(npcClanCount >= 4L,
+                "initial population has too few independent NPC clans: " + npcClanCount);
+        require(largestNpcClan <= 8L,
+                "an initial NPC clan exceeded its intended 4-8 member size: largest="
+                        + largestNpcClan + ", clans=" + npcClanCount);
+        require(totalNpcClanMembers <= 64L && totalNpcClanMembers < NpcSimulation.NPC_COUNT,
+                "initial clan membership absorbed almost the entire NPC population: members="
+                        + totalNpcClanMembers + ", total=" + NpcSimulation.NPC_COUNT);
 
         WorldBorder border = server.overworld().getWorldBorder();
         require(Math.abs(border.getSize() - WorldBoundaryWalls.WORLD_SIZE) < 0.01D,
