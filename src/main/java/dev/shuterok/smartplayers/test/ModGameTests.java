@@ -4529,17 +4529,32 @@ public final class ModGameTests {
         }
 
         BlockPos trunk = new BlockPos(811, 65, 804);
-        // This is a natural tree fixture, not a log pillar planted on the stone path.
+        // A real multi-block tree: 2x2 trunk, four courses tall, plus connected
+        // upper branch logs. The test must wait for every log, not just the first one.
         level.setBlock(trunk.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
-        for (int y = 65; y <= 68; y++) {
-            level.setBlock(new BlockPos(trunk.getX(), y, trunk.getZ()),
-                    Blocks.OAK_LOG.defaultBlockState(), 3);
+        java.util.List<BlockPos> treeLogs = new java.util.ArrayList<>();
+        for (int y = 65; y <= 69; y++) {
+            for (int dx = 0; dx <= 1; dx++) {
+                for (int dz = 0; dz <= 1; dz++) {
+                    BlockPos log = trunk.offset(dx, y - trunk.getY(), dz);
+                    level.setBlock(log, Blocks.OAK_LOG.defaultBlockState(), 3);
+                    treeLogs.add(log);
+                }
+            }
         }
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                if (Math.abs(dx) + Math.abs(dz) > 3) continue;
-                BlockPos leaf = new BlockPos(trunk.getX() + dx, 68, trunk.getZ() + dz);
-                if (!leaf.equals(trunk)) level.setBlock(leaf, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+        for (BlockPos branch : java.util.List.of(trunk.offset(2, 4, 1),
+                trunk.offset(2, 4, 2), trunk.offset(-1, 3, 0))) {
+            level.setBlock(branch, Blocks.OAK_LOG.defaultBlockState(), 3);
+            treeLogs.add(branch);
+        }
+        for (int dx = -2; dx <= 3; dx++) {
+            for (int dz = -2; dz <= 3; dz++) {
+                for (int dy = 0; dy <= 2; dy++) {
+                    BlockPos leaf = trunk.offset(dx, 5 + dy, dz);
+                    if (!treeLogs.contains(leaf)) {
+                        level.setBlock(leaf, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+                    }
+                }
             }
         }
 
@@ -4616,12 +4631,13 @@ public final class ModGameTests {
         double[] closestDistance = {startDistance};
         long startTick = level.getGameTime();
         helper.runAfterDelay(10, () -> pollLiveTreeRoute(
-                helper, level, data, npc, profile, trunk, startTick, closestDistance));
+                helper, level, data, npc, profile, trunk, treeLogs, startTick, closestDistance));
     }
 
     private static void pollLiveTreeRoute(GameTestHelper helper, ServerLevel level,
                                           SmartPlayersSavedData data, SmartPlayerEntity npc,
-                                          NpcProfile profile, BlockPos trunk, long startTick,
+                                          NpcProfile profile, BlockPos trunk,
+                                          java.util.List<BlockPos> treeLogs, long startTick,
                                           double[] closestDistance) {
         require(npc.isAlive() && !npc.isRemoved(),
                 "live tree-route NPC was removed before reaching its target");
@@ -4629,8 +4645,9 @@ public final class ModGameTests {
                 trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
         closestDistance[0] = Math.min(closestDistance[0], distance);
 
-        if (profile.countItem("minecraft:oak_log") > 0
-                || !level.getBlockState(trunk).is(Blocks.OAK_LOG)) {
+        boolean entireTreeCleared = treeLogs.stream()
+                .allMatch(log -> level.getBlockState(log).isAir());
+        if (entireTreeCleared) {
             require(closestDistance[0] <= 3.0D,
                     "tree was harvested without the NPC physically approaching it; closestDistanceSquared="
                             + closestDistance[0]);
@@ -4642,6 +4659,9 @@ public final class ModGameTests {
                     "NPC reached and broke the tree but did not retain its wood output; logs="
                             + harvestedLogs + ", planks=" + processedPlanks
                             + ", inventory=" + profile.inventory + ", action=" + profile.lastAction);
+            require(!profile.treeHarvestActive && NpcTreeHarvestSession.remaining(profile) == 0,
+                    "NPC removed every tree log but left the harvesting session active: "
+                            + profile.treeHarvestQueue);
             npc.getNavigation().stop();
             npc.discard();
             data.profiles.remove(profile.uuid);
@@ -4656,7 +4676,7 @@ public final class ModGameTests {
         }
 
         long elapsed = level.getGameTime() - startTick;
-        if (elapsed >= 1_200L) {
+        if (elapsed >= 3_600L) {
             var path = npc.getNavigation().getPath();
             var diagnosticStep = NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk);
             var diagnosticVanillaPath = diagnosticStep == null ? null
@@ -4686,10 +4706,12 @@ public final class ModGameTests {
                     + ", lastAction=" + profile.lastAction
                     + ", oakLogs=" + profile.countItem("minecraft:oak_log")
                     + ", trunk=" + level.getBlockState(trunk)
+                    + ", remainingTreeLogs=" + NpcTreeHarvestSession.remaining(profile)
+                    + ", treeQueue=" + profile.treeHarvestQueue
                     + ", dimension=" + level.dimension().identifier());
         }
         helper.runAfterDelay(10, () -> pollLiveTreeRoute(
-                helper, level, data, npc, profile, trunk, startTick, closestDistance));
+                helper, level, data, npc, profile, trunk, treeLogs, startTick, closestDistance));
     }
 
     private static boolean isGameTestFixtureProfile(NpcProfile profile) {
