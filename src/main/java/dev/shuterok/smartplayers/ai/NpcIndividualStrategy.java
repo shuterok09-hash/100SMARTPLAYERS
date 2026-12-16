@@ -80,7 +80,9 @@ public final class NpcIndividualStrategy {
             }
             case SETTLEMENT -> {
                 if ("starter_home".equals(taskId) || "home_furnishing".equals(taskId)) score += 12;
-                if ("construction".equals(taskId) || "house_upgrade".equals(taskId)) score += 8;
+                // Keep settlement motivation meaningful but below emergency survival:
+                // the task planner's switch margin must not let a home project delay food.
+                if ("construction".equals(taskId) || "house_upgrade".equals(taskId)) score += 3;
                 if ("resource_gather".equals(taskId)) score += 5;
             }
             case EQUIPMENT -> {
