@@ -1154,7 +1154,7 @@ public final class LiveNpcBrain {
                             || npc.isRejectedTargetLog(candidate, level.getGameTime())
                             || data.isPlayerPlacedBlock(dimension, candidate)
                             || isNearKnownNpcStructure(data, dimension, candidate)
-                            || hasNearbyBuiltStructure(level, data, candidate, candidate)
+                            || isBuiltStructureMarker(level.getBlockState(candidate))
                             || !hasMiningFace(level, candidate)) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
@@ -1698,9 +1698,9 @@ public final class LiveNpcBrain {
                                                    BlockPos root, BlockPos top) {
         String dimension = level.dimension().identifier().toString();
         int minY = Math.max(level.getMinY() + 1, root.getY() - 1);
-        int maxY = Math.min(level.getMaxY() - 1, top.getY() + 3);
-        for (int dx = -6; dx <= 6; dx++) {
-            for (int dz = -6; dz <= 6; dz++) {
+        int maxY = Math.min(level.getMaxY() - 1, Math.min(top.getY() + 3, root.getY() + 8));
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
                 for (int y = minY; y <= maxY; y++) {
                     BlockPos nearby = new BlockPos(root.getX() + dx, y, root.getZ() + dz);
                     if (!level.hasChunkAt(nearby)) continue;
