@@ -11,6 +11,7 @@ import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.ai.NpcRangedCombat;
 import dev.shuterok.smartplayers.ai.NpcCombatTactics;
 import dev.shuterok.smartplayers.ai.NpcCombatTargetScorer;
+import dev.shuterok.smartplayers.ai.NpcCombatShield;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
 import dev.shuterok.smartplayers.sim.NpcHouseArchitecture;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
@@ -139,6 +140,10 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_BACKGROUND_EXCLUSION =
             TEST_FUNCTIONS.register("npc_combat_excludes_background_jobs",
                     () -> ModGameTests::verifyCombatExcludesBackgroundJobs);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SHIELD_COUNTER_WINDOW =
+            TEST_FUNCTIONS.register("npc_shield_counterattack_windows",
+                    () -> ModGameTests::verifyShieldCounterWindows);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_DEATH_COMPONENTS =
             TEST_FUNCTIONS.register("npc_live_death_preserves_equipment_components",
@@ -288,6 +293,7 @@ public final class ModGameTests {
         );
         registerTest(event, "npc_live_starvation_and_food_rescue", LIVE_SURVIVAL, liveSurvivalData);
         registerTest(event, "npc_combat_excludes_background_jobs", COMBAT_BACKGROUND_EXCLUSION, data);
+        registerTest(event, "npc_shield_counterattack_windows", SHIELD_COUNTER_WINDOW, data);
 
         registerTest(event, "npc_live_death_preserves_equipment_components", LIVE_DEATH_COMPONENTS, data);
 
@@ -3917,6 +3923,65 @@ public final class ModGameTests {
      * after the target is gone, but must not harvest/plant or mutate the farm inventory
      * while the combat branch is running.
      */
+    private static void verifyShieldCounterWindows(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for shield counter-window test");
+        npc.initializeProfile("ShieldCounterTest", -1);
+        npc.setNoAi(true);
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND,
+                new net.minecraft.world.item.ItemStack(Items.SHIELD));
+        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected shield counter-window NPC");
+
+        net.minecraft.world.entity.monster.Monster zombie =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(zombie != null, "zombie could not be created for shield counter-window test");
+        zombie.setNoAi(true);
+        zombie.setPersistenceRequired();
+        zombie.snapTo(base.getX() + 2.5D, base.getY() + 1, base.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(zombie), "server rejected shield counter-window zombie");
+        zombie.setTarget(npc);
+        npc.setTarget(zombie);
+
+        NpcProfile profile = new NpcProfile(
+                npc.getUUID().toString(), "ShieldCounterTest", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        require(NpcCombatShield.maintain(npc, profile, zombie, 100L),
+                "NPC did not equip or activate its real off-hand shield");
+        require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
+                "NPC did not begin a real vanilla shield block");
+        long blockUntil = profile.taskCooldowns.getOrDefault("combat_shield_block_until", 0L);
+        require(blockUntil > 100L, "shield block window was not scheduled");
+
+        NpcCombatShield.maintain(npc, profile, zombie, blockUntil + 1L);
+        require(!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD),
+                "shield never lowered for a counterattack window");
+        long counterUntil = profile.taskCooldowns.getOrDefault("combat_shield_counter_until", 0L);
+        require(counterUntil > blockUntil,
+                "shield counterattack window was not scheduled after blocking");
+
+        NpcCombatShield.maintain(npc, profile, zombie, counterUntil - 1L);
+        require(!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD),
+                "NPC raised its shield before the counterattack window ended");
+        NpcCombatShield.maintain(npc, profile, zombie, counterUntil + 1L);
+        require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
+                "NPC did not resume defensive blocking after the counterattack window");
+
+        npc.discard();
+        zombie.discard();
+        helper.succeed();
+    }
+
     private static void verifyCombatExcludesBackgroundJobs(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
