@@ -3005,7 +3005,7 @@ public final class ModGameTests {
         starving.homeBuilt = true;
         starving.homeFurnished = true;
         starving.hunger = 100;
-        starving.health = 10.0F;
+        starving.health = 10;
         starvingNpc.setHealth(10.0F);
         starving.foodClockInitialized = true;
         starving.lastFoodTick = initialTick;
@@ -3013,7 +3013,7 @@ public final class ModGameTests {
         fed.homeBuilt = true;
         fed.homeFurnished = true;
         fed.hunger = 100;
-        fed.health = 10.0F;
+        fed.health = 10;
         fedNpc.setHealth(10.0F);
         fed.foodClockInitialized = true;
         fed.lastFoodTick = initialTick;
