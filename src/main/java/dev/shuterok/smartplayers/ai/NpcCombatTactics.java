@@ -87,7 +87,11 @@ public final class NpcCombatTactics {
         NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToPosition(
                 level, npc, profile, destination, 0.95D);
         if (route != NpcPathfindingEngine.NavigationResult.MOVING
-                && route != NpcPathfindingEngine.NavigationResult.ARRIVED) return false;
+                && route != NpcPathfindingEngine.NavigationResult.ARRIVED) {
+            profile.lastAction = "ranged flank route deferred or blocked (" + route + ") to "
+                    + destination + "; " + profile.lastAction;
+            return false;
+        }
 
         profile.structureSites.put(REPOSITION_TARGET, encode(destination));
         profile.taskCooldowns.put(NEXT_REPOSITION_TICK, now + REPOSITION_INTERVAL_TICKS);
