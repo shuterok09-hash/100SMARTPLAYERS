@@ -4182,8 +4182,10 @@ public final class ModGameTests {
 
         NpcProfile profile = new NpcProfile(npcId, "CombatFarmTest", -1,
                 base.getX(), base.getY() + 1, base.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
         profile.profession = "farmer";
         profile.homeBuilt = true;
+        profile.homeFurnished = true;
         profile.homeTier = 1;
         profile.homeDimensionId = level.dimension().identifier().toString();
         profile.dimensionId = level.dimension().identifier().toString();
