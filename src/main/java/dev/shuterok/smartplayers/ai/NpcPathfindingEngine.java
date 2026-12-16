@@ -640,6 +640,15 @@ public final class NpcPathfindingEngine {
         return findFirstStep(level, npc, profile, target, null, GoalMode.BLOCK);
     }
 
+    /** Test-facing preview of one loaded-terrain segment toward an unloaded distant goal. */
+    public static BlockPos previewForwardWaypointForTesting(ServerLevel level,
+                                                              SmartPlayerEntity npc,
+                                                              BlockPos target) {
+        if (level == null || npc == null || target == null) return null;
+        Waypoint waypoint = findForwardWaypoint(level, npc, target);
+        return waypoint == null ? null : waypoint.position();
+    }
+
     /** Test-facing wrapper for the same safe placement operation used by route execution. */
     public static boolean placeSupportForTesting(ServerLevel level, SmartPlayerEntity npc,
                                                  NpcProfile profile, BlockPos position) {
