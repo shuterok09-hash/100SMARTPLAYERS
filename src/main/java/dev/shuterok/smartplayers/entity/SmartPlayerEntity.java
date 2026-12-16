@@ -262,6 +262,7 @@ public class SmartPlayerEntity extends PathfinderMob {
         if (navigationWatchTarget == null ? next != null : !navigationWatchTarget.equals(next)) {
             navigationWatchTarget = next;
             resetNavigationProgress();
+            resetNavigationWork();
         }
     }
 
