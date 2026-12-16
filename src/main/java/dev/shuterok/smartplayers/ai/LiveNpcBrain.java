@@ -122,6 +122,33 @@ public final class LiveNpcBrain {
             npc.getNavigation().stop();
             currentTarget = null;
         }
+        // Manual hunting and revenge targets are not always owned by a TargetGoal.
+        // Explicitly release removed/dead entities or they can keep the live brain in
+        // its combat branch forever after the victim has already died.
+        if (currentTarget != null && (!currentTarget.isAlive() || currentTarget.isRemoved()
+                || currentTarget.level() != level)) {
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            NpcCombatShield.stopBlocking(npc);
+            NpcCombatTactics.clearRangedPosition(profile);
+            NpcCombatTactics.clearEmergencyRetreat(profile);
+            NpcCombatTaskWatchdog.reset(profile);
+            profile.lastAction = "released a defeated or unloaded target";
+            data.changed();
+            currentTarget = null;
+        }
+        // A neutral player is only a valid opponent after a direct attack or an
+        // established hostile relation. HurtByTargetGoal alone must not start PvP.
+        if (currentTarget instanceof ServerPlayer player
+                && !NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())
+                && npc.getLastHurtByMob() != player) {
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            NpcCombatTaskWatchdog.reset(profile);
+            profile.lastAction = "ignored a player with no hostile relationship";
+            data.changed();
+            currentTarget = null;
+        }
         if (currentTarget != null && NpcCombatTaskWatchdog.isRejected(
                 profile, currentTarget.getUUID().toString(), now)) {
             npc.setTarget(null);
@@ -962,10 +989,14 @@ public final class LiveNpcBrain {
             kind = NpcCombatTargetScorer.TargetKind.HOSTILE_MOB;
         } else if (target instanceof SmartPlayerEntity other) {
             NpcProfile otherProfile = data.profile(other.getUUID().toString());
-            if (otherProfile == null || !NpcClanEngine.isHostileToNpc(data, profile, otherProfile)) return null;
+            boolean directAttacker = npc.getLastHurtByMob() == other || other.getTarget() == npc;
+            if (otherProfile == null || (!NpcClanEngine.isHostileToNpc(data, profile, otherProfile)
+                    && !directAttacker)) return null;
             kind = NpcCombatTargetScorer.TargetKind.HOSTILE_NPC;
         } else if (target instanceof ServerPlayer player) {
-            if (!NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())) return null;
+            boolean directAttacker = npc.getLastHurtByMob() == player;
+            if (!NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())
+                    && !directAttacker) return null;
             kind = NpcCombatTargetScorer.TargetKind.HOSTILE_PLAYER;
         } else {
             return null;
