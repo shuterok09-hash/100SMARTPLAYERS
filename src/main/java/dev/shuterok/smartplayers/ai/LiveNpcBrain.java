@@ -801,6 +801,10 @@ public final class LiveNpcBrain {
                 if (nextTreeLog != null) {
                     profile.lastAction = "skipped a log that could not be broken and continued felling";
                     NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                } else if (profile.treeHarvestActive && NpcTreeHarvestSession.remaining(profile) > 0) {
+                    profile.lastAction = "paused tree felling until the remaining logs are loaded";
+                    NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                    npc.setNextResourceSearch(level.getGameTime() + 20L);
                 } else {
                     NpcTreeHarvestSession.clear(profile);
                     NpcTaskPlanner.complete(profile);
