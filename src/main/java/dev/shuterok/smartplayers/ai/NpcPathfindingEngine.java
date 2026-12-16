@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -421,10 +422,16 @@ public final class NpcPathfindingEngine {
     private static RouteStep findFirstStep(ServerLevel level, SmartPlayerEntity npc,
                                             NpcProfile profile, BlockPos target,
                                             Vec3 entityPosition, GoalMode mode) {
+        List<RouteStep> route = findRoute(level, npc, profile, target, entityPosition, mode);
+        return route.isEmpty() ? null : route.get(0);
+    }
+
+    private static List<RouteStep> findRoute(ServerLevel level, SmartPlayerEntity npc,
+                                              NpcProfile profile, BlockPos target,
+                                              Vec3 entityPosition, GoalMode mode) {
         BlockPos start = npc.blockPosition().immutable();
         Set<BlockPos> goals = buildGoals(level, target, entityPosition, mode);
-        if (goals.isEmpty()) return null;
-        if (goals.contains(start)) return new RouteStep(start, Action.WALK, null);
+        if (goals.isEmpty() || goals.contains(start)) return List.of();
 
         int minX = start.getX() - SEARCH_HORIZONTAL;
         int maxX = start.getX() + SEARCH_HORIZONTAL;
@@ -467,14 +474,17 @@ public final class NpcPathfindingEngine {
             }
         }
 
-        if (reached == null) return null;
+        if (reached == null) return List.of();
+        List<RouteStep> reversed = new ArrayList<>();
         BlockPos cursor = reached;
-        Previous step = previous.get(cursor);
-        while (step != null && !step.from().equals(start)) {
+        while (!cursor.equals(start)) {
+            Previous step = previous.get(cursor);
+            if (step == null) return List.of();
+            reversed.add(step.step());
             cursor = step.from();
-            step = previous.get(cursor);
         }
-        return step == null ? null : step.step();
+        Collections.reverse(reversed);
+        return List.copyOf(reversed);
     }
 
     private static Set<BlockPos> buildGoals(ServerLevel level, BlockPos target,
@@ -601,6 +611,7 @@ public final class NpcPathfindingEngine {
     private static boolean isClearCell(ServerLevel level, BlockPos position) {
         if (!level.hasChunkAt(position) || !level.getFluidState(position).isEmpty()) return false;
         BlockState state = level.getBlockState(position);
+        if (isHazardousBlock(state)) return false;
         return state.isAir() || state.canBeReplaced()
                 || state.getCollisionShape(level, position).isEmpty();
     }
@@ -609,8 +620,7 @@ public final class NpcPathfindingEngine {
         if (!level.hasChunkAt(floor) || !level.getFluidState(floor).isEmpty()) return false;
         BlockState state = level.getBlockState(floor);
         return state.isFaceSturdy(level, floor, Direction.UP)
-                && !state.is(Blocks.MAGMA_BLOCK) && !state.is(Blocks.CAMPFIRE)
-                && !state.is(Blocks.SOUL_CAMPFIRE) && !state.is(Blocks.CACTUS);
+                && !isHazardousBlock(state);
     }
 
     private static boolean safeDropColumn(ServerLevel level, BlockPos from, BlockPos landing) {
@@ -627,7 +637,33 @@ public final class NpcPathfindingEngine {
                 || !level.getFluidState(position).isEmpty()
                 || level.getBlockEntity(position) != null) return false;
         BlockState state = level.getBlockState(position);
-        return NpcConstructionManager.canClearNaturalBlock(level, position, state);
+        // Route repair must not expose the NPC to fire, powder snow, thorns or liquids.
+        return !isHazardousBlock(state) && !touchesKnownFluid(level, position)
+                && NpcConstructionManager.canClearNaturalBlock(level, position, state);
+    }
+
+    /** Hazards are shared by navigation and exploration so both systems reject the same cells. */
+    public static boolean isHazardousBlock(BlockState state) {
+        if (state == null) return false;
+        return state.is(Blocks.LAVA)
+                || state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE)
+                || state.is(Blocks.MAGMA_BLOCK)
+                || state.is(Blocks.CAMPFIRE)
+                || state.is(Blocks.SOUL_CAMPFIRE)
+                || state.is(Blocks.CACTUS)
+                || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.WITHER_ROSE)
+                || state.is(Blocks.POWDER_SNOW);
+    }
+
+    /** Check loaded neighbors only; navigation must never load chunks to inspect a route. */
+    private static boolean touchesKnownFluid(ServerLevel level, BlockPos position) {
+        for (Direction direction : Direction.values()) {
+            BlockPos neighbor = position.relative(direction);
+            if (level.hasChunkAt(neighbor) && !level.getFluidState(neighbor).isEmpty()) return true;
+        }
+        return false;
     }
 
     private static boolean canPlaceSupport(ServerLevel level, NpcProfile profile, BlockPos position) {
@@ -695,6 +731,15 @@ public final class NpcPathfindingEngine {
                                              NpcProfile profile, BlockPos target) {
         if (level == null || npc == null || profile == null || target == null) return null;
         return findFirstStep(level, npc, profile, target, null, GoalMode.BLOCK);
+    }
+
+    /** Full local route preview for world-backed regression tests; never moves the entity. */
+    public static List<RouteStep> previewPathForTesting(ServerLevel level,
+                                                         SmartPlayerEntity npc,
+                                                         NpcProfile profile,
+                                                         BlockPos target) {
+        if (level == null || npc == null || profile == null || target == null) return List.of();
+        return findRoute(level, npc, profile, target, null, GoalMode.POSITION);
     }
 
     /** Test-facing preview of one loaded-terrain segment toward an unloaded distant goal. */
