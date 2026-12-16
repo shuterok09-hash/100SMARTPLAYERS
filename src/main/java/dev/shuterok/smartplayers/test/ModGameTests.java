@@ -568,10 +568,9 @@ public final class ModGameTests {
         busyTarget.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 3.5D, 180.0F, 0.0F);
         require(level.addFreshEntity(busyTarget), "server rejected already-engaged hostile");
 
-        net.minecraft.world.entity.monster.Monster victim =
-                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
-                        .getValue(Identifier.parse("minecraft.skeleton"))
-                        .create(level, EntitySpawnReason.EVENT);
+        net.minecraft.world.entity.Mob victim = (net.minecraft.world.entity.Mob) BuiltInRegistries.ENTITY_TYPE
+                .getValue(Identifier.parse("minecraft:cow"))
+                .create(level, EntitySpawnReason.EVENT);
         require(victim != null, "victim for busy hostile could not be created");
         victim.setNoAi(true);
         victim.setPersistenceRequired();
