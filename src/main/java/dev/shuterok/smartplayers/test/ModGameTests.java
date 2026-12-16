@@ -2919,6 +2919,7 @@ public final class ModGameTests {
                 level.setChunkForced(cx, cz, true);
             }
         }
+        level.getChunkAt(first);
 
         try {
             for (int index = 0; index < cases.length; index++) {
