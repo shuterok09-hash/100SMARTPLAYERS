@@ -27,6 +27,7 @@ public final class NpcTreeHarvestSession {
     private static final int HORIZONTAL_RADIUS = 8;
     private static final int VERTICAL_HEIGHT = 32;
     private static final int MAX_TREE_LOGS = 1_024;
+    private static final long MAX_STALE_WAIT_TICKS = 2_400L;
 
     private NpcTreeHarvestSession() {}
 
@@ -87,6 +88,7 @@ public final class NpcTreeHarvestSession {
         profile.treeHarvestRootY = root.getY();
         profile.treeHarvestRootZ = root.getZ();
         profile.treeHarvestDimensionId = level.dimension().identifier().toString();
+        profile.treeHarvestLastProgressTick = level.getGameTime();
         profile.treeHarvestQueue = new ArrayList<>(logs.size());
         for (BlockPos log : logs) profile.treeHarvestQueue.add(log.asLong());
         profile.treeHarvestActive = true;
@@ -113,10 +115,17 @@ public final class NpcTreeHarvestSession {
 
         while (!profile.treeHarvestQueue.isEmpty()) {
             BlockPos next = BlockPos.of(profile.treeHarvestQueue.getFirst());
-            if (!level.hasChunkAt(next)) return null;
+            if (!level.hasChunkAt(next)) {
+                if (level.getGameTime() >= profile.treeHarvestLastProgressTick
+                        && level.getGameTime() - profile.treeHarvestLastProgressTick > MAX_STALE_WAIT_TICKS) {
+                    clear(profile);
+                }
+                return null;
+            }
             if (level.getBlockState(next).is(BlockTags.LOGS)
                     && !data.isPlayerPlacedBlock(dimension, next)) return next;
             profile.treeHarvestQueue.removeFirst();
+            profile.treeHarvestLastProgressTick = level.getGameTime();
         }
         clear(profile);
         return null;
@@ -133,6 +142,8 @@ public final class NpcTreeHarvestSession {
         if (profile == null || !profile.treeHarvestActive || profile.treeHarvestQueue == null) return null;
         if (finished != null) {
             long key = finished.asLong();
+            profile.treeHarvestLastProgressTick = level == null
+                    ? profile.treeHarvestLastProgressTick : level.getGameTime();
             if (!profile.treeHarvestQueue.isEmpty() && profile.treeHarvestQueue.getFirst() == key) {
                 profile.treeHarvestQueue.removeFirst();
             } else {
@@ -154,6 +165,7 @@ public final class NpcTreeHarvestSession {
         profile.treeHarvestRootY = 0;
         profile.treeHarvestRootZ = 0;
         profile.treeHarvestDimensionId = "";
+        profile.treeHarvestLastProgressTick = 0L;
         if (profile.treeHarvestQueue == null) profile.treeHarvestQueue = new ArrayList<>();
         else profile.treeHarvestQueue.clear();
     }
