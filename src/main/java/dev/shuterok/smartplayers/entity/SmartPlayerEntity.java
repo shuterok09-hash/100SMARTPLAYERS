@@ -47,6 +47,10 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
     private int navigationWorkTicks;
     private String lastNavigationFailure = "";
     private long lastSmartBrainTick = Long.MIN_VALUE;
+    // Persistent one-cell route-recovery target used only when vanilla cannot create
+    // a path for a world-validated adjacent A* step.
+    private BlockPos validatedNavigationTarget;
+    private double validatedNavigationSpeed = 1.0D;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -113,6 +117,7 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
     @Override
     public void tick() {
         super.tick();
+        continueValidatedNavigation();
         // Some custom entity categories do not receive Mob's normal server AI callback.
         // SmartBrainLib marks its own per-entity tick from the CORE reflex; only provide
         // a fallback brain tick when the automatic Mob mixin did not run it this tick.
@@ -292,9 +297,41 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         BlockPos next = goal == null ? null : goal.immutable();
         if (pathfindingGoal == null ? next != null : !pathfindingGoal.equals(next)) {
             pathfindingGoal = next;
+            clearValidatedNavigationTarget();
             setNavigationWatchTarget(next);
             resetNavigationWork();
         }
+    }
+
+    /** Starts a persistent MoveControl target for one adjacent edge already validated by A*. */
+    public void setValidatedNavigationTarget(BlockPos target, double speed) {
+        this.validatedNavigationTarget = target == null ? null : target.immutable();
+        this.validatedNavigationSpeed = Math.max(0.1D, Math.min(2.0D, speed));
+    }
+
+    public void clearValidatedNavigationTarget() {
+        this.validatedNavigationTarget = null;
+    }
+
+    private void continueValidatedNavigation() {
+        if (this.level().isClientSide() || validatedNavigationTarget == null) return;
+        // A newly accepted vanilla path is authoritative; never fight it with the fallback.
+        net.minecraft.world.level.pathfinder.Path path = this.getNavigation().getPath();
+        if (path != null && !this.getNavigation().isDone()) {
+            clearValidatedNavigationTarget();
+            return;
+        }
+        BlockPos target = validatedNavigationTarget;
+        double dx = target.getX() + 0.5D - this.getX();
+        double dz = target.getZ() + 0.5D - this.getZ();
+        double dy = target.getY() - this.getY();
+        if (dx * dx + dz * dz <= 0.12D * 0.12D
+                && Math.abs(dy) <= 0.65D) {
+            clearValidatedNavigationTarget();
+            return;
+        }
+        this.getMoveControl().setWantedPosition(target.getX() + 0.5D,
+                target.getY(), target.getZ() + 0.5D, validatedNavigationSpeed);
     }
 
     /**
