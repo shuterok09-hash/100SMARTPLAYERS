@@ -629,12 +629,26 @@ public final class ModGameTests {
             require(busyTarget.getTarget() == victim,
                     "test fixture did not establish the already-engaged hostile relationship");
 
+            java.util.List<dev.shuterok.smartplayers.ai.NpcCombatTargetScorer.Candidate<net.minecraft.world.entity.LivingEntity>> candidates =
+                    LiveNpcBrain.previewCombatCandidatesForTesting(level, npc, profile, data, null);
+            var activeCandidate = candidates.stream()
+                    .filter(candidate -> candidate.target() == activeAttacker)
+                    .findFirst().orElse(null);
             net.minecraft.world.entity.LivingEntity selectedWithoutIncumbent =
                     LiveNpcBrain.previewBestCombatTargetForTesting(level, npc, profile, data, null);
             require(selectedWithoutIncumbent == activeAttacker,
                     "NPC chose a nearby idle mob instead of the farther enemy already attacking it; selected="
                             + (selectedWithoutIncumbent == null ? "none"
-                                    : selectedWithoutIncumbent.getName().getString()));
+                                    : selectedWithoutIncumbent.getName().getString())
+                            + ", candidateCount=" + candidates.size()
+                            + ", activeCandidate=" + activeCandidate
+                            + ", attackerTarget=" + activeAttacker.getTarget()
+                            + ", npcLastHurtBy=" + npc.getLastHurtByMob()
+                            + ", attackerDistance=" + npc.distanceToSqr(activeAttacker)
+                            + ", attackerLOS=" + npc.hasLineOfSight(activeAttacker)
+                            + ", nearbyMobCount=" + level.getEntitiesOfClass(
+                                    net.minecraft.world.entity.Mob.class,
+                                    npc.getBoundingBox().inflate(16.0D), net.minecraft.world.entity.Mob::isAlive).size());
 
             npc.setTarget(nearbyIdle);
             net.minecraft.world.entity.LivingEntity selectedWithIncumbent =
