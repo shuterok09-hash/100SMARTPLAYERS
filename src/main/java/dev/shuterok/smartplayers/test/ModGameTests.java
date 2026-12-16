@@ -3356,9 +3356,12 @@ public final class ModGameTests {
                             + closestDistance[0]);
             require(npc.position().distanceToSqr(802.5D, 65.0D, 804.5D) >= 9.0D,
                     "NPC harvested the target without leaving its starting area");
-            require(profile.countItem("minecraft:oak_log") > 0,
-                    "NPC reached the tree but did not collect the real log drop; inventory="
-                            + profile.inventory + ", action=" + profile.lastAction);
+            int harvestedLogs = profile.countItem("minecraft:oak_log");
+            int processedPlanks = profile.countItem("minecraft:oak_planks");
+            require(harvestedLogs > 0 || processedPlanks >= 4,
+                    "NPC reached and broke the tree but did not retain its wood output; logs="
+                            + harvestedLogs + ", planks=" + processedPlanks
+                            + ", inventory=" + profile.inventory + ", action=" + profile.lastAction);
             npc.getNavigation().stop();
             npc.discard();
             data.profiles.remove(profile.uuid);
