@@ -66,6 +66,18 @@ class NpcTaskPlannerTest {
     }
 
     @Test
+    void repeatedFailureMakesAComparableAlternativeWinAfterCooldown() {
+        NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
+        assertEquals("build", NpcTaskPlanner.select(profile, 1, task("build", 70)));
+        NpcTaskPlanner.fail(profile, 1);
+
+        // The build cooldown expires at tick 41. Its persisted failure streak then
+        // lowers its score enough for the almost-equivalent alternative to win.
+        assertEquals("gather", NpcTaskPlanner.select(profile, 41,
+                task("build", 70), task("gather", 68)));
+    }
+
+    @Test
     void taskTimeoutBacksOffUnlessWorkProgressRenewsTheWatchdog() {
         NpcProfile profile = new NpcProfile("npc", "Test", -1, 0, 64, 0);
         assertEquals("build", NpcTaskPlanner.select(profile, 100,
