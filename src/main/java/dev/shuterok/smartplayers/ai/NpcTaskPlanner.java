@@ -42,8 +42,11 @@ public final class NpcTaskPlanner {
                 // Evaluate the same candidate against this NPC's current profession,
                 // material reserves and inventory pressure. The existing switch margin
                 // still prevents small score changes from making the NPC oscillate.
+                int personalScore = NpcGoalScorer.score(profile, candidate.id(), candidate.priority());
+                int failures = Math.max(0, profile.taskFailures.getOrDefault(candidate.id(), 0));
+                int learnedFailurePenalty = Math.min(24, failures * 6);
                 Candidate evaluated = new Candidate(candidate.id(),
-                        NpcGoalScorer.score(profile, candidate.id(), candidate.priority()));
+                        Math.max(0, personalScore - learnedFailurePenalty));
                 if (evaluated.id().equals(profile.activeTask)) current = evaluated;
                 if (best == null || evaluated.priority() > best.priority()) best = evaluated;
             }
