@@ -153,13 +153,20 @@ public final class LiveNpcBrain {
             } else if (combatProgress) {
                 NpcTaskPlanner.renew(profile, now, 1_200L);
             }
-            if (npc.getTarget() == currentTarget
-                    && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now)) {
+            boolean fired = npc.getTarget() == currentTarget
+                    && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now);
+            boolean repositioning = currentTarget instanceof Enemy
+                    && NpcCombatTactics.maintainRangedSpacing(level, npc, profile, currentTarget, now);
+            if (repositioning) {
+                data.changed();
+            } else if (fired) {
                 npc.getNavigation().stop();
                 data.changed();
             }
+            if (!(currentTarget instanceof Enemy)) NpcCombatTactics.clearRangedPosition(profile);
             return;
         }
+        NpcCombatTactics.clearRangedPosition(profile);
         NpcCombatTaskWatchdog.reset(profile);
         if (obeyPlayerCommand(level, npc, profile)) {
             NpcTaskPlanner.activate(profile, "command", now);
