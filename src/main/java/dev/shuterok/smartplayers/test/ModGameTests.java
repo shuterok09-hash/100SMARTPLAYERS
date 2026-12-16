@@ -2904,6 +2904,7 @@ public final class ModGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos first = new BlockPos(-700, 64, 700);
         String[][] cases = {
+                {"minecraft:plains", "oak", "1"},
                 {"minecraft:desert", "oak", "2"},
                 {"minecraft:badlands", "oak", "3"},
                 {"minecraft:old_growth_pine_taiga", "spruce", "2"},
@@ -2954,6 +2955,16 @@ public final class ModGameTests {
                 require(level.getBlockState(site.offset(0, 1, radius)).is(Blocks.OAK_DOOR)
                                 && level.getBlockState(site.offset(0, 2, radius)).is(Blocks.OAK_DOOR),
                         "biome house entrance is missing or incomplete: " + style.id());
+                if (tier >= 2) {
+                    require(level.getBlockState(site.offset(0, wallHeight + 1, radius + 1)).is(Blocks.OAK_PLANKS)
+                                    || level.getBlockState(site.offset(0, wallHeight + 1, radius + 1))
+                                            .is(BuiltInRegistries.BLOCK.getValue(Identifier.parse(
+                                                    "minecraft:" + wood + "_planks"))),
+                            "porch canopy is missing above the entrance: " + style.id());
+                    require(level.getBlockState(site.offset(0, 1, radius + 1)).isAir()
+                                    && level.getBlockState(site.offset(0, 2, radius + 1)).isAir(),
+                            "porch blocks the NPC's two-block-tall entrance path: " + style.id());
+                }
 
                 Block expectedWindow = BuiltInRegistries.BLOCK.getValue(
                         Identifier.parse(style.windowPane()));
