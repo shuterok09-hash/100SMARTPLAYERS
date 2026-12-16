@@ -74,6 +74,13 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
     }
 
     @Override
+    public boolean usesCachedBehaviours() {
+        // This entity's SBL memories include dynamically assembled combat sensor state.
+        // Recompute the complete memory set rather than inheriting an early EntityType cache.
+        return false;
+    }
+
+    @Override
     public java.util.List<? extends net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor<?>>
     getSensors(SmartPlayerEntity owner) {
         // SBL's sensor predicts which projectiles will cross the NPC hitbox in the next few ticks.
