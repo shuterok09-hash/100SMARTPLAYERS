@@ -7,6 +7,7 @@ import dev.shuterok.smartplayers.sim.NpcConstructionManager;
 import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Blocks;
