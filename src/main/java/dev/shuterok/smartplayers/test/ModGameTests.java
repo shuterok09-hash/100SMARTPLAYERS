@@ -4176,7 +4176,8 @@ public final class ModGameTests {
         npc.initializeProfile("CombatFarmTest", -1);
         npc.setSmartPlayersEquipmentInitialized(true);
         npc.setNoAi(true);
-        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
+        // The NPC starts at the real farm work point outside the farmstead entrance.
+        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 5.5D, 0.0F, 0.0F);
         npc.setOnGround(true);
 
         NpcProfile profile = new NpcProfile(npcId, "CombatFarmTest", -1,
