@@ -3220,6 +3220,17 @@ public final class ModGameTests {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         BlockPos origin = new BlockPos(800, 64, 800);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        // The GameTest marker itself is far outside the survival border. Keep this
+        // in-bounds test arena entity-ticking while the real navigation runs.
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
         level.getChunkAt(origin);
 
         // A flat, already-loaded walking lane with a natural foliage screen.
@@ -3310,6 +3321,11 @@ public final class ModGameTests {
             npc.discard();
             data.profiles.remove(profile.uuid);
             data.changed();
+            for (int cx = (800 >> 4) - 1; cx <= (800 >> 4) + 1; cx++) {
+                for (int cz = (800 >> 4) - 1; cz <= (800 >> 4) + 1; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
             helper.succeed();
             return;
         }
