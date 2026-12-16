@@ -49,7 +49,11 @@ public final class NpcCombatAttackTiming {
         Vec3 toNpc = npc.position().subtract(target.position());
         boolean targetFacingNpc = toNpc.lengthSqr() > 1.0E-6D
                 && target.getLookAngle().dot(toNpc.normalize()) >= 0.25D;
-        boolean targetSwinging = target instanceof Mob mob && mob.getAttackAnim(0.0F) >= 0.18F;
+        // Vanilla does not expose a portable attack-animation accessor on this target type.
+        // Treat an engaged, closing opponent as a near-term threat only at contact range.
+        boolean targetSwinging = target instanceof Mob mob && mob.getTarget() == npc
+                && npc.distanceToSqr(target) <= 9.0D
+                && target.getDeltaMovement().lengthSqr() >= 0.04D;
         return attackWindowScore(profile, false, targetBlocking, targetFacingNpc,
                 targetSwinging, Math.round(target.getHealth())) < 43;
     }
