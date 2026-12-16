@@ -322,6 +322,15 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
             return;
         }
         BlockPos target = validatedNavigationTarget;
+        if (!(this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel)
+                || !NpcPathfindingEngine.isSafeNavigationStep(serverLevel, target)
+                || !NpcPathfindingEngine.isSafeNavigationStep(serverLevel, this.blockPosition())) {
+            // Terrain can change after A* planned this edge (for example flowing water,
+            // a newly placed block or a fire update). Drop the stale edge immediately;
+            // the next strategic tick replans against the live world state.
+            clearValidatedNavigationTarget();
+            return;
+        }
         double dx = target.getX() + 0.5D - this.getX();
         double dz = target.getZ() + 0.5D - this.getZ();
         double dy = target.getY() - this.getY();
