@@ -1883,8 +1883,27 @@ public final class ModGameTests {
                 "retarget left the stale first destination as the final goal");
         require(secondGoal.equals(npc.getNavigationWatchTarget()),
                 "retarget kept watching the previous route segment");
-        npc.discard();
-        helper.succeed();
+
+        double startX = npc.getX();
+        double startZ = npc.getZ();
+        helper.runAfterDelay(14, () -> {
+            try {
+                require(npc.isAlive() && !npc.isRemoved(),
+                        "NPC was removed before the retargeted movement could execute");
+                require(npc.getZ() > startZ + 0.08D,
+                        "accepted retarget did not produce physical movement toward the new northward goal: "
+                                + "start=(" + startX + "," + startZ + "), current=" + npc.position()
+                                + ", action=" + profile.lastAction);
+                require(Math.abs(npc.getX() - startX) < 0.8D,
+                        "NPC continued along the stale eastward path after retarget: "
+                                + "startX=" + startX + ", current=" + npc.position());
+                npc.discard();
+                helper.succeed();
+            } catch (RuntimeException exception) {
+                npc.discard();
+                throw exception;
+            }
+        });
     }
 
     private static void verifyNavigationPlacesRealScaffold(GameTestHelper helper) {
