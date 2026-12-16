@@ -1,0 +1,49 @@
+package dev.shuterok.smartplayers.ai;
+
+import dev.shuterok.smartplayers.data.NpcProfile;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class NpcCombatTacticsTest {
+    @Test
+    void preferredRangedDistanceIsStableAndDerivedFromPersonalRiskTolerance() {
+        NpcProfile npc = new NpcProfile("archer-01", "Archer", -1, 0, 64, 0);
+        int risk = NpcIndividualStrategy.traits(npc).riskTolerance();
+        double expected = 7.0D + (100 - risk) * 0.06D;
+
+        assertEquals(expected, NpcCombatTactics.preferredRangedDistance(npc), 1.0E-6D);
+        assertEquals(expected, NpcCombatTactics.preferredRangedDistance(npc), 1.0E-6D);
+        assertTrue(expected >= 7.0D && expected <= 13.0D);
+    }
+
+    @Test
+    void woundedOrHungryArcherKeepsMoreDistanceThanItsHealthySelf() {
+        NpcProfile npc = new NpcProfile("cautious-archer", "Archer", -1, 0, 64, 0);
+        npc.health = 20;
+        npc.hunger = 100;
+        double healthyRange = NpcCombatTactics.preferredRangedDistance(npc);
+
+        npc.health = 10;
+        double woundedRange = NpcCombatTactics.preferredRangedDistance(npc);
+        assertEquals(healthyRange + 2.5D, woundedRange, 1.0E-6D);
+
+        npc.health = 20;
+        npc.hunger = 20;
+        assertEquals(healthyRange + 1.0D, NpcCombatTactics.preferredRangedDistance(npc), 1.0E-6D);
+    }
+
+    @Test
+    void flankSideIsPersonalStableAndIndependentOfGroupMembership() {
+        NpcProfile first = new NpcProfile("archer-alpha", "Alpha", 2, 0, 64, 0);
+        NpcProfile second = new NpcProfile("archer-beta", "Beta", 2, 0, 64, 0);
+        int firstSign = NpcCombatTactics.initialFlankSign(first);
+
+        assertEquals(firstSign, NpcCombatTactics.initialFlankSign(first));
+        assertEquals(NpcIndividualStrategy.traits(first).explorationDrive() >= 50 ? 1 : -1,
+                firstSign);
+        assertTrue(NpcCombatTactics.initialFlankSign(second) == 1
+                || NpcCombatTactics.initialFlankSign(second) == -1);
+        assertNotEquals(0, firstSign);
+    }
+}
