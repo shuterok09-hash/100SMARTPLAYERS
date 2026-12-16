@@ -314,44 +314,56 @@ public final class CommonEvents {
             try {
                 item = BuiltInRegistries.ITEM.getValue(Identifier.parse(entry.getKey()));
             } catch (RuntimeException exception) {
+                // Keep unresolvable item IDs for markNpcDead's retryable old-life snapshot.
                 continue;
             }
             if (item == Items.AIR) continue;
-            int remaining = entry.getValue();
+            int remaining = entry.getValue() == null ? 0 : Math.max(0, entry.getValue());
             int stackLimit = Math.max(1, new ItemStack(item).getMaxStackSize());
             while (remaining > 0) {
                 int count = Math.min(stackLimit, remaining);
                 ItemStack stack = new ItemStack(item, count);
-                level.addFreshEntity(new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), stack));
+                ItemEntity drop = new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), stack);
+                drop.setDefaultPickUpDelay();
+                if (!level.addFreshEntity(drop)) break;
                 remaining -= count;
             }
-            profile.inventory.remove(entry.getKey());
+            if (remaining <= 0) profile.inventory.remove(entry.getKey());
+            else profile.inventory.put(entry.getKey(), remaining);
         }
         if (profile.equippedTool != null && !profile.equippedTool.isBlank()) {
+            boolean droppedTool = false;
             try {
                 Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(profile.equippedTool));
                 if (item != Items.AIR) {
-                    ItemStack toolStack = profile.equippedToolData == null
-                            || profile.equippedToolData.isBlank() ? ItemStack.EMPTY
-                            : new NpcStoredStack(profile.equippedTool, 1, profile.equippedToolData,
-                                    profile.equippedToolDamage).toItemStack(level.registryAccess());
-                    // Preserve registry-backed components on real equipped tools. Fall back
-                    // to the legacy item/damage fields only when an older save has no payload
-                    // or its payload cannot be decoded by the current registry.
-                    if (toolStack.isEmpty()) {
+                    boolean hasPayload = profile.equippedToolData != null
+                            && !profile.equippedToolData.isBlank();
+                    ItemStack toolStack = hasPayload
+                            ? new NpcStoredStack(profile.equippedTool, 1, profile.equippedToolData,
+                                    profile.equippedToolDamage).toItemStack(level.registryAccess())
+                            : ItemStack.EMPTY;
+                    // If registry-backed components cannot be decoded or the world
+                    // rejects the drop, keep the equipped fields for the retryable death snapshot.
+                    if (!hasPayload) {
                         toolStack = new ItemStack(item);
                         if (toolStack.getMaxDamage() > 0) {
                             toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
                                     Math.max(0, profile.equippedToolDamage)));
                         }
                     }
-                    level.addFreshEntity(new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), toolStack));
+                    if (!toolStack.isEmpty()) {
+                        ItemEntity drop = new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), toolStack);
+                        drop.setDefaultPickUpDelay();
+                        droppedTool = level.addFreshEntity(drop);
+                    }
                 }
             } catch (RuntimeException ignored) {
             }
-            profile.equippedTool = "";
-            profile.equippedToolData = "";
-            profile.equippedToolDamage = 0;
+            if (droppedTool) {
+                profile.equippedTool = "";
+                profile.equippedToolData = "";
+                profile.equippedToolDamage = 0;
+            }
         }
         dropArmorItem(level, npc.getX(), npc.getY(), npc.getZ(), profile, "helmet");
         dropArmorItem(level, npc.getX(), npc.getY(), npc.getZ(), profile, "chestplate");
@@ -367,16 +379,24 @@ public final class CommonEvents {
         try {
             Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId));
             if (item == Items.AIR) return;
-            ItemStack stack = NpcArmorCrafting.equippedStack(profile, slot, level.registryAccess());
-            if (stack.isEmpty()) {
+            String payload = NpcArmorCrafting.data(profile, slot);
+            ItemStack stack;
+            if (payload != null && !payload.isBlank()) {
+                stack = new NpcStoredStack(itemId, 1, payload,
+                        NpcArmorCrafting.damage(profile, slot)).toItemStack(level.registryAccess());
+                if (stack.isEmpty()) return;
+            } else {
                 stack = new ItemStack(item);
                 if (stack.getMaxDamage() > 0) {
                     stack.setDamageValue(Math.min(stack.getMaxDamage() - 1,
                             Math.max(0, NpcArmorCrafting.damage(profile, slot))));
                 }
             }
-            level.addFreshEntity(new ItemEntity(level, x, y, z, stack));
+            ItemEntity drop = new ItemEntity(level, x, y, z, stack);
+            drop.setDefaultPickUpDelay();
+            if (!level.addFreshEntity(drop)) return;
         } catch (RuntimeException ignored) {
+            return;
         }
         NpcArmorCrafting.setItem(profile, slot, "");
         NpcArmorCrafting.setDamage(profile, slot, 0);
