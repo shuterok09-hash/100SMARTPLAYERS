@@ -1869,6 +1869,7 @@ public final class ModGameTests {
                 "Retarget Route", -1, origin.getX(), origin.getY(), origin.getZ());
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         npc.setOnGround(true);
+        npc.setNoAi(true); // The test drives navigation directly; suppress the background decision loop.
         try {
             require(level.addFreshEntity(npc), "server rejected navigation-retarget NPC");
 
