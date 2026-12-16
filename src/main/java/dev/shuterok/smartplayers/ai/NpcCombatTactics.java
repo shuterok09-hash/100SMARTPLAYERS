@@ -1,12 +1,17 @@
 package dev.shuterok.smartplayers.ai;
 
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
+import dev.shuterok.smartplayers.sim.NpcClanEngine;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.pathfinder.Path;
@@ -26,6 +31,9 @@ public final class NpcCombatTactics {
     private static final long REPOSITION_INTERVAL_TICKS = 40L;
     private static final String RETREAT_NEXT_TICK = "combat_emergency_retreat_next_tick";
     private static final String RETREAT_TARGET = "combat_emergency_retreat_target";
+    private static final String PROJECTILE_DODGE_NEXT_TICK = "combat_projectile_dodge_next_tick";
+    private static final String PROJECTILE_DODGE_TARGET = "combat_projectile_dodge_target";
+    private static final long PROJECTILE_DODGE_HOLD_TICKS = 18L;
     private static final long RETREAT_INTERVAL_TICKS = 30L;
     private static final int CANDIDATE_VERTICAL_RADIUS = 4;
     private static final double MIN_TACTICAL_RANGE_SQUARED = 25.0D;
@@ -244,6 +252,186 @@ public final class NpcCombatTactics {
         if (value == null || value.isBlank()) return null;
         try {
             String[] parts = value.split("\\|", -1);
+            if (parts.length != 3) return null;
+            return new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
+                    Integer.parseInt(parts[2]));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Uses SmartBrainLib's swept-projectile sensor to choose an immediate evasive route.
+     * Only projectiles launched by hostile mobs or hostile player/NPC factions are treated
+     * as threats. Candidate cells must be safe, loaded, inside the travel border and reachable.
+     */
+    public static boolean maintainProjectileEvasion(ServerLevel level, SmartPlayerEntity npc,
+                                                     NpcProfile profile,
+                                                     java.util.List<? extends Projectile> incoming,
+                                                     long now) {
+        if (level == null || npc == null || profile == null || !npc.isAlive()) return false;
+        if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
+        if (profile.structureSites == null) profile.structureSites = new java.util.HashMap<>();
+
+        BlockPos remembered = readProjectileDodgeTarget(profile);
+        long expiresAt = profile.taskCooldowns.getOrDefault(PROJECTILE_DODGE_NEXT_TICK, 0L);
+        if (remembered != null && now < expiresAt) {
+            if (npc.distanceToSqr(remembered.getX() + 0.5D, remembered.getY(),
+                    remembered.getZ() + 0.5D) <= 2.25D) {
+                clearProjectileEvasion(profile);
+                return false;
+            }
+            if (remembered.equals(npc.getPathfindingGoal())) {
+                Path active = npc.getNavigation().getPath();
+                if (active != null && !npc.getNavigation().isDone()) return true;
+            }
+            NpcPathfindingEngine.NavigationResult retry = NpcPathfindingEngine.navigateToPosition(
+                    level, npc, profile, remembered, 1.15D);
+            if (retry == NpcPathfindingEngine.NavigationResult.MOVING
+                    || retry == NpcPathfindingEngine.NavigationResult.ARRIVED) return true;
+            clearProjectileEvasion(profile);
+        } else if (remembered != null) {
+            clearProjectileEvasion(profile);
+        }
+
+        if (incoming == null || incoming.isEmpty()) return false;
+        ProjectileThreat threat = findProjectileThreat(level, npc, profile, incoming);
+        if (threat == null) return false;
+        BlockPos destination = selectProjectileDodgePosition(level, npc, threat);
+        if (destination == null) return false;
+
+        NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToPosition(
+                level, npc, profile, destination, 1.15D);
+        if (route != NpcPathfindingEngine.NavigationResult.MOVING
+                && route != NpcPathfindingEngine.NavigationResult.ARRIVED) return false;
+
+        profile.structureSites.put(PROJECTILE_DODGE_TARGET, encode(destination));
+        profile.taskCooldowns.put(PROJECTILE_DODGE_NEXT_TICK, now + PROJECTILE_DODGE_HOLD_TICKS);
+        profile.lastAction = "dodging incoming projectile from "
+                + (threat.projectile().getOwner() == null ? "unknown source"
+                        : threat.projectile().getOwner().getName().getString());
+        return true;
+    }
+
+    /** Called by the slower strategic planner after the per-tick SBL reflex has run. */
+    public static boolean isProjectileEvasionActive(NpcProfile profile, long now) {
+        return profile != null && profile.structureSites != null
+                && profile.structureSites.containsKey(PROJECTILE_DODGE_TARGET)
+                && profile.taskCooldowns != null
+                && now < profile.taskCooldowns.getOrDefault(PROJECTILE_DODGE_NEXT_TICK, 0L);
+    }
+
+    private static void clearProjectileEvasion(NpcProfile profile) {
+        if (profile == null) return;
+        if (profile.structureSites != null) profile.structureSites.remove(PROJECTILE_DODGE_TARGET);
+        if (profile.taskCooldowns != null) profile.taskCooldowns.remove(PROJECTILE_DODGE_NEXT_TICK);
+    }
+
+    private record ProjectileThreat(Projectile projectile, double impactTicks) {
+    }
+
+    private static ProjectileThreat findProjectileThreat(ServerLevel level, SmartPlayerEntity npc,
+                                                           NpcProfile profile,
+                                                           java.util.List<? extends Projectile> incoming) {
+        ProjectileThreat best = null;
+        double bestImpact = Double.MAX_VALUE;
+        for (Projectile projectile : incoming) {
+            if (projectile == null || !projectile.isAlive()
+                    || !isHostileProjectile(level, npc, profile, projectile)) continue;
+            Vec3 velocity = projectile.getDeltaMovement();
+            double speedSquared = velocity.lengthSqr();
+            if (speedSquared < 0.04D) continue;
+            Vec3 toNpc = npc.getBoundingBox().getCenter().subtract(projectile.position());
+            double impactTicks = toNpc.dot(velocity) / speedSquared;
+            if (!Double.isFinite(impactTicks) || impactTicks < 0.0D || impactTicks > 5.0D) continue;
+            Vec3 closest = projectile.position().add(velocity.scale(impactTicks));
+            double missDistance = closest.distanceTo(npc.getBoundingBox().getCenter());
+            if (missDistance > 1.65D || impactTicks >= bestImpact) continue;
+            best = new ProjectileThreat(projectile, impactTicks);
+            bestImpact = impactTicks;
+        }
+        return best;
+    }
+
+    private static boolean isHostileProjectile(ServerLevel level, SmartPlayerEntity npc,
+                                                NpcProfile profile, Projectile projectile) {
+        Entity owner = projectile.getOwner();
+        if (owner == null || owner == npc || !owner.isAlive()) return false;
+        if (owner instanceof Enemy) return true;
+        if (!(owner instanceof SmartPlayerEntity) && !(owner instanceof ServerPlayer)) return false;
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        if (owner instanceof SmartPlayerEntity other) {
+            NpcProfile otherProfile = data.profile(other.getUUID().toString());
+            return otherProfile != null && NpcClanEngine.isHostileToNpc(data, profile, otherProfile);
+        }
+        return owner instanceof ServerPlayer player
+                && NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID());
+    }
+
+    private static BlockPos selectProjectileDodgePosition(ServerLevel level, SmartPlayerEntity npc,
+                                                            ProjectileThreat threat) {
+        Projectile projectile = threat.projectile();
+        Vec3 velocity = projectile.getDeltaMovement();
+        Vec3 lineStart = projectile.position();
+        double lookAhead = Math.min(7.0D, Math.max(3.0D, threat.impactTicks() + 2.5D));
+        Vec3 lineEnd = lineStart.add(velocity.scale(lookAhead));
+        BlockPos origin = npc.blockPosition();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+
+        // Sample a compact ring; we do not scan or force-load chunks for a panic reaction.
+        for (int radius : new int[]{2, 3, 4}) {
+            for (int direction = 0; direction < 8; direction++) {
+                double angle = direction * (Math.PI / 4.0D);
+                int x = (int)Math.floor(npc.getX() + Math.cos(angle) * radius);
+                int z = (int)Math.floor(npc.getZ() + Math.sin(angle) * radius);
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)) continue;
+                BlockPos probe = new BlockPos(x, origin.getY(), z);
+                if (!level.hasChunkAt(probe)) continue;
+
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos feet = probe.offset(0, dy, 0);
+                    if (!isSafeRangedStand(level, feet)
+                            || !level.getWorldBorder().isWithinBounds(feet)) continue;
+                    Path path = npc.getNavigation().createPath(feet, 0);
+                    if (path == null || !path.canReach()) continue;
+
+                    Vec3 candidateCenter = new Vec3(
+                            feet.getX() + 0.5D, feet.getY() + 0.9D, feet.getZ() + 0.5D);
+                    double clearance = distanceToSegment(candidateCenter, lineStart, lineEnd);
+                    if (clearance < 1.45D) continue;
+
+                    double travel = npc.distanceToSqr(
+                            feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D);
+                    double score = travel + path.getNodeCount() * 0.25D
+                            - Math.min(6.0D, clearance) * 1.5D;
+                    if (score < bestScore) {
+                        best = feet.immutable();
+                        bestScore = score;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static double distanceToSegment(Vec3 point, Vec3 start, Vec3 end) {
+        Vec3 segment = end.subtract(start);
+        double lengthSquared = segment.lengthSqr();
+        if (lengthSquared < 1.0E-8D) return point.distanceTo(start);
+        double projection = point.subtract(start).dot(segment) / lengthSquared;
+        double clamped = Math.max(0.0D, Math.min(1.0D, projection));
+        return point.distanceTo(start.add(segment.scale(clamped)));
+    }
+
+    private static BlockPos readProjectileDodgeTarget(NpcProfile profile) {
+        if (profile.structureSites == null) return null;
+        String value = profile.structureSites.get(PROJECTILE_DODGE_TARGET);
+        if (value == null || value.isBlank()) return null;
+        try {
+            String[] parts = value.split("\\\\|", -1);
             if (parts.length != 3) return null;
             return new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
                     Integer.parseInt(parts[2]));
