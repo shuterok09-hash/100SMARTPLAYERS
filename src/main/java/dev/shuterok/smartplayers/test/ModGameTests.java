@@ -254,7 +254,10 @@ public final class ModGameTests {
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
 
-        registerTest(event, "npc_live_starvation_and_food_rescue", LIVE_SURVIVAL, data);
+        TestData<Holder<TestEnvironmentDefinition<?>>> liveSurvivalData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
+        );
+        registerTest(event, "npc_live_starvation_and_food_rescue", LIVE_SURVIVAL, liveSurvivalData);
 
         registerTest(event, "npc_live_death_preserves_equipment_components", LIVE_DEATH_COMPONENTS, data);
 
@@ -1042,48 +1045,78 @@ public final class ModGameTests {
                         + ", targetAdjacentStandable=" + level.getBlockState(log.west())
                         + ", wall=" + level.getBlockState(origin.offset(2, 1, 1)));
 
-        for (int attempt = 0; attempt < 8
-                && (!level.getBlockState(lowerLeaves).isAir()
-                || !level.getBlockState(upperLeaves).isAir()); attempt++) {
-            NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
-        }
-        require(level.getBlockState(lowerLeaves).isAir()
-                        && level.getBlockState(upperLeaves).isAir(),
-                "NPC route recovery did not clear the corridor leaves; lower="
-                        + level.getBlockState(lowerLeaves) + ", upper="
-                        + level.getBlockState(upperLeaves));
+        helper.runAfterDelay(1, () -> pollNavigationCorridor(
+                helper, level, data, npc, profile, log, lowerLeaves, upperLeaves,
+                approachLowerLeaves, approachUpperLeaves, origin, 180));
+    }
 
-        // Simulate reaching the cleared intermediate cell. The next A* step must
-        // explicitly clear the foliage occupying the only final standing position.
-        npc.getNavigation().stop();
-        npc.snapTo(origin.getX() + 2.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
-        NpcPathfindingEngine.RouteStep finalApproach =
-                NpcPathfindingEngine.previewNextStep(level, npc, profile, log);
-        require(finalApproach != null && finalApproach.action() == NpcPathfindingEngine.Action.BREAK
-                        && (approachLowerLeaves.equals(finalApproach.blockTarget())
-                        || approachUpperLeaves.equals(finalApproach.blockTarget())),
-                "A* could not plan to clear foliage at the final tree approach; step=" + finalApproach
-                        + ", lower=" + level.getBlockState(approachLowerLeaves)
-                        + ", upper=" + level.getBlockState(approachUpperLeaves));
-
-        for (int attempt = 0; attempt < 8
-                && (!level.getBlockState(approachLowerLeaves).isAir()
-                || !level.getBlockState(approachUpperLeaves).isAir()); attempt++) {
-            NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
+    /**
+     * Executes one real navigation work slice per world tick. The old synchronous
+     * loop could spend all its calls in the shared per-tick A* budget and never
+     * advance the multi-tick leaf-breaking action.
+     */
+    private static void pollNavigationCorridor(GameTestHelper helper, ServerLevel level,
+                                               SmartPlayersSavedData data, SmartPlayerEntity npc,
+                                               NpcProfile profile, BlockPos log,
+                                               BlockPos lowerLeaves, BlockPos upperLeaves,
+                                               BlockPos approachLowerLeaves, BlockPos approachUpperLeaves,
+                                               BlockPos origin, int ticksRemaining) {
+        if (level.getBlockState(lowerLeaves).isAir() && level.getBlockState(upperLeaves).isAir()) {
+            npc.getNavigation().stop();
+            npc.snapTo(origin.getX() + 2.5D, origin.getY() + 1.0D,
+                    origin.getZ() + 0.5D, 0.0F, 0.0F);
+            NpcPathfindingEngine.RouteStep finalApproach =
+                    NpcPathfindingEngine.previewNextStep(level, npc, profile, log);
+            require(finalApproach != null && finalApproach.action() == NpcPathfindingEngine.Action.BREAK
+                            && (approachLowerLeaves.equals(finalApproach.blockTarget())
+                            || approachUpperLeaves.equals(finalApproach.blockTarget())),
+                    "A* could not plan to clear foliage at the final tree approach; step=" + finalApproach
+                            + ", lower=" + level.getBlockState(approachLowerLeaves)
+                            + ", upper=" + level.getBlockState(approachUpperLeaves));
+            helper.runAfterDelay(1, () -> pollNavigationFinalApproach(
+                    helper, level, data, npc, profile, log, approachLowerLeaves,
+                    approachUpperLeaves, origin, ticksRemaining));
+            return;
         }
-        require(level.getBlockState(approachLowerLeaves).isAir()
-                        && level.getBlockState(approachUpperLeaves).isAir(),
-                "NPC did not clear foliage at the final tree approach; lower="
-                        + level.getBlockState(approachLowerLeaves) + ", upper="
-                        + level.getBlockState(approachUpperLeaves));
-        require(level.getBlockState(log).is(Blocks.OAK_LOG),
-                "route recovery destroyed the actual resource target");
-        require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
-                "route recovery damaged a tracked player-built corridor wall");
-        npc.discard();
-        data.profiles.remove(profile.uuid);
-        data.changed();
-        helper.succeed();
+
+        if (ticksRemaining <= 0) {
+            throw new IllegalStateException("NPC route recovery timed out while clearing corridor leaves; lower="
+                    + level.getBlockState(lowerLeaves) + ", upper=" + level.getBlockState(upperLeaves)
+                    + ", lastAction=" + profile.lastAction);
+        }
+        NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
+        helper.runAfterDelay(1, () -> pollNavigationCorridor(
+                helper, level, data, npc, profile, log, lowerLeaves, upperLeaves,
+                approachLowerLeaves, approachUpperLeaves, origin, ticksRemaining - 1));
+    }
+
+    private static void pollNavigationFinalApproach(GameTestHelper helper, ServerLevel level,
+                                                    SmartPlayersSavedData data, SmartPlayerEntity npc,
+                                                    NpcProfile profile, BlockPos log,
+                                                    BlockPos approachLowerLeaves, BlockPos approachUpperLeaves,
+                                                    BlockPos origin, int ticksRemaining) {
+        if (level.getBlockState(approachLowerLeaves).isAir()
+                && level.getBlockState(approachUpperLeaves).isAir()) {
+            require(level.getBlockState(log).is(Blocks.OAK_LOG),
+                    "route recovery destroyed the actual resource target");
+            require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
+                    "route recovery damaged a tracked player-built corridor wall");
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            helper.succeed();
+            return;
+        }
+        if (ticksRemaining <= 0) {
+            throw new IllegalStateException("NPC route recovery timed out at the final tree approach; lower="
+                    + level.getBlockState(approachLowerLeaves) + ", upper="
+                    + level.getBlockState(approachUpperLeaves) + ", lastAction=" + profile.lastAction);
+        }
+        NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
+        helper.runAfterDelay(1, () -> pollNavigationFinalApproach(
+                helper, level, data, npc, profile, log, approachLowerLeaves,
+                approachUpperLeaves, origin, ticksRemaining - 1));
+    }
     }
 
     private static void verifyLongRangeWaypointSelection(GameTestHelper helper) {
