@@ -159,6 +159,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_live_tree_route_and_harvest",
                     () -> ModGameTests::verifyLiveTreeRouteAndHarvest);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> VERTICAL_RESOURCE_PROTECTION =
+            TEST_FUNCTIONS.register("npc_vertical_resource_search_and_house_protection",
+                    () -> ModGameTests::verifyVerticalResourceSearchAndTreeProtection);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FULL_INVENTORY_LOOT_OVERFLOW =
             TEST_FUNCTIONS.register("npc_full_inventory_loot_overflow", () -> ModGameTests::verifyLootOverflow);
 
@@ -3548,6 +3552,177 @@ public final class ModGameTests {
      * The previous obstacle test only called the planner synchronously and teleported
      * the NPC, so it could not catch a mob that never physically follows its route.
      */
+    /**
+     * Regression coverage for resource discovery in all three dimensions and for
+     * protecting NPC homes and untracked village houses from the lumber search.
+     */
+    private static void verifyVerticalResourceSearchAndTreeProtection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(250, 96, 250);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+                level.getChunkAt(new ChunkPos(cx, cz).getWorldPosition());
+            }
+        }
+
+        String npcId = UUID.randomUUID().toString();
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create vertical-resource test NPC");
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("VerticalResourceTest", -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        NpcProfile profile = new NpcProfile(npcId, "VerticalResourceTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "lumberjack";
+        profile.homeBuilt = true;
+        profile.homeTier = 1;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeX = 245;
+        profile.homeY = 64;
+        profile.homeZ = 250;
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+
+        // The NPC's own wooden house: its log pillars must never be treated as trees.
+        BlockPos ownHomeLog = new BlockPos(245, 65, 250);
+        level.setBlock(ownHomeLog.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+        for (int dy = 0; dy < 5; dy++) {
+            level.setBlock(ownHomeLog.above(dy), Blocks.OAK_LOG.defaultBlockState(), 3);
+        }
+        for (int dy = 0; dy < 3; dy++) {
+            level.setBlock(ownHomeLog.offset(1, dy, 0), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(ownHomeLog.offset(dx, 5, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            }
+        }
+
+        // A village-style home has no player/NPC ownership marker, so structure shape
+        // (plank walls/floor near a log pillar) must also protect it.
+        BlockPos villageLog = new BlockPos(254, 65, 250);
+        level.setBlock(villageLog.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+        for (int dy = 0; dy < 5; dy++) {
+            level.setBlock(villageLog.above(dy), Blocks.OAK_LOG.defaultBlockState(), 3);
+        }
+        for (int dx = 1; dx <= 2; dx++) {
+            for (int dy = 0; dy <= 3; dy++) {
+                level.setBlock(villageLog.offset(dx, dy, 0), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+            }
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(villageLog.offset(dx, 5, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            }
+        }
+
+        // A genuine oak tree is lower than the NPC by over thirty blocks.
+        BlockPos lowTree = new BlockPos(262, 65, 250);
+        level.setBlock(lowTree.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+        for (int dy = 0; dy < 10; dy++) {
+            level.setBlock(lowTree.above(dy), Blocks.OAK_LOG.defaultBlockState(), 3);
+        }
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (Math.abs(dx) + Math.abs(dz) <= 3) {
+                    level.setBlock(lowTree.offset(dx, 10, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+                    level.setBlock(lowTree.offset(dx, 11, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+                }
+            }
+        }
+
+        try {
+            npc.snapTo(250.5D, 96.0D, 250.5D, 0.0F, 0.0F);
+            BlockPos selectedLowTree = LiveNpcBrain.previewNearestLogForTesting(level, npc);
+            require(lowTree.equals(selectedLowTree),
+                    "lumber scan must ignore the NPC's own house and a nearby village house, "
+                            + "then find the real tree below it; selected=" + selectedLowTree
+                            + ", ownHomeLog=" + level.getBlockState(ownHomeLog)
+                            + ", villageLog=" + level.getBlockState(villageLog));
+
+            // Removing the base log must not make the rest of the same tree invisible.
+            level.setBlock(lowTree, Blocks.AIR.defaultBlockState(), 3);
+            BlockPos nextLog = LiveNpcBrain.previewNearestLogForTesting(level, npc);
+            require(lowTree.above().equals(nextLog),
+                    "tree harvesting lost the remaining trunk after its first log was cut; next=" + nextLog);
+
+            // Once the natural tree is gone, neither house may be selected as replacement wood.
+            for (int dy = 1; dy < 10; dy++) {
+                level.setBlock(lowTree.above(dy), Blocks.AIR.defaultBlockState(), 3);
+            }
+            require(LiveNpcBrain.previewNearestLogForTesting(level, npc) == null,
+                    "lumber scan selected a house pillar after the nearby natural tree was exhausted");
+
+            // A second natural tree sits well above the NPC, proving the vertical scan is bidirectional.
+            BlockPos highTree = new BlockPos(250, 110, 262);
+            level.setBlock(highTree.below(), Blocks.DIRT.defaultBlockState(), 3);
+            for (int dy = 0; dy < 10; dy++) {
+                level.setBlock(highTree.above(dy), Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+            }
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    if (Math.abs(dx) + Math.abs(dz) <= 3) {
+                        level.setBlock(highTree.offset(dx, 10, dz), Blocks.SPRUCE_LEAVES.defaultBlockState(), 3);
+                        level.setBlock(highTree.offset(dx, 11, dz), Blocks.SPRUCE_LEAVES.defaultBlockState(), 3);
+                    }
+                }
+            }
+            npc.snapTo(250.5D, 80.0D, 262.5D, 0.0F, 0.0F);
+            BlockPos selectedHighTree = LiveNpcBrain.previewNearestLogForTesting(level, npc);
+            require(highTree.equals(selectedHighTree),
+                    "lumber scan did not find a natural tree above the NPC; selected=" + selectedHighTree);
+
+            profile.profession = "miner";
+            profile.equippedTool = "minecraft:iron_pickaxe";
+
+            // The same miner must see exposed ore far above and then far below its current Y.
+            BlockPos highOre = new BlockPos(255, 158, 262);
+            level.setBlock(highOre, Blocks.IRON_ORE.defaultBlockState(), 3);
+            npc.snapTo(250.5D, 100.0D, 262.5D, 0.0F, 0.0F);
+            require(highOre.equals(LiveNpcBrain.previewNearestOreForTesting(level, npc, profile)),
+                    "miner did not scan upward for exposed iron ore");
+            level.setBlock(highOre, Blocks.AIR.defaultBlockState(), 3);
+
+            BlockPos lowOre = new BlockPos(255, 40, 262);
+            level.setBlock(lowOre, Blocks.IRON_ORE.defaultBlockState(), 3);
+            require(lowOre.equals(LiveNpcBrain.previewNearestOreForTesting(level, npc, profile)),
+                    "miner did not scan downward for exposed iron ore");
+            level.setBlock(lowOre, Blocks.AIR.defaultBlockState(), 3);
+
+            // Stone gathering used to inspect only eight blocks below and none above.
+            BlockPos highStone = new BlockPos(255, 125, 262);
+            level.setBlock(highStone, Blocks.STONE.defaultBlockState(), 3);
+            require(highStone.equals(LiveNpcBrain.previewNearestStoneForTesting(level, npc)),
+                    "resource scan did not find mineable stone above the NPC");
+            level.setBlock(highStone, Blocks.AIR.defaultBlockState(), 3);
+
+            npc.snapTo(250.5D, 100.0D, 262.5D, 0.0F, 0.0F);
+            BlockPos lowStone = new BlockPos(255, 72, 262);
+            level.setBlock(lowStone, Blocks.STONE.defaultBlockState(), 3);
+            require(lowStone.equals(LiveNpcBrain.previewNearestStoneForTesting(level, npc)),
+                    "resource scan did not find mineable stone below the NPC");
+
+            helper.succeed();
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+        }
+    }
+
     private static void verifyLiveTreeRouteAndHarvest(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
