@@ -1054,8 +1054,21 @@ public final class ModGameTests {
 
         BlockPos waypoint = NpcPathfindingEngine.previewForwardWaypointForTesting(
                 level, npc, distantGoal);
+        StringBuilder candidateDiagnostics = new StringBuilder();
+        for (int dx : new int[]{8, 14}) {
+            BlockPos candidate = origin.offset(dx, 0, 0);
+            var candidatePath = npc.getNavigation().createPath(candidate, 0);
+            candidateDiagnostics.append(" candidate=").append(candidate)
+                    .append(" loaded=").append(level.hasChunkAt(candidate))
+                    .append(" feet=").append(level.getBlockState(candidate))
+                    .append(" floor=").append(level.getBlockState(candidate.below()))
+                    .append(" border=").append(level.getWorldBorder().isWithinBounds(candidate))
+                    .append(" path=").append(candidatePath == null ? "null"
+                            : "nodes=" + candidatePath.getNodeCount() + ",reachable=" + candidatePath.canReach());
+        }
         require(waypoint != null,
-                "planner did not find a reachable intermediate waypoint in loaded terrain");
+                "planner did not find a reachable intermediate waypoint in loaded terrain;"
+                        + candidateDiagnostics);
         require(level.hasChunkAt(waypoint),
                 "planner selected a waypoint in an unloaded chunk");
         require(Math.sqrt(waypoint.distSqr(origin)) < Math.sqrt(distantGoal.distSqr(origin)),
