@@ -11,6 +11,7 @@ import dev.shuterok.smartplayers.ai.NpcRangedCombat;
 import dev.shuterok.smartplayers.ai.NpcCombatTactics;
 import dev.shuterok.smartplayers.ai.NpcCombatTargetScorer;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcHouseArchitecture;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcRespawnManager;
@@ -207,6 +208,10 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
             TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BIOME_HOUSE_ARCHITECTURE =
+            TEST_FUNCTIONS.register("npc_biome_house_architecture",
+                    () -> ModGameTests::verifyBiomeHouseArchitecture);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_STARTER_HOME =
             TEST_FUNCTIONS.register("npc_live_starter_home_progression",
                     () -> ModGameTests::verifyLiveStarterHomeProgression);
@@ -319,6 +324,7 @@ public final class ModGameTests {
         registerTest(event, "npc_nether_safe_debris_descent", NETHER_DEBRIS_DESCENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
+        registerTest(event, "npc_biome_house_architecture", BIOME_HOUSE_ARCHITECTURE, data);
         registerTest(event, "npc_live_starter_home_progression", LIVE_STARTER_HOME, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
         registerTest(event, "npc_shearing_for_bedding", NPC_SHEARING, data);
@@ -2886,6 +2892,146 @@ public final class ModGameTests {
                                 profile.homeZ)).is(Blocks.OAK_PLANKS),
                 "starter hut is missing an exterior wall/corner support");
         helper.succeed();
+    }
+
+    /**
+     * Builds real biome-specific houses and a facility in a loaded NeoForge world.
+     * This guards against missing registry blocks, roof gaps, wrong stair directions,
+     * and accidentally blocked entrances in the actual placement pipeline.
+     */
+    private static void verifyBiomeHouseArchitecture(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos first = new BlockPos(-700, 64, 700);
+        String[][] cases = {
+                {"minecraft:desert", "oak"},
+                {"minecraft:badlands", "oak"},
+                {"minecraft:old_growth_pine_taiga", "spruce"},
+                {"minecraft:mangrove_swamp", "mangrove"},
+                {"minecraft:cherry_grove", "cherry"}
+        };
+
+        int minChunkX = (first.getX() - 8) >> 4;
+        int maxChunkX = (first.getX() + 14 * (cases.length - 1) + 8) >> 4;
+        int minChunkZ = (first.getZ() - 8) >> 4;
+        int maxChunkZ = (first.getZ() + 36) >> 4;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+
+        try {
+            for (int index = 0; index < cases.length; index++) {
+                int centerX = first.getX() + index * 14;
+                BlockPos site = new BlockPos(centerX, first.getY(), first.getZ());
+                prepareConstructionPlot(level, site, 5, 16);
+
+                String biome = cases[index][0];
+                String wood = cases[index][1];
+                NpcHouseArchitecture.Style style = NpcHouseArchitecture.forBiome(biome);
+                NpcProfile profile = new NpcProfile(
+                        "00000000-0000-0000-0000-0000000008" + (10 + index),
+                        "Biome Builder " + index, -1, centerX, site.getY() + 1, site.getZ());
+                profile.homeArchitecture = style.id();
+
+                NpcConstructionManager.begin(profile, NpcConstructionManager.HOUSE,
+                        "2", site, 2, wood, "cobblestone", true);
+                boolean completed = false;
+                for (int tick = 0; tick < 600 && !completed; tick++) {
+                    completed = NpcConstructionManager.advance(level, profile);
+                }
+                require(completed,
+                        "biome house did not finish: biome=" + biome + ", architecture=" + style.id()
+                                + ", phase=" + profile.constructionPhase
+                                + ", progress=" + profile.constructionProgress
+                                + ", action=" + profile.lastAction);
+
+                int radius = 3;
+                require(level.getBlockState(site.offset(0, 1, radius)).is(Blocks.OAK_DOOR)
+                                && level.getBlockState(site.offset(0, 2, radius)).is(Blocks.OAK_DOOR),
+                        "biome house entrance is missing or incomplete: " + style.id());
+
+                Block expectedWindow = BuiltInRegistries.BLOCK.getValue(
+                        Identifier.parse(style.windowPane()));
+                require(!expectedWindow.defaultBlockState().isAir()
+                                && level.getBlockState(site.offset(radius, 2, 0)).is(expectedWindow),
+                        "biome house is missing its themed glass window: " + style.id()
+                                + ", expected=" + style.windowPane()
+                                + ", actual=" + level.getBlockState(site.offset(radius, 2, 0)));
+
+                if (style.roof() == NpcHouseArchitecture.Roof.FLAT_PARAPET) {
+                    Block expectedRoof = BuiltInRegistries.BLOCK.getValue(Identifier.parse(style.roofBlock()));
+                    Block expectedAccent = BuiltInRegistries.BLOCK.getValue(Identifier.parse(style.accentBlock()));
+                    require(!expectedRoof.defaultBlockState().isAir()
+                                    && level.getBlockState(site.offset(0, 3, 0)).is(expectedRoof),
+                            "flat roof deck is missing its biome material: " + style.id()
+                                    + ", expected=" + style.roofBlock()
+                                    + ", actual=" + level.getBlockState(site.offset(0, 3, 0)));
+                    require(!expectedAccent.defaultBlockState().isAir()
+                                    && level.getBlockState(site.offset(radius, 4, 0)).is(expectedAccent),
+                            "flat roof parapet is incomplete: " + style.id());
+                } else {
+                    Block expectedStairs = BuiltInRegistries.BLOCK.getValue(
+                            Identifier.parse("minecraft:" + wood + "_stairs"));
+                    BlockState northSlope = level.getBlockState(site.offset(0, 4, -2));
+                    require(!expectedStairs.defaultBlockState().isAir()
+                                    && northSlope.is(expectedStairs)
+                                    && northSlope.getValue(net.minecraft.world.level.block.StairBlock.FACING)
+                                            == net.minecraft.core.Direction.SOUTH,
+                            "pitched roof stair faces away from the ridge: " + style.id()
+                                    + ", state=" + northSlope);
+                    BlockState eave = level.getBlockState(site.offset(radius + 1, 3, radius + 1));
+                    require(eave.is(expectedStairs),
+                            "pitched roof is missing its continuous corner overhang: " + style.id()
+                                    + ", state=" + eave);
+                    require(!level.getBlockState(site.offset(radius, 3, 0)).isAir(),
+                            "pitched roof gable end is open: " + style.id());
+                }
+            }
+
+            // A profession building uses the same saved architectural palette as its home.
+            BlockPos facilitySite = first.offset(0, 0, 30);
+            prepareConstructionPlot(level, facilitySite, 5, 12);
+            NpcProfile facility = new NpcProfile(
+                    "00000000-0000-0000-0000-000000000899", "Desert Facility", -1,
+                    facilitySite.getX(), facilitySite.getY() + 1, facilitySite.getZ());
+            facility.homeBuilt = true;
+            facility.homeArchitecture = "desert_compound";
+            NpcConstructionManager.begin(facility, NpcConstructionManager.FACILITY,
+                    "warehouse", facilitySite, 0, "oak", "cobblestone", false);
+            boolean facilityCompleted = false;
+            for (int tick = 0; tick < 600 && !facilityCompleted; tick++) {
+                facilityCompleted = NpcConstructionManager.advance(level, facility);
+            }
+            require(facilityCompleted, "biome-styled warehouse did not complete");
+            require(level.getBlockState(facilitySite.offset(0, 4, 0)).is(Blocks.SANDSTONE),
+                    "facility ignored the home architecture and built a timber gable roof");
+            require(level.getBlockState(facilitySite.offset(-1, 1, -1)).is(Blocks.CHEST),
+                    "warehouse lost its real storage block while using the biome roof");
+
+            helper.succeed();
+        } finally {
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+        }
+    }
+
+    private static void prepareConstructionPlot(ServerLevel level, BlockPos site,
+                                                 int groundRadius, int clearHeight) {
+        for (int dx = -groundRadius; dx <= groundRadius; dx++) {
+            for (int dz = -groundRadius; dz <= groundRadius; dz++) {
+                BlockPos ground = site.offset(dx, 0, dz);
+                require(level.hasChunkAt(ground),
+                        "biome construction test plot is not naturally loaded: " + ground);
+                level.setBlock(ground, Blocks.STONE.defaultBlockState(), 3);
+                for (int dy = 1; dy <= clearHeight; dy++) {
+                    level.setBlock(site.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
     }
 
     private static void verifyHomeFurnishing(GameTestHelper helper) {
