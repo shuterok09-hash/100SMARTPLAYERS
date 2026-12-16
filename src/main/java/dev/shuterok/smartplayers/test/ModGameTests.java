@@ -4511,8 +4511,18 @@ public final class ModGameTests {
             require(NpcSettlementStorage.hasWork(level, data, profile),
                     "live planner did not detect safe surplus with a loaded home chest");
             LiveNpcBrain.tick(npc);
+            // The individual equipment goal can outrank background stock work while
+            // it still has a reachable mining target. This isolated fixture has none,
+            // so the task planner must back it off and resume the available warehouse
+            // operation on its next decision rather than remaining stuck on mining.
+            if (profile.countItem("minecraft:stick") == 64) {
+                require(profile.taskCooldowns.getOrDefault("strategic_progression", 0L)
+                                > level.getGameTime(),
+                        "empty strategic project did not enter planner backoff");
+                LiveNpcBrain.tick(npc);
+            }
             require(profile.countItem("minecraft:stick") == 2,
-                    "live task planner did not deposit the reserved stick surplus"
+                    "live task planner did not resume and deposit the reserved stick surplus"
                             + " (activeTask=" + profile.activeTask
                             + ", lastAction=" + profile.lastAction
                             + ", sticks=" + profile.countItem("minecraft:stick")
