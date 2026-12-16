@@ -136,6 +136,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_live_starvation_and_food_rescue",
                     () -> ModGameTests::verifyLiveStarvationAndFoodRescue);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_BACKGROUND_EXCLUSION =
+            TEST_FUNCTIONS.register("npc_combat_excludes_background_jobs",
+                    () -> ModGameTests::verifyCombatExcludesBackgroundJobs);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_DEATH_COMPONENTS =
             TEST_FUNCTIONS.register("npc_live_death_preserves_equipment_components",
                     () -> ModGameTests::verifyLiveDeathPreservesEquipmentComponents);
@@ -279,6 +283,7 @@ public final class ModGameTests {
                 environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
         );
         registerTest(event, "npc_live_starvation_and_food_rescue", LIVE_SURVIVAL, liveSurvivalData);
+        registerTest(event, "npc_combat_excludes_background_jobs", COMBAT_BACKGROUND_EXCLUSION, data);
 
         registerTest(event, "npc_live_death_preserves_equipment_components", LIVE_DEATH_COMPONENTS, data);
 
@@ -3901,6 +3906,97 @@ public final class ModGameTests {
      * Drives the real LivingDeathEvent path, not only SavedData.markNpcDead:
      * equipped component-bearing weapons and armor must be dropped intact.
      */
+    /**
+     * A live fight owns the NPC's active work cycle. Farming may resume immediately
+     * after the target is gone, but must not harvest/plant or mutate the farm inventory
+     * while the combat branch is running.
+     */
+    private static void verifyCombatExcludesBackgroundJobs(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        require(level.hasChunkAt(base), "combat/farm test area is not loaded");
+
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+        BlockPos soil = base.offset(2, 0, 0);
+        BlockPos crop = soil.above();
+        level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(crop, Blocks.WHEAT.defaultBlockState()
+                .setValue(CropBlock.AGE, CropBlock.MAX_AGE), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "farmer NPC could not be created for combat exclusivity test");
+        String npcId = "00000000-0000-0000-0000-000000000851";
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("CombatFarmTest", -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setNoAi(true);
+        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+
+        NpcProfile profile = new NpcProfile(npcId, "CombatFarmTest", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        profile.profession = "farmer";
+        profile.homeBuilt = true;
+        profile.homeTier = 1;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeX = base.getX();
+        profile.homeY = base.getY();
+        profile.homeZ = base.getZ();
+        profile.structureSites.put("farmstead",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.equippedTool = "minecraft:iron_sword";
+        profile.health = 20;
+        profile.hunger = 100;
+        profile.lastFarmWorkTick = level.getGameTime() - 100L;
+        profile.addItem("minecraft:wheat_seeds", 8);
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+        require(level.addFreshEntity(npc), "server rejected combat/farm test NPC");
+
+        net.minecraft.world.entity.monster.Monster zombie =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(zombie != null, "combat/farm test zombie could not be created");
+        zombie.setNoAi(true);
+        zombie.setPersistenceRequired();
+        zombie.snapTo(base.getX() + 4.5D, base.getY() + 1, base.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(zombie), "server rejected combat/farm test zombie");
+        require(NpcCombatEngagement.engageUnclaimedEnemy(npc, zombie),
+                "NPC could not establish the combat target for background exclusion");
+        npc.setTarget(zombie);
+
+        LiveNpcBrain.tick(npc);
+        require(npc.getTarget() == zombie,
+                "NPC lost the live hostile target during its combat maintenance cycle");
+        require(level.getBlockState(crop).is(Blocks.WHEAT)
+                        && level.getBlockState(crop).getValue(CropBlock.AGE) == CropBlock.MAX_AGE,
+                "farmer harvested its crop while an enemy target owned the brain");
+        require(profile.countItem("minecraft:wheat") == 0,
+                "background farm job changed the inventory during combat");
+
+        zombie.discard();
+        npc.setTarget(null);
+        profile.lastFarmWorkTick = level.getGameTime() - 100L;
+        LiveNpcBrain.tick(npc);
+        require(profile.countItem("minecraft:wheat") > 0,
+                "farm work did not resume after combat ended");
+        require(level.getBlockState(crop).is(Blocks.WHEAT)
+                        && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
+                "farm did not replant after combat ended");
+
+        npc.discard();
+        data.profiles.remove(profile.uuid);
+        data.changed();
+        helper.succeed();
+    }
+
     private static void verifyLiveDeathPreservesEquipmentComponents(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
