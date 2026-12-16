@@ -106,6 +106,8 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RANGED_TACTICS =
             TEST_FUNCTIONS.register("npc_ranged_combat_flanking", () -> ModGameTests::verifyRangedCombatFlanking);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PROJECTILE_EVASION =
+            TEST_FUNCTIONS.register("npc_smartbrainlib_projectile_evasion", () -> ModGameTests::verifySmartBrainProjectileEvasion);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_EXPERIENCE =
             TEST_FUNCTIONS.register("npc_combat_experience", () -> ModGameTests::verifyCombatExperience);
@@ -646,6 +648,141 @@ public final class ModGameTests {
                     "flying hostile Enemy did not receive the real Mob target assignment");
             helper.succeed();
         });
+    }
+
+    private static void verifySmartBrainProjectileEvasion(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(420, 65, -420);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+                level.getChunkAt(new ChunkPos(cx, cz).getWorldPosition());
+            }
+        }
+        for (int dx = -8; dx <= 12; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                level.setBlock(origin.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 1, dz), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        String npcId = UUID.randomUUID().toString();
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for SmartBrainLib projectile-evasion test");
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("ProjectileEvasionTest", -1);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+        require(npc.getBrain() instanceof net.tslat.smartbrainlib.api.internal.SmartBrain,
+                "SmartPlayerEntity did not receive a SmartBrainLib brain");
+        require(level.addFreshEntity(npc), "server rejected projectile-evasion NPC");
+
+        net.minecraft.world.entity.monster.Monster shooter =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:skeleton"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(shooter != null, "skeleton shooter could not be created for projectile-evasion test");
+        shooter.setNoAi(true);
+        shooter.setPersistenceRequired();
+        shooter.snapTo(origin.getX() + 13.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(shooter), "server rejected projectile-evasion shooter");
+
+        Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
+        arrow.setPos(origin.getX() + 10.5D, origin.getY() + 1.35D, origin.getZ() + 0.5D);
+        arrow.setNoGravity(true);
+        arrow.setDeltaMovement(-1.6D, 0.0D, 0.0D);
+        require(level.addFreshEntity(arrow), "server rejected incoming test projectile");
+
+        NpcProfile profile = new NpcProfile(npcId, "ProjectileEvasionTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.hunger = 100;
+        profile.health = 20;
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+        float startingHealth = npc.getHealth();
+        helper.runAfterDelay(1, () -> pollSmartBrainProjectileEvasion(
+                helper, level, npc, shooter, arrow, profile, startingHealth,
+                minChunkX, maxChunkX, minChunkZ, maxChunkZ, 35));
+    }
+
+    private static void pollSmartBrainProjectileEvasion(GameTestHelper helper, ServerLevel level,
+                                                        SmartPlayerEntity npc,
+                                                        net.minecraft.world.entity.monster.Monster shooter,
+                                                        Arrow arrow, NpcProfile profile, float startingHealth,
+                                                        int minChunkX, int maxChunkX,
+                                                        int minChunkZ, int maxChunkZ,
+                                                        int ticksRemaining) {
+        try {
+            if (profile.lastAction != null && profile.lastAction.startsWith("dodging incoming projectile")) {
+                BlockPos dodge = npc.getPathfindingGoal();
+                require(dodge != null, "SBL detected the projectile but the NPC did not choose an evasive route");
+                require(Math.abs(dodge.getZ() - npc.blockPosition().getZ()) >= 1,
+                        "NPC chose a route that did not move laterally away from the arrow line: " + dodge);
+                helper.runAfterDelay(6, () -> {
+                    try {
+                        require(npc.getHealth() >= startingHealth,
+                                "NPC took damage despite the projectile-evasion route: "
+                                        + npc.getHealth() + "/" + startingHealth);
+                        require(profile.lastAction.startsWith("dodging incoming projectile"),
+                                "strategic planner overwrote the active per-tick projectile reflex");
+                        npc.discard();
+                        shooter.discard();
+                        if (arrow.isAlive()) arrow.discard();
+                        SmartPlayersSavedData.get(level.getServer()).profiles.remove(profile.uuid);
+                        SmartPlayersSavedData.get(level.getServer()).changed();
+                        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                                level.setChunkForced(cx, cz, false);
+                            }
+                        }
+                        helper.succeed();
+                    } catch (RuntimeException exception) {
+                        npc.discard();
+                        shooter.discard();
+                        if (arrow.isAlive()) arrow.discard();
+                        SmartPlayersSavedData.get(level.getServer()).profiles.remove(profile.uuid);
+                        SmartPlayersSavedData.get(level.getServer()).changed();
+                        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                                level.setChunkForced(cx, cz, false);
+                            }
+                        }
+                        throw exception;
+                    }
+                });
+                return;
+            }
+            if (ticksRemaining <= 0) {
+                throw new IllegalStateException("SmartBrainLib did not trigger projectile evasion; action="
+                        + profile.lastAction + ", pathGoal=" + npc.getPathfindingGoal()
+                        + ", brain=" + npc.getBrain().getClass().getName()
+                        + ", incomingMemory=" + npc.getBrain().getMemory(
+                                net.tslat.smartbrainlib.registry.SBLMemoryTypes.INCOMING_PROJECTILES.get()).isPresent()
+                        + ", arrowAlive=" + arrow.isAlive());
+            }
+            helper.runAfterDelay(1, () -> pollSmartBrainProjectileEvasion(
+                    helper, level, npc, shooter, arrow, profile, startingHealth,
+                    minChunkX, maxChunkX, minChunkZ, maxChunkZ, ticksRemaining - 1));
+        } catch (RuntimeException exception) {
+            npc.discard();
+            shooter.discard();
+            if (arrow.isAlive()) arrow.discard();
+            SmartPlayersSavedData.get(level.getServer()).profiles.remove(profile.uuid);
+            SmartPlayersSavedData.get(level.getServer()).changed();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+            throw exception;
+        }
     }
 
     private static void verifyCombatExperience(GameTestHelper helper) {
