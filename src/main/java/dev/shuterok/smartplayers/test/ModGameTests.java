@@ -614,6 +614,10 @@ public final class ModGameTests {
             require(level.addFreshEntity(activeAttacker), "server rejected active hostile attacker");
             fixtures.add(activeAttacker);
             activeAttacker.setTarget(npc);
+            require(activeAttacker.doHurtTarget(level, npc),
+                    "active attacker could not deliver a real direct hit to the NPC");
+            require(npc.getLastHurtByMob() == activeAttacker,
+                    "real hostile damage did not register the attacker on the NPC");
 
             NpcProfile profile = new NpcProfile(profileId, "ThreatPickerTest", -1,
                     origin.getX(), origin.getY(), origin.getZ());
