@@ -3,6 +3,7 @@ package dev.shuterok.smartplayers.ai;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
@@ -48,7 +49,7 @@ public final class NpcCombatAttackTiming {
         Vec3 toNpc = npc.position().subtract(target.position());
         boolean targetFacingNpc = toNpc.lengthSqr() > 1.0E-6D
                 && target.getLookAngle().dot(toNpc.normalize()) >= 0.25D;
-        boolean targetSwinging = target.getAttackAnim(0.0F) >= 0.18F;
+        boolean targetSwinging = target instanceof Mob mob && mob.getAttackAnim(0.0F) >= 0.18F;
         return attackWindowScore(profile, false, targetBlocking, targetFacingNpc,
                 targetSwinging, Math.round(target.getHealth())) < 43;
     }
