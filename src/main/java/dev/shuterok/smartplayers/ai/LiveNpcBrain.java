@@ -1999,8 +1999,7 @@ public final class LiveNpcBrain {
      * is outside the structure radius. Apply the same structure-protection rules to every
      * queued log component, not only to the initial target.
      */
-    static boolean isProtectedTreeHarvestLog(ServerLevel level, SmartPlayerEntity npc,
-                                             BlockPos position) {
+    static boolean isProtectedTreeHarvestLog(ServerLevel level, BlockPos position) {
         if (level == null || position == null || !level.hasChunkAt(position)) return true;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         String dimension = level.dimension().identifier().toString();
