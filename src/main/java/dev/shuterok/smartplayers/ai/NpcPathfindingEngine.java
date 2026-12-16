@@ -320,6 +320,9 @@ public final class NpcPathfindingEngine {
         // when createPath(destination) has already returned a reachable two-node route.
         Path localPath = npc.getNavigation().createPath(destination, 0);
         if (localPath == null || !localPath.canReach()) {
+            if (startValidatedAdjacentMove(level, npc, profile, next, speed)) {
+                return NavigationResult.MOVING;
+            }
             profile.lastAction = "navigation blocked: vanilla PathNavigation could not build a reachable Path "
                     + "for local A* step " + destination + " from " + npc.blockPosition()
                     + "; candidatePath=" + (localPath == null ? "null"
@@ -328,6 +331,9 @@ public final class NpcPathfindingEngine {
         }
         boolean started = npc.getNavigation().moveTo(localPath, speed);
         if (!started) {
+            if (startValidatedAdjacentMove(level, npc, profile, next, speed)) {
+                return NavigationResult.MOVING;
+            }
             profile.lastAction = "navigation blocked: vanilla PathNavigation rejected checked Path "
                     + "for local A* step " + destination + " from " + npc.blockPosition()
                     + "; nodes=" + localPath.getNodeCount()
@@ -337,6 +343,44 @@ public final class NpcPathfindingEngine {
             return NavigationResult.BLOCKED;
         }
         return NavigationResult.MOVING;
+    }
+
+    /**
+     * Vanilla pathfinding can return null for a one-cell local step even after our
+     * world-backed A* has proven that the adjacent destination is safe and standable.
+     * In that narrow case, use vanilla MoveControl for the already-validated edge;
+     * never use this fallback for break/place actions or non-adjacent destinations.
+     */
+    private static boolean startValidatedAdjacentMove(ServerLevel level, SmartPlayerEntity npc,
+                                                       NpcProfile profile, RouteStep step, double speed) {
+        BlockPos destination = step.destination();
+        if (destination == null || !level.hasChunkAt(destination) || !isStandable(level, destination)) {
+            return false;
+        }
+        BlockPos current = npc.blockPosition();
+        int horizontal = Math.abs(destination.getX() - current.getX())
+                + Math.abs(destination.getZ() - current.getZ());
+        int vertical = destination.getY() - current.getY();
+        if (horizontal != 1) return false;
+        if (step.action() == Action.WALK && vertical != 0) return false;
+        if (step.action() == Action.JUMP && vertical != 1) return false;
+        if (step.action() == Action.DROP
+                && (vertical >= 0 || vertical < -3 || !safeDropColumn(level, current, destination))) {
+            return false;
+        }
+        if (step.action() != Action.WALK && step.action() != Action.JUMP && step.action() != Action.DROP) {
+            return false;
+        }
+
+        npc.getNavigation().stop();
+        npc.getLookControl().setLookAt(destination.getX() + 0.5D,
+                destination.getY() + 0.1D, destination.getZ() + 0.5D);
+        npc.getMoveControl().setWantedPosition(destination.getX() + 0.5D,
+                destination.getY(), destination.getZ() + 0.5D, speed);
+        if (step.action() == Action.JUMP) npc.getJumpControl().jump();
+        profile.lastAction = "navigation followed a validated adjacent " + step.action().name().toLowerCase()
+                + " step after vanilla path creation returned no route";
+        return true;
     }
 
     private static boolean takeSearchBudget(long now) {
