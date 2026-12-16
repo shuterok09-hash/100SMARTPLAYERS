@@ -1722,7 +1722,7 @@ public final class ModGameTests {
     private static void verifyNavigationEnvironmentalSafety(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 1, 2);
-        level.getChunkAt(origin);
+        int[] forcedChunks = forceGameTestArea(level, origin.offset(5, 0, 0));
 
         // A straight route is blocked by multiple environmental hazards.
         // The NPC must take the available side corridor, not accept replaceable hazard blocks.
@@ -1746,10 +1746,18 @@ public final class ModGameTests {
         }
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-        require(npc != null, "could not create environmental-navigation NPC");
+        if (npc == null) {
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("could not create environmental-navigation NPC");
+        }
+        java.util.UUID npcId = java.util.UUID.randomUUID();
+        npc.setUUID(npcId);
+        npc.initializeProfile("Hazard Route", -1);
+        npc.setNoAi(true);
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
-        NpcProfile profile = new NpcProfile("10000000-0000-0000-0000-000000000841",
-                "Hazard Route", -1, origin.getX(), origin.getY(), origin.getZ());
+        npc.setOnGround(true);
+        NpcProfile profile = new NpcProfile(npcId.toString(), "Hazard Route", -1,
+                origin.getX(), origin.getY(), origin.getZ());
         BlockPos target = origin.offset(10, 0, 0);
 
         List<NpcPathfindingEngine.RouteStep> route =
@@ -1783,8 +1791,75 @@ public final class ModGameTests {
         require(!NpcPathfindingEngine.canBreakForNavigation(level, lavaEdgeStone),
                 "route clearing was allowed to break a block directly beside lava");
 
-        npc.discard();
-        helper.succeed();
+        try {
+            require(level.addFreshEntity(npc), "server rejected environmental-navigation NPC");
+            NpcPathfindingEngine.NavigationResult start =
+                    NpcPathfindingEngine.navigateToPosition(level, npc, profile, target, 1.0D);
+            require(start != NpcPathfindingEngine.NavigationResult.BLOCKED,
+                    "live NPC could not start the environmental detour: "
+                            + start + ", action=" + profile.lastAction);
+            float startingHealth = npc.getHealth();
+            helper.runAfterDelay(10, () -> pollEnvironmentalNavigation(
+                    helper, level, npc, profile, target, startingHealth, forcedChunks, 180));
+        } catch (RuntimeException exception) {
+            npc.discard();
+            releaseGameTestArea(level, forcedChunks);
+            throw exception;
+        }
+    }
+
+    private static void pollEnvironmentalNavigation(
+            GameTestHelper helper, ServerLevel level, SmartPlayerEntity npc, NpcProfile profile,
+            BlockPos target, float startingHealth, int[] forcedChunks, int ticksRemaining) {
+        try {
+            require(npc.isAlive() && !npc.isRemoved(),
+                    "NPC died or was removed while traversing the hazard corridor");
+            BlockPos feet = npc.blockPosition();
+            BlockState feetState = level.getBlockState(feet);
+            BlockState floorState = level.getBlockState(feet.below());
+            require(!NpcPathfindingEngine.isHazardousBlock(feetState)
+                            && !NpcPathfindingEngine.isHazardousBlock(floorState)
+                            && level.getFluidState(feet).isEmpty()
+                            && level.getFluidState(feet.below()).isEmpty(),
+                    "live NPC entered a hazardous or fluid cell: position=" + npc.position()
+                            + ", feet=" + feetState + ", floor=" + floorState);
+            require(npc.getHealth() >= startingHealth,
+                    "NPC took environmental damage while routing around hazards: "
+                            + npc.getHealth() + "/" + startingHealth);
+
+            double distanceSquared = npc.distanceToSqr(
+                    target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
+            if (distanceSquared <= 2.25D) {
+                try {
+                    require(npc.getPathfindingGoal() != null
+                                    && target.equals(npc.getPathfindingGoal()),
+                            "NPC reached the corridor end after losing its final navigation goal");
+                    helper.succeed();
+                } finally {
+                    npc.discard();
+                    releaseGameTestArea(level, forcedChunks);
+                }
+                return;
+            }
+
+            require(ticksRemaining > 0,
+                    "NPC did not finish the live hazard detour before the tick budget expired: "
+                            + "position=" + npc.position() + ", target=" + target
+                            + ", remaining=" + ticksRemaining + ", action=" + profile.lastAction);
+            NpcPathfindingEngine.NavigationResult result =
+                    NpcPathfindingEngine.navigateToPosition(level, npc, profile, target, 1.0D);
+            require(result != NpcPathfindingEngine.NavigationResult.BLOCKED,
+                    "NPC became blocked during the live hazard detour: "
+                            + result + ", position=" + npc.position()
+                            + ", target=" + target + ", action=" + profile.lastAction);
+            helper.runAfterDelay(10, () -> pollEnvironmentalNavigation(
+                    helper, level, npc, profile, target, startingHealth, forcedChunks,
+                    ticksRemaining - 10));
+        } catch (RuntimeException exception) {
+            npc.discard();
+            releaseGameTestArea(level, forcedChunks);
+            throw exception;
+        }
     }
 
     private static void verifyNavigationJumpAndSafeDrop(GameTestHelper helper) {
