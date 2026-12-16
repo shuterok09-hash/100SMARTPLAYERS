@@ -479,20 +479,21 @@ public final class NpcPathfindingEngine {
     private static Set<BlockPos> buildGoals(ServerLevel level, BlockPos target,
                                              Vec3 entityPosition, GoalMode mode) {
         Set<BlockPos> goals = new HashSet<>();
+        boolean treeLog = mode == GoalMode.BLOCK && level.getBlockState(target).is(BlockTags.LOGS);
+        int verticalRadius = mode == GoalMode.BLOCK ? 4 : 2;
         for (int dx = -3; dx <= 3; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
+            for (int dy = -verticalRadius; dy <= verticalRadius; dy++) {
                 for (int dz = -3; dz <= 3; dz++) {
                     BlockPos candidate = target.offset(dx, dy, dz);
                     if (!level.hasChunkAt(candidate)) continue;
                     boolean acceptable;
                     if (mode == GoalMode.BLOCK) {
-                        // A harvesting goal must be an actual side approach (or a position
-                        // on top of the block), not merely somewhere within 2.5 blocks.
-                        // The final feet/head cells may be natural leaves/overgrowth: A*
-                        // can reach them by clearing those cells before standing there.
+                        // Logs can be felled from safe ground several blocks below the
+                        // crown. Never stand on the target log itself: it will disappear
+                        // during the work action and remove the NPC's own support.
                         boolean sideApproach = Math.abs(dx) + Math.abs(dz) == 1
-                                && Math.abs(dy) <= 1;
-                        boolean topApproach = dx == 0 && dz == 0 && dy == 1;
+                                && Math.abs(dy) <= 4;
+                        boolean topApproach = !treeLog && dx == 0 && dz == 0 && dy == 1;
                         acceptable = (sideApproach || topApproach)
                                 && canBecomeStandable(level, candidate, target);
                     } else {
@@ -518,8 +519,9 @@ public final class NpcPathfindingEngine {
         int dx = feet.getX() - target.getX();
         int dy = feet.getY() - target.getY();
         int dz = feet.getZ() - target.getZ();
-        boolean sideApproach = Math.abs(dx) + Math.abs(dz) == 1 && Math.abs(dy) <= 1;
-        boolean topApproach = dx == 0 && dz == 0 && dy == 1;
+        boolean treeLog = level.getBlockState(target).is(BlockTags.LOGS);
+        boolean sideApproach = Math.abs(dx) + Math.abs(dz) == 1 && Math.abs(dy) <= 4;
+        boolean topApproach = !treeLog && dx == 0 && dz == 0 && dy == 1;
         return (sideApproach || topApproach) && canBecomeStandable(level, feet, target);
     }
 
