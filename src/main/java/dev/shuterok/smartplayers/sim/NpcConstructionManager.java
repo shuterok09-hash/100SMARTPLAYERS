@@ -48,6 +48,10 @@ public final class NpcConstructionManager {
         profile.constructionTier = tier;
         profile.constructionWoodStyle = woodStyle == null ? "oak" : woodStyle;
         profile.constructionStoneStyle = stoneStyle == null ? "cobblestone" : stoneStyle;
+        profile.constructionArchitecture = profile.homeArchitecture == null
+                || profile.homeArchitecture.isBlank()
+                ? NpcHouseArchitecture.forBiome(profile.biomeId).id()
+                : profile.homeArchitecture;
         profile.constructionUseGlass = useGlass;
         profile.constructionPhase = "clearing";
         profile.constructionProgress = 0;
@@ -89,7 +93,8 @@ public final class NpcConstructionManager {
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         int radius = footprintRadius(profile);
         int height = clearanceHeight(profile);
-        int extent = radius + (isHouse(profile) && profile.constructionTier >= 2 ? 1 : 0);
+        // Gable eaves and larger porches extend one block beyond the wall footprint.
+        int extent = radius + 1;
 
         for (int dx = -extent; dx <= extent; dx++) {
             for (int dz = -extent; dz <= extent; dz++) {
@@ -174,6 +179,7 @@ public final class NpcConstructionManager {
         profile.constructionTier = 0;
         profile.constructionWoodStyle = "";
         profile.constructionStoneStyle = "";
+        profile.constructionArchitecture = "";
         profile.constructionUseGlass = false;
         profile.constructionPhase = "";
         profile.constructionProgress = 0;
@@ -257,10 +263,11 @@ public final class NpcConstructionManager {
         if (isHouse(profile)) {
             return NpcConstructionPlan.house(site(profile), profile.constructionTier,
                     profile.constructionWoodStyle, profile.constructionStoneStyle,
-                    profile.constructionUseGlass);
+                    profile.constructionUseGlass, profile.constructionArchitecture);
         }
         return NpcConstructionPlan.facility(site(profile), profile.constructionId,
-                profile.constructionWoodStyle, profile.constructionStoneStyle);
+                profile.constructionWoodStyle, profile.constructionStoneStyle,
+                profile.constructionArchitecture);
     }
 
     private static int footprintRadius(NpcProfile profile) {
