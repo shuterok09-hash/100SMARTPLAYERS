@@ -4120,87 +4120,133 @@ public final class ModGameTests {
 
     private static void verifyShieldCounterWindows(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
-            }
-        }
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = new BlockPos(-850, 65, -850);
+        int[] forcedChunks = forceGameTestArea(level, base);
 
+        String npcId = UUID.randomUUID().toString();
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-        require(npc != null, "NPC could not be created for shield counter-window test");
+        if (npc == null) {
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("NPC could not be created for shield counter-window test");
+        }
+        npc.setUUID(UUID.fromString(npcId));
         npc.initializeProfile("ShieldCounterTest", -1);
         npc.setNoAi(true);
-        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND,
-                new net.minecraft.world.item.ItemStack(Items.SHIELD));
-        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
-        require(level.addFreshEntity(npc), "server rejected shield counter-window NPC");
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, -90.0F, 0.0F);
 
         net.minecraft.world.entity.monster.Monster zombie =
                 (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
                         .getValue(Identifier.parse("minecraft:zombie"))
                         .create(level, EntitySpawnReason.EVENT);
-        require(zombie != null, "zombie could not be created for shield counter-window test");
+        if (zombie == null) {
+            npc.discard();
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("zombie could not be created for shield counter-window test");
+        }
         zombie.setNoAi(true);
         zombie.setPersistenceRequired();
         zombie.snapTo(base.getX() + 2.5D, base.getY() + 1, base.getZ() + 0.5D, 180.0F, 0.0F);
-        require(level.addFreshEntity(zombie), "server rejected shield counter-window zombie");
-        zombie.setTarget(npc);
-        npc.setTarget(zombie);
 
-        NpcProfile profile = new NpcProfile(
-                npc.getUUID().toString(), "ShieldCounterTest", -1,
+        NpcProfile profile = new NpcProfile(npcId, "ShieldCounterTest", -1,
                 base.getX(), base.getY() + 1, base.getZ());
-        require(NpcCombatShield.maintain(npc, profile, zombie, 100L),
-                "NPC did not equip or activate its real off-hand shield");
-        require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
-                "NPC did not begin a real vanilla shield block");
-        long blockUntil = profile.taskCooldowns.getOrDefault("combat_shield_block_until", 0L);
-        require(blockUntil > 100L, "shield block window was not scheduled");
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.health = 20;
+        profile.hunger = 100;
+        data.profiles.put(npcId, profile);
+        data.changed();
 
-        NpcCombatShield.maintain(npc, profile, zombie, blockUntil + 1L);
-        require(!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD),
-                "shield never lowered for a counterattack window");
-        long counterUntil = profile.taskCooldowns.getOrDefault("combat_shield_counter_until", 0L);
-        require(counterUntil > blockUntil,
-                "shield counterattack window was not scheduled after blocking");
+        boolean[] delayedCheckScheduled = {false};
+        try {
+            require(level.addFreshEntity(npc), "server rejected shield counter-window NPC");
+            require(level.addFreshEntity(zombie), "server rejected shield counter-window zombie");
+            zombie.setTarget(npc);
+            npc.setTarget(zombie);
 
-        NpcCombatShield.maintain(npc, profile, zombie, counterUntil - 1L);
-        require(!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD),
-                "NPC raised its shield before the counterattack window ended");
-        NpcCombatShield.maintain(npc, profile, zombie, counterUntil + 1L);
-        require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
-                "NPC did not resume defensive blocking after the counterattack window");
+            long now = level.getGameTime();
+            require(NpcCombatShield.maintain(npc, profile, zombie, now),
+                    "NPC did not equip or activate its real off-hand shield");
+            require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
+                    "NPC did not begin a real vanilla shield block");
+            long blockUntil = profile.taskCooldowns.getOrDefault("combat_shield_block_until", 0L);
+            require(blockUntil > now, "shield block window was not scheduled");
 
-        // A genuine server-side melee damage attempt from directly in front must be
-        // blocked by the live shield and the durability change must survive profile sync.
-        npc.setYRot(-90.0F);
-        npc.setYHeadRot(-90.0F);
-        npc.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
-        float healthBeforeBlock = npc.getHealth();
-        npc.hurtServer(level, level.damageSources().mobAttack(zombie), 4.0F);
-        require(Math.abs(npc.getHealth() - healthBeforeBlock) < 0.001F,
-                "front-facing vanilla shield did not block the zombie's melee damage");
-        int heldShieldDamage = npc.getOffhandItem().getDamageValue();
-        require(heldShieldDamage > 0,
-                "vanilla shield blocked damage but its durability did not decrease");
-        NpcCombatShield.syncEquipment(npc, profile);
-        net.minecraft.world.item.ItemStack savedShield = profile.richInventory.stream()
-                .filter(stack -> stack != null && "minecraft:shield".equals(stack.itemId))
-                .map(stack -> stack.toItemStack(level.registryAccess()))
-                .filter(stack -> !stack.isEmpty() && stack.is(Items.SHIELD))
-                .findFirst().orElse(net.minecraft.world.item.ItemStack.EMPTY);
-        require(!savedShield.isEmpty() && savedShield.getDamageValue() == heldShieldDamage,
-                "saved shield snapshot lost or changed the vanilla durability wear");
+            NpcCombatShield.maintain(npc, profile, zombie, blockUntil + 1L);
+            require(!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD),
+                    "shield never lowered for a counterattack window");
+            long counterUntil = profile.taskCooldowns.getOrDefault("combat_shield_counter_until", 0L);
+            require(counterUntil > blockUntil,
+                    "shield counterattack window was not scheduled after blocking");
 
-        npc.discard();
-        zombie.discard();
-        helper.succeed();
+            NpcCombatShield.maintain(npc, profile, zombie, counterUntil - 1L);
+            require(!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD),
+                    "NPC raised its shield before the counterattack window ended");
+            NpcCombatShield.maintain(npc, profile, zombie, counterUntil + 1L);
+            require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
+                    "NPC did not resume defensive blocking after the counterattack window");
+
+            // The synthetic strategy-window checks above use future logical ticks. Clear
+            // that schedule, then let a real shield-use animation mature for six server ticks.
+            NpcCombatShield.clearCombatSchedule(profile);
+            npc.stopUsingItem();
+            npc.setYRot(-90.0F);
+            npc.setYHeadRot(-90.0F);
+            npc.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
+            require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
+                    "NPC could not start a fresh vanilla shield-use animation");
+
+            helper.runAfterDelay(6, () -> {
+                try {
+                    // Reassert the facing at the moment of impact: the attacker is directly
+                    // in front (+X, yaw -90) and the NPC has now held the shield long enough.
+                    npc.setYRot(-90.0F);
+                    npc.setYHeadRot(-90.0F);
+                    float healthBeforeBlock = npc.getHealth();
+                    npc.hurtServer(level, level.damageSources().mobAttack(zombie), 4.0F);
+                    require(Math.abs(npc.getHealth() - healthBeforeBlock) < 0.001F,
+                            "front-facing vanilla shield did not block the zombie's melee damage; "
+                                    + "using=" + npc.isUsingItem() + ", yaw=" + npc.getYRot()
+                                    + ", offhand=" + npc.getOffhandItem());
+                    int heldShieldDamage = npc.getOffhandItem().getDamageValue();
+                    require(heldShieldDamage > 0,
+                            "vanilla shield blocked damage but its durability did not decrease");
+                    NpcCombatShield.syncEquipment(npc, profile);
+                    net.minecraft.world.item.ItemStack savedShield = profile.richInventory.stream()
+                            .filter(stack -> stack != null && "minecraft:shield".equals(stack.itemId))
+                            .map(stack -> stack.toItemStack(level.registryAccess()))
+                            .filter(stack -> !stack.isEmpty() && stack.is(Items.SHIELD))
+                            .findFirst().orElse(ItemStack.EMPTY);
+                    require(!savedShield.isEmpty() && savedShield.getDamageValue() == heldShieldDamage,
+                            "saved shield snapshot lost or changed the vanilla durability wear");
+                    helper.succeed();
+                } finally {
+                    npc.discard();
+                    zombie.discard();
+                    data.profiles.remove(npcId);
+                    data.changed();
+                    releaseGameTestArea(level, forcedChunks);
+                }
+            });
+            delayedCheckScheduled[0] = true;
+        } finally {
+            if (!delayedCheckScheduled[0]) {
+                npc.discard();
+                zombie.discard();
+                data.profiles.remove(npcId);
+                data.changed();
+                releaseGameTestArea(level, forcedChunks);
+            }
+        }
     }
 
     private static void verifyCombatEnvironmentFlank(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = new BlockPos(-700, 65, 700);
+        int[] forcedChunks = forceGameTestArea(level, base);
         for (int dx = -8; dx <= 8; dx++) {
             for (int dz = -4; dz <= 10; dz++) {
                 level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
@@ -4209,63 +4255,85 @@ public final class ModGameTests {
             }
         }
 
+        String npcId = UUID.randomUUID().toString();
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-        require(npc != null, "NPC could not be created for environmental flank test");
-        String npcId = "00000000-0000-0000-0000-000000000863";
+        if (npc == null) {
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("NPC could not be created for environmental flank test");
+        }
         npc.setUUID(UUID.fromString(npcId));
         npc.initializeProfile("ShieldFlankerTest", -1);
         npc.setNoAi(true);
         npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
         npc.setOnGround(true);
-        require(level.addFreshEntity(npc), "server rejected environmental flank NPC");
 
         net.minecraft.world.entity.monster.Monster target =
                 (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
                         .getValue(Identifier.parse("minecraft:zombie"))
                         .create(level, EntitySpawnReason.EVENT);
-        require(target != null, "zombie could not be created for environmental flank test");
+        if (target == null) {
+            npc.discard();
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("zombie could not be created for environmental flank test");
+        }
         target.setNoAi(true);
         target.setPersistenceRequired();
         target.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
         target.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 6.5D, 180.0F, 0.0F);
-        target.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
-        require(level.addFreshEntity(target), "server rejected shielded flank opponent");
-        npc.setTarget(target);
-        require(target.isUsingItem() && target.getUseItem().is(Items.SHIELD),
-                "flank opponent did not establish a real shield-blocking state");
 
         NpcProfile profile = new NpcProfile(npcId, "ShieldFlankerTest", -1,
                 base.getX(), base.getY() + 1, base.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
         profile.health = 20;
-        NpcCombatEnvironmentTactics.CombatPosition choice =
-                NpcCombatEnvironmentTactics.previewCombatPosition(level, npc, profile, target);
-        require(choice != null && choice.maneuver() == NpcCombatEnvironmentTactics.Maneuver.FLANK,
-                "live world selector did not choose a flank against an actively blocking opponent: " + choice);
-        require(NpcCombatEnvironmentTactics.maintainPosition(
-                        level, npc, profile, target, 200L),
-                "NPC did not start its reachable environmental flank route");
-        BlockPos flank = npc.getPathfindingGoal();
-        require(flank != null && !flank.equals(npc.blockPosition()),
-                "NPC did not receive a distinct flank destination");
-        require(profile.lastAction.contains("flanking"),
-                "NPC failed to record its chosen environmental flank: " + profile.lastAction);
+        profile.hunger = 100;
+        data.profiles.put(npcId, profile);
+        data.changed();
 
-        npc.snapTo(flank.getX() + 0.5D, flank.getY(), flank.getZ() + 0.5D, npc.getYRot(), npc.getXRot());
-        npc.setOnGround(true);
-        require(NpcCombatEnvironmentTactics.maintainPosition(
-                        level, npc, profile, target, 201L),
-                "NPC abandoned its flank after reaching the chosen angle");
-        require(flank.equals(npc.getPathfindingGoal()),
-                "NPC oscillated away from its selected flank during its tactical cooldown");
+        try {
+            require(level.addFreshEntity(npc), "server rejected environmental flank NPC");
+            require(level.addFreshEntity(target), "server rejected shielded flank opponent");
+            target.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
+            target.setTarget(npc);
+            npc.setTarget(target);
+            require(target.isUsingItem() && target.getUseItem().is(Items.SHIELD),
+                    "flank opponent did not establish a real shield-blocking state");
 
-        npc.discard();
-        target.discard();
-        helper.succeed();
+            NpcCombatEnvironmentTactics.CombatPosition choice =
+                    NpcCombatEnvironmentTactics.previewCombatPosition(level, npc, profile, target);
+            require(choice != null && choice.maneuver() == NpcCombatEnvironmentTactics.Maneuver.FLANK,
+                    "live world selector did not choose a flank against an actively blocking opponent: " + choice);
+            require(NpcCombatEnvironmentTactics.maintainPosition(level, npc, profile, target, 200L),
+                    "NPC did not start its reachable environmental flank route");
+            BlockPos flank = npc.getPathfindingGoal();
+            require(flank != null && !flank.equals(npc.blockPosition()),
+                    "NPC did not receive a distinct flank destination");
+            require(profile.lastAction.contains("flanking"),
+                    "NPC failed to record its chosen environmental flank: " + profile.lastAction);
+
+            npc.snapTo(flank.getX() + 0.5D, flank.getY(), flank.getZ() + 0.5D,
+                    npc.getYRot(), npc.getXRot());
+            npc.setOnGround(true);
+            require(NpcCombatEnvironmentTactics.maintainPosition(level, npc, profile, target, 201L),
+                    "NPC abandoned its flank after reaching the chosen angle");
+            require(flank.equals(npc.getPathfindingGoal()),
+                    "NPC oscillated away from its selected flank during its tactical cooldown");
+            helper.succeed();
+        } finally {
+            npc.discard();
+            target.discard();
+            data.profiles.remove(npcId);
+            data.changed();
+            releaseGameTestArea(level, forcedChunks);
+        }
     }
 
     private static void verifyCombatCoverPeek(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = new BlockPos(700, 65, 700);
+        int[] forcedChunks = forceGameTestArea(level, base);
         for (int dx = -8; dx <= 8; dx++) {
             for (int dz = -2; dz <= 10; dz++) {
                 level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
@@ -4273,98 +4341,118 @@ public final class ModGameTests {
                 level.setBlock(base.offset(dx, 2, dz), Blocks.AIR.defaultBlockState(), 3);
             }
         }
-        // A narrow two-block-high pillar hides the first firing position but leaves
-        // a real, path-reachable side-step with a clean line of sight.
+        // A two-block pillar blocks the first firing line while a one-block side step
+        // exposes a reachable lane. The fixture stays inside the actual travel boundary.
         level.setBlock(base.offset(0, 1, 4), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(base.offset(0, 2, 4), Blocks.STONE.defaultBlockState(), 3);
 
+        String npcId = UUID.randomUUID().toString();
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-        require(npc != null, "NPC could not be created for cover/peek test");
-        String npcId = "00000000-0000-0000-0000-000000000861";
+        if (npc == null) {
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("NPC could not be created for cover/peek test");
+        }
         npc.setUUID(UUID.fromString(npcId));
         npc.initializeProfile("CoverPeekArcherTest", -1);
         npc.setNoAi(true);
         npc.setSmartPlayersEquipmentInitialized(true);
         npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
         npc.setOnGround(true);
-        require(level.addFreshEntity(npc), "server rejected cover/peek NPC");
 
         net.minecraft.world.entity.monster.Monster target =
                 (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
                         .getValue(Identifier.parse("minecraft:skeleton"))
                         .create(level, EntitySpawnReason.EVENT);
-        require(target != null, "skeleton could not be created for cover/peek test");
+        if (target == null) {
+            npc.discard();
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("skeleton could not be created for cover/peek test");
+        }
         target.setNoAi(true);
         target.setPersistenceRequired();
         target.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
         target.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 8.5D, 180.0F, 0.0F);
-        require(level.addFreshEntity(target), "server rejected ranged cover/peek opponent");
-        npc.setTarget(target);
 
         NpcProfile profile = new NpcProfile(npcId, "CoverPeekArcherTest", -1,
                 base.getX(), base.getY() + 1, base.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
         profile.health = 20;
+        profile.hunger = 100;
         profile.addItem("minecraft:arrow", 12);
         require(profile.addStack(new ItemStack(Items.BOW), level.registryAccess()) == 1,
                 "cover/peek NPC could not store its bow");
-        require(!npc.hasLineOfSight(target),
-                "cover/peek fixture did not actually block the initial line of sight");
+        data.profiles.put(npcId, profile);
+        data.changed();
 
-        NpcCombatEnvironmentTactics.CombatPosition preview =
-                NpcCombatEnvironmentTactics.previewCombatPosition(level, npc, profile, target);
-        require(preview != null && preview.maneuver() == NpcCombatEnvironmentTactics.Maneuver.PEEK,
-                "world geometry did not produce a reachable cover/peek pair: " + preview);
-        require(NpcCombatEnvironmentTactics.maintainPosition(level, npc, profile, target, 100L),
-                "NPC did not begin its cover approach");
-        BlockPos cover = npc.getPathfindingGoal();
-        require(cover != null && level.getBlockState(cover).isAir()
-                        && !npc.hasLineOfSight(target),
-                "NPC's first tactical route did not end at a hidden cover position: " + cover);
+        try {
+            require(level.addFreshEntity(npc), "server rejected cover/peek NPC");
+            require(level.addFreshEntity(target), "server rejected ranged cover/peek opponent");
+            npc.setTarget(target);
+            require(!npc.hasLineOfSight(target),
+                    "cover/peek fixture did not actually block the initial line of sight");
 
-        npc.snapTo(cover.getX() + 0.5D, cover.getY(), cover.getZ() + 0.5D, 0.0F, 0.0F);
-        npc.setOnGround(true);
-        require(NpcCombatEnvironmentTactics.maintainPosition(level, npc, profile, target, 101L),
-                "NPC did not transition from cover into its peek route");
-        BlockPos peek = npc.getPathfindingGoal();
-        require(peek != null && !peek.equals(cover),
-                "NPC did not select a distinct exposed peek position");
-        npc.snapTo(peek.getX() + 0.5D, peek.getY(), peek.getZ() + 0.5D, 0.0F, 0.0F);
-        npc.setOnGround(true);
-        require(npc.hasLineOfSight(target),
-                "NPC's peek position did not expose a real line of sight to the ranged opponent");
-        require(NpcCombatEnvironmentTactics.maintainPosition(level, npc, profile, target, 102L),
-                "NPC did not hold the brief exposed peek phase");
-        require(profile.lastAction.contains("peek"),
-                "NPC did not record its actual cover-peek state: " + profile.lastAction);
-        require(NpcRangedCombat.tryFire(level, npc, profile, target, 103L),
-                "NPC could see the target from its peek position but did not launch a real arrow");
+            NpcCombatEnvironmentTactics.CombatPosition preview =
+                    NpcCombatEnvironmentTactics.previewCombatPosition(level, npc, profile, target);
+            require(preview != null && preview.maneuver() == NpcCombatEnvironmentTactics.Maneuver.PEEK,
+                    "world geometry did not produce a reachable cover/peek pair: " + preview);
+            require(NpcCombatEnvironmentTactics.maintainPosition(level, npc, profile, target, 100L),
+                    "NPC did not begin its cover approach");
+            BlockPos cover = npc.getPathfindingGoal();
+            require(cover != null && level.getBlockState(cover).isAir()
+                            && !npc.hasLineOfSight(target),
+                    "NPC's first tactical route did not end at a hidden cover position: " + cover);
 
-        long exposedUntil = profile.taskCooldowns.getOrDefault(
-                "combat_environment_peek_until", 0L);
-        require(exposedUntil > 102L, "peek did not schedule its brief exposure window");
-        require(NpcCombatEnvironmentTactics.maintainPosition(
-                        level, npc, profile, target, exposedUntil + 1L),
-                "NPC did not retreat after the peek exposure window expired");
-        require(cover.equals(npc.getPathfindingGoal()),
-                "NPC's post-peek route did not return behind cover");
+            npc.snapTo(cover.getX() + 0.5D, cover.getY(), cover.getZ() + 0.5D, 0.0F, 0.0F);
+            npc.setOnGround(true);
+            require(NpcCombatEnvironmentTactics.maintainPosition(level, npc, profile, target, 101L),
+                    "NPC did not transition from cover into its peek route");
+            BlockPos peek = npc.getPathfindingGoal();
+            require(peek != null && !peek.equals(cover),
+                    "NPC did not select a distinct exposed peek position");
+            npc.snapTo(peek.getX() + 0.5D, peek.getY(), peek.getZ() + 0.5D, 0.0F, 0.0F);
+            npc.setOnGround(true);
+            require(npc.hasLineOfSight(target),
+                    "NPC's peek position did not expose a real line of sight to the ranged opponent");
+            require(NpcCombatEnvironmentTactics.maintainPosition(level, npc, profile, target, 102L),
+                    "NPC did not hold the brief exposed peek phase");
+            require(profile.lastAction.contains("peek"),
+                    "NPC did not record its actual cover-peek state: " + profile.lastAction);
+            require(NpcRangedCombat.tryFire(level, npc, profile, target, 103L),
+                    "NPC could see the target from its peek position but did not launch a real arrow");
 
-        npc.snapTo(cover.getX() + 0.5D, cover.getY(), cover.getZ() + 0.5D, 0.0F, 0.0F);
-        npc.setOnGround(true);
-        require(NpcCombatEnvironmentTactics.maintainPosition(
-                        level, npc, profile, target, exposedUntil + 2L),
-                "NPC did not complete its retreat into cover");
-        require("cooldown".equals(profile.structureSites.get("combat_environment_peek_phase")),
-                "NPC did not hold the protected cooldown phase before peeking again");
+            long exposedUntil = profile.taskCooldowns.getOrDefault(
+                    "combat_environment_peek_until", 0L);
+            require(exposedUntil > 102L, "peek did not schedule its brief exposure window");
+            require(NpcCombatEnvironmentTactics.maintainPosition(
+                            level, npc, profile, target, exposedUntil + 1L),
+                    "NPC did not retreat after the peek exposure window expired");
+            require(cover.equals(npc.getPathfindingGoal()),
+                    "NPC's post-peek route did not return behind cover");
 
-        npc.discard();
-        target.discard();
-        helper.succeed();
+            npc.snapTo(cover.getX() + 0.5D, cover.getY(), cover.getZ() + 0.5D, 0.0F, 0.0F);
+            npc.setOnGround(true);
+            require(NpcCombatEnvironmentTactics.maintainPosition(
+                            level, npc, profile, target, exposedUntil + 2L),
+                    "NPC did not complete its retreat into cover");
+            require("cooldown".equals(profile.structureSites.get("combat_environment_peek_phase")),
+                    "NPC did not hold the protected cooldown phase before peeking again");
+            helper.succeed();
+        } finally {
+            npc.discard();
+            target.discard();
+            data.profiles.remove(npcId);
+            data.changed();
+            releaseGameTestArea(level, forcedChunks);
+        }
     }
 
     private static void verifySettlementStoragePlanner(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        BlockPos base = new BlockPos(850, 65, -850);
+        int[] forcedChunks = forceGameTestArea(level, base);
         for (int dx = -3; dx <= 3; dx++) {
             for (int dz = -3; dz <= 3; dz++) {
                 level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
@@ -4375,19 +4463,22 @@ public final class ModGameTests {
         BlockPos chestPos = base.offset(1, 1, -1);
         level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
 
-        String npcId = "00000000-0000-0000-0000-000000000862";
+        String npcId = UUID.randomUUID().toString();
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-        require(npc != null, "NPC could not be created for live storage-planner test");
+        if (npc == null) {
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("NPC could not be created for live storage-planner test");
+        }
         npc.setUUID(UUID.fromString(npcId));
         npc.initializeProfile("StoragePlannerTest", -1);
         npc.setNoAi(true);
         npc.setSmartPlayersEquipmentInitialized(true);
         npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
         npc.setOnGround(true);
-        require(level.addFreshEntity(npc), "server rejected storage-planner NPC");
 
         NpcProfile profile = new NpcProfile(npcId, "StoragePlannerTest", -1,
                 base.getX(), base.getY() + 1, base.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
         profile.alive = true;
         profile.profession = "wanderer";
         profile.health = 20;
@@ -4401,73 +4492,77 @@ public final class ModGameTests {
         profile.homeDimensionId = level.dimension().identifier().toString();
         profile.dimensionId = profile.homeDimensionId;
         profile.homeStyle = "oak";
-        profile.helmet = "minecraft:netherite_helmet";
-        profile.chestplate = "minecraft:netherite_chestplate";
-        profile.leggings = "minecraft:netherite_leggings";
-        profile.boots = "minecraft:netherite_boots";
         profile.equippedTool = "minecraft:netherite_pickaxe";
         profile.structureSites.put("home_chest", "built|"
                 + chestPos.getX() + "|" + chestPos.getY() + "|" + chestPos.getZ());
-        profile.addItem("minecraft:dirt", 64);
-        data.profiles.put(profile.uuid, profile);
+        profile.addItem("minecraft:stick", 64);
+        data.profiles.put(npcId, profile);
         data.changed();
 
-        require(NpcSettlementStorage.hasWork(level, data, profile),
-                "live planner did not detect safe surplus with a loaded home chest");
-        LiveNpcBrain.tick(npc);
-        require(profile.countItem("minecraft:dirt") == 32,
-                "live task planner did not deposit the surplus dirt from NPC inventory");
-        require(level.getBlockEntity(chestPos) instanceof net.minecraft.world.Container,
-                "home storage block was not a real vanilla container");
-        net.minecraft.world.Container chest =
-                (net.minecraft.world.Container) level.getBlockEntity(chestPos);
-        require(countContainerItem(chest, Items.DIRT) == 32,
-                "live planner did not place the surplus into the real home chest");
-        require(profile.lastAction.contains("stored"),
-                "live planner did not report the warehouse transfer: " + profile.lastAction);
+        try {
+            require(level.addFreshEntity(npc), "server rejected storage-planner NPC");
+            require(NpcSettlementStorage.hasWork(level, data, profile),
+                    "live planner did not detect safe surplus with a loaded home chest");
+            LiveNpcBrain.tick(npc);
+            require(profile.countItem("minecraft:stick") == 2,
+                    "live task planner did not deposit the reserved stick surplus");
+            require(level.getBlockEntity(chestPos) instanceof net.minecraft.world.Container,
+                    "home storage block was not a real vanilla container");
+            net.minecraft.world.Container chest =
+                    (net.minecraft.world.Container) level.getBlockEntity(chestPos);
+            require(countContainerItem(chest, Items.STICK) == 62,
+                    "live planner did not place the surplus into the real home chest");
+            require(profile.lastAction.contains("stored"),
+                    "live planner did not report the warehouse transfer: " + profile.lastAction);
 
-        // When the home container is not loaded, surplus goes to the persistent virtual
-        // ledger. Once a real chest exists again, that exact stock is materialized into it.
-        level.setBlock(chestPos, Blocks.AIR.defaultBlockState(), 3);
-        profile.addItem("minecraft:gravel", 64);
-        require(NpcSettlementStorage.depositSurplus(level, data, profile) == 32,
-                "unloaded-home storage did not accept the bounded virtual surplus");
-        require(profile.storageInventory.getOrDefault("minecraft:gravel", 0) == 32,
-                "virtual warehouse ledger did not retain the deposited cobblestone");
-        level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
-        require(NpcSettlementStorage.materializeVirtualStock(level, data, profile) == 32,
-                "virtual warehouse stock did not materialize into the loaded chest");
-        chest = (net.minecraft.world.Container) level.getBlockEntity(chestPos);
-        require(countContainerItem(chest, Items.GRAVEL) == 32
-                        && profile.storageInventory.getOrDefault("minecraft:gravel", 0) == 0,
-                "warehouse materialization duplicated or lost the gravel stock");
+            // With the home container absent, iron ingots go to the offline ledger using
+            // their fixed eight-item profession/build reserve; a loaded chest later restores them.
+            level.setBlock(chestPos, Blocks.AIR.defaultBlockState(), 3);
+            profile.addItem("minecraft:iron_ingot", 64);
+            int virtualDeposited = NpcSettlementStorage.depositSurplus(level, data, profile);
+            require(virtualDeposited == 56,
+                    "unloaded-home storage did not accept the bounded virtual surplus: moved="
+                            + virtualDeposited + ", ironInInventory="
+                            + profile.countItem("minecraft:iron_ingot") + ", ledger="
+                            + profile.storageInventory.getOrDefault("minecraft:iron_ingot", 0));
+            require(profile.storageInventory.getOrDefault("minecraft:iron_ingot", 0) == 56,
+                    "virtual warehouse ledger did not retain the deposited iron ingots");
+            level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
+            require(NpcSettlementStorage.materializeVirtualStock(level, data, profile) == 56,
+                    "virtual warehouse stock did not materialize into the loaded chest");
+            chest = (net.minecraft.world.Container) level.getBlockEntity(chestPos);
+            require(countContainerItem(chest, Items.IRON_INGOT) == 56
+                            && profile.storageInventory.getOrDefault("minecraft:iron_ingot", 0) == 0,
+                    "warehouse materialization duplicated or lost the iron ingot stock");
 
-        // A partially stocked real chest must not hide the rest of the virtual reserve.
-        chest.setItem(1, new ItemStack(Items.BREAD, 1));
-        profile.storageInventory.put("minecraft:bread", 5);
-        profile.profession = "hunter";
-        profile.hunger = 35;
-        require(NpcSettlementStorage.hasFoodAvailable(level, data, profile),
-                "hunter did not see food in its loaded/virtual shared stock");
-        require(NpcSettlementStorage.withdrawNeeded(level, data, profile) == 6,
-                "warehouse did not combine physical and virtual bread to satisfy the hunter's reserve");
-        require(profile.countItem("minecraft:bread") == 6
-                        && profile.storageInventory.getOrDefault("minecraft:bread", 0) == 0
-                        && chest.getItem(1).isEmpty(),
-                "warehouse withdrawal left an inconsistent physical/virtual bread balance");
+            // One real bread plus five offline bread must satisfy the hunter's six-item reserve.
+            chest.setItem(1, new ItemStack(Items.BREAD, 1));
+            profile.storageInventory.put("minecraft:bread", 5);
+            profile.profession = "hunter";
+            profile.hunger = 35;
+            require(NpcSettlementStorage.hasFoodAvailable(level, data, profile),
+                    "hunter did not see food in its loaded/virtual shared stock");
+            require(NpcSettlementStorage.withdrawNeeded(level, data, profile) == 6,
+                    "warehouse did not combine physical and virtual bread to satisfy the hunter's reserve");
+            require(profile.countItem("minecraft:bread") == 6
+                            && profile.storageInventory.getOrDefault("minecraft:bread", 0) == 0
+                            && chest.getItem(1).isEmpty(),
+                    "warehouse withdrawal left an inconsistent physical/virtual bread balance");
 
-        // A later unload/reload cycle can materialize additional stock without losing it.
-        profile.storageInventory.put("minecraft:bread", 3);
-        require(NpcSettlementStorage.materializeVirtualStock(level, data, profile) == 3,
-                "later virtual stock did not materialize after the first withdrawal");
-        require(countContainerItem(chest, Items.BREAD) == 3
-                        && profile.storageInventory.getOrDefault("minecraft:bread", 0) == 0,
-                "later warehouse materialization duplicated or lost food");
-
-        npc.discard();
-        data.profiles.remove(profile.uuid);
-        data.changed();
-        helper.succeed();
+            // A later unload/reload cycle can materialize additional stock without losing it.
+            profile.storageInventory.put("minecraft:bread", 3);
+            require(NpcSettlementStorage.materializeVirtualStock(level, data, profile) == 3,
+                    "later virtual stock did not materialize after the first withdrawal");
+            require(countContainerItem(chest, Items.BREAD) == 3
+                            && profile.storageInventory.getOrDefault("minecraft:bread", 0) == 0,
+                    "later warehouse materialization duplicated or lost food");
+            helper.succeed();
+        } finally {
+            npc.discard();
+            data.profiles.remove(npcId);
+            data.changed();
+            releaseGameTestArea(level, forcedChunks);
+        }
     }
 
     private static void verifyCombatExcludesBackgroundJobs(GameTestHelper helper) {
@@ -5488,6 +5583,29 @@ public final class ModGameTests {
     private static long gameTestFixtureCount(SmartPlayersSavedData data) {
         return data == null ? 0L : data.profiles.values().stream()
                 .filter(ModGameTests::isGameTestFixtureProfile).count();
+    }
+
+    private static int[] forceGameTestArea(ServerLevel level, BlockPos center) {
+        int minChunkX = (center.getX() >> 4) - 1;
+        int maxChunkX = (center.getX() >> 4) + 1;
+        int minChunkZ = (center.getZ() >> 4) - 1;
+        int maxChunkZ = (center.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+                level.getChunkAt(new ChunkPos(cx, cz).getWorldPosition());
+            }
+        }
+        return new int[]{minChunkX, maxChunkX, minChunkZ, maxChunkZ};
+    }
+
+    private static void releaseGameTestArea(ServerLevel level, int[] chunks) {
+        if (level == null || chunks == null || chunks.length != 4) return;
+        for (int cx = chunks[0]; cx <= chunks[1]; cx++) {
+            for (int cz = chunks[2]; cz <= chunks[3]; cz++) {
+                level.setChunkForced(cx, cz, false);
+            }
+        }
     }
 
     private static int countContainerItem(net.minecraft.world.Container container,
