@@ -3297,7 +3297,7 @@ public final class ModGameTests {
         closestDistance[0] = Math.min(closestDistance[0], distance);
 
         if (profile.countItem("minecraft:oak_log") > 0
-                || !level.getBlockState(trunk).is(BlockTags.LOGS)) {
+                || !level.getBlockState(trunk).is(Blocks.OAK_LOG)) {
             require(closestDistance[0] <= 3.0D,
                     "tree was harvested without the NPC physically approaching it; closestDistanceSquared="
                             + closestDistance[0]);
