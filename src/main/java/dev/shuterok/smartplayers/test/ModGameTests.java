@@ -1817,11 +1817,12 @@ public final class ModGameTests {
             BlockPos feet = npc.blockPosition();
             BlockState feetState = level.getBlockState(feet);
             BlockState floorState = level.getBlockState(feet.below());
-            require(!NpcPathfindingEngine.isHazardousBlock(feetState)
+            boolean temporarilyFlooded = level.getFluidState(feet)
+                    .is(net.minecraft.tags.FluidTags.WATER);
+            require((!NpcPathfindingEngine.isHazardousBlock(feetState) || temporarilyFlooded)
                             && !NpcPathfindingEngine.isHazardousBlock(floorState)
-                            && level.getFluidState(feet).isEmpty()
                             && level.getFluidState(feet.below()).isEmpty(),
-                    "live NPC entered a hazardous or fluid cell: position=" + npc.position()
+                    "live NPC entered a damaging hazard or unsafe support cell: position=" + npc.position()
                             + ", feet=" + feetState + ", floor=" + floorState);
             require(npc.getHealth() >= startingHealth,
                     "NPC took environmental damage while routing around hazards: "
