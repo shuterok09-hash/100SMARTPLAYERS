@@ -161,15 +161,16 @@ public final class NpcHouseBuilder {
             return false;
         }
 
+        String siteBiome = profile.biomeId;
         if (previousTier == 0) {
-            String siteBiome = level.getBiome(site).unwrapKey()
+            siteBiome = level.getBiome(site).unwrapKey()
                     .map(key -> key.identifier().toString()).orElse(profile.biomeId);
             profile.homeArchitecture = NpcHouseArchitecture.forBiome(siteBiome).id();
         } else {
             profile.homeArchitecture = resolveArchitecture(profile, false);
         }
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
-                ? chooseWoodStyle(profile) : profile.homeStyle;
+                ? chooseWoodStyle(profile, siteBiome) : profile.homeStyle;
         String stoneStyle = nextTier >= 2 ? chooseStoneStyle(profile)
                 : (profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
                     ? chooseStoneStyle(profile) : profile.homeStoneStyle);
@@ -555,7 +556,11 @@ public final class NpcHouseBuilder {
     }
 
     private static String chooseWoodStyle(NpcProfile profile) {
-        String biomeLog = NpcBiomeResources.logForBiome(profile.biomeId);
+        return chooseWoodStyle(profile, profile.biomeId);
+    }
+
+    private static String chooseWoodStyle(NpcProfile profile, String biomeId) {
+        String biomeLog = NpcBiomeResources.logForBiome(biomeId);
         if (!biomeLog.isBlank() && profile.countItem(biomeLog) > 0) {
             String path = biomeLog.substring(biomeLog.indexOf(':') + 1);
             String suffix = path.endsWith("_log") ? "_log" : "_stem";
