@@ -261,7 +261,9 @@ public final class LiveNpcBrain {
                 && level.hasChunkAt(stableWork) && NpcStableManager.canWork(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
-                new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
+                new NpcTaskPlanner.Candidate("food", needsFood
+                        ? (profile.hunger <= 20 || (profile.hunger <= 35 && profile.totalFood() == 0) ? 160 : 92)
+                        : -1),
                 new NpcTaskPlanner.Candidate("nether_expedition",
                         NpcNetherExpedition.needsExecution(level, profile) ? 138 : -1),
                 new NpcTaskPlanner.Candidate("construction",
