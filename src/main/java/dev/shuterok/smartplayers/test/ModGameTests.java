@@ -610,7 +610,7 @@ public final class ModGameTests {
             require(activeAttacker != null, "active hostile attacker could not be created");
             activeAttacker.setNoAi(true);
             activeAttacker.setPersistenceRequired();
-            activeAttacker.snapTo(origin.getX() + 10.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+            activeAttacker.snapTo(origin.getX() + 6.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
             require(level.addFreshEntity(activeAttacker), "server rejected active hostile attacker");
             fixtures.add(activeAttacker);
             activeAttacker.setTarget(npc);
@@ -793,7 +793,7 @@ public final class ModGameTests {
                 level.getChunkAt(new ChunkPos(cx, cz).getWorldPosition());
             }
         }
-        for (int dx = -8; dx <= 12; dx++) {
+        for (int dx = -8; dx <= 22; dx++) {
             for (int dz = -8; dz <= 8; dz++) {
                 level.setBlock(origin.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 3);
                 level.setBlock(origin.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), 3);
@@ -828,7 +828,7 @@ public final class ModGameTests {
         require(level.addFreshEntity(shooter), "server rejected projectile-evasion shooter");
 
         Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
-        arrow.setPos(origin.getX() + 6.5D, origin.getY() + 1.35D, origin.getZ() + 0.5D);
+        arrow.setPos(origin.getX() + 14.5D, origin.getY() + 1.35D, origin.getZ() + 0.5D);
         arrow.setOwner(shooter);
         arrow.setNoGravity(true);
         arrow.setDeltaMovement(-1.0D, 0.0D, 0.0D);
@@ -871,7 +871,7 @@ public final class ModGameTests {
                 require(dodge != null, "SBL detected the projectile but the NPC did not choose an evasive route");
                 require(Math.abs(dodge.getZ() - npc.blockPosition().getZ()) >= 1,
                         "NPC chose a route that did not move laterally away from the arrow line: " + dodge);
-                helper.runAfterDelay(6, () -> {
+                helper.runAfterDelay(16, () -> {
                     try {
                         require(npc.getHealth() >= startingHealth,
                                 "NPC took damage despite the projectile-evasion route: "
