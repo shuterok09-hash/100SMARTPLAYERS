@@ -117,6 +117,10 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SIMULATION_SOAK =
             TEST_FUNCTIONS.register("npc_100_profile_survival_soak", () -> ModGameTests::verifySimulationSoak);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_SURVIVAL =
+            TEST_FUNCTIONS.register("npc_live_starvation_and_food_rescue",
+                    () -> ModGameTests::verifyLiveStarvationAndFoodRescue);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DEATH_RESPAWN =
             TEST_FUNCTIONS.register("npc_death_respawn_recovery", () -> ModGameTests::verifyDeathRespawnRecovery);
 
@@ -240,6 +244,8 @@ public final class ModGameTests {
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
+
+        registerTest(event, "npc_live_starvation_and_food_rescue", LIVE_SURVIVAL, data);
 
         TestData<Holder<TestEnvironmentDefinition<?>>> simulationSoakData = new TestData<>(
                 environment, Identifier.withDefaultNamespace("empty"), 12_500, 0, true
@@ -2956,6 +2962,134 @@ public final class ModGameTests {
         });
     }
 
+
+    /**
+     * Exercises the real live-brain survival path for two independent NPCs:
+     * one takes starvation damage while another eats its own food and recovers.
+     */
+    private static void verifyLiveStarvationAndFoodRescue(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(900, 64, 900);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+
+        for (int x = 900; x <= 908; x++) {
+            for (int z = 900; z <= 904; z++) {
+                level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 65, z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 66, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        long initialTick = level.getGameTime();
+        SmartPlayerEntity starvingNpc = createSurvivalTestNpc(
+                level, data, new BlockPos(902, 65, 902), "Starving Test NPC");
+        SmartPlayerEntity fedNpc = createSurvivalTestNpc(
+                level, data, new BlockPos(906, 65, 902), "Fed Test NPC");
+        require(starvingNpc != null && fedNpc != null,
+                "could not create both live survival-test NPCs");
+
+        NpcProfile starving = data.profile(starvingNpc.getUUID().toString());
+        NpcProfile fed = data.profile(fedNpc.getUUID().toString());
+        require(starving != null && fed != null && starving != fed,
+                "live survival-test entities did not resolve to separate profiles");
+        starving.homeBuilt = true;
+        starving.homeFurnished = true;
+        starving.hunger = 100;
+        starving.health = 10.0F;
+        starvingNpc.setHealth(10.0F);
+        starving.foodClockInitialized = true;
+        starving.lastFoodTick = initialTick;
+
+        fed.homeBuilt = true;
+        fed.homeFurnished = true;
+        fed.hunger = 100;
+        fed.health = 10.0F;
+        fedNpc.setHealth(10.0F);
+        fed.foodClockInitialized = true;
+        fed.lastFoodTick = initialTick;
+        fed.addItem("minecraft:bread", 1);
+
+        helper.runAfterDelay(1, () -> {
+            long now = level.getGameTime();
+            // Set the starvation deadline at the callback, immediately before running
+            // the authoritative brain, so an earlier automatic entity tick cannot
+            // consume the assertion's one-damage interval.
+            starving.hunger = 0;
+            starving.lastFoodTick = now;
+            starving.lastStarvationTick = now - NpcSurvivalNeeds.STARVATION_INTERVAL_TICKS;
+            fed.hunger = 0;
+            fed.lastFoodTick = now;
+            fed.lastStarvationTick = now - NpcSurvivalNeeds.STARVATION_INTERVAL_TICKS;
+
+            LiveNpcBrain.tick(starvingNpc);
+            LiveNpcBrain.tick(fedNpc);
+
+            require(starvingNpc.getHealth() < 10.0F && starving.health == starvingNpc.getHealth(),
+                    "live NPC did not receive and persist starvation damage: entityHealth="
+                            + starvingNpc.getHealth() + ", profileHealth=" + starving.health
+                            + ", hunger=" + starving.hunger
+                            + ", lastStarvationTick=" + starving.lastStarvationTick);
+            require(starving.hunger == 0,
+                    "starving NPC hunger unexpectedly increased without food");
+            require(fed.countItem("minecraft:bread") == 0 && fed.hunger > 0,
+                    "fed NPC failed to consume its own bread: hunger=" + fed.hunger
+                            + ", inventory=" + fed.inventory);
+            require(fedNpc.getHealth() > 10.0F && fed.health == fedNpc.getHealth(),
+                    "eating did not heal the live entity and sync profile health: entityHealth="
+                            + fedNpc.getHealth() + ", profileHealth=" + fed.health);
+            require(fed.lastStarvationTick < 0L,
+                    "eating did not reset the starvation clock for the fed NPC");
+            require(starving.countItem("minecraft:bread") == 0,
+                    "the starving NPC consumed another NPC's private food inventory");
+
+            starvingNpc.discard();
+            fedNpc.discard();
+            data.profiles.remove(starving.uuid);
+            data.profiles.remove(fed.uuid);
+            data.changed();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+            helper.succeed();
+        });
+    }
+
+    private static SmartPlayerEntity createSurvivalTestNpc(ServerLevel level,
+                                                            SmartPlayersSavedData data,
+                                                            BlockPos feet, String name) {
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) return null;
+        String id = UUID.randomUUID().toString();
+        npc.setUUID(UUID.fromString(id));
+        npc.initializeProfile(name, -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setNoAi(true);
+        npc.snapTo(feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+
+        NpcProfile profile = new NpcProfile(id, name, -1, feet.getX(), feet.getY(), feet.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "lumberjack";
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.homeX = feet.getX();
+        profile.homeY = feet.getY() - 1;
+        profile.homeZ = feet.getZ();
+        data.profiles.put(profile.uuid, profile);
+        require(level.addFreshEntity(npc), "server rejected live survival-test NPC " + name);
+        return npc;
+    }
 
     /**
      * Full world-backed death recovery: death snapshot -> NBT save/load -> timed respawn ->
