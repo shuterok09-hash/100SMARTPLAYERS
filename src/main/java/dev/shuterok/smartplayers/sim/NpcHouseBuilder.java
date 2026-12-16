@@ -152,7 +152,7 @@ public final class NpcHouseBuilder {
         int centerX = previousTier == 0 ? current.getX() : profile.homeX;
         int centerZ = previousTier == 0 ? current.getZ() : profile.homeZ;
         int minRadius = previousTier == 0 ? 0
-                : footprintRadius(previousTier) + footprintRadius(nextTier) + 2;
+                : footprintRadius(previousTier) + footprintRadius(nextTier) + 4;
         BlockPos site = findSite(level, centerX, current.getY(), centerZ,
                 nextTier, minRadius, minRadius + MAX_SITE_RADIUS, profile.uuid);
         if (site == null) {
@@ -227,7 +227,7 @@ public final class NpcHouseBuilder {
 
     private static BlockPos virtualSite(NpcProfile profile, int previousTier, int nextTier) {
         if (previousTier <= 0) return new BlockPos(profile.x, profile.y - 1, profile.z);
-        int distance = footprintRadius(previousTier) + footprintRadius(nextTier) + 3;
+        int distance = footprintRadius(previousTier) + footprintRadius(nextTier) + 4;
         int direction = Math.floorMod((profile.uuid == null ? 0 : profile.uuid.hashCode()) + nextTier, 4);
         int dx = direction == 0 ? distance : direction == 2 ? -distance : 0;
         int dz = direction == 1 ? distance : direction == 3 ? -distance : 0;
