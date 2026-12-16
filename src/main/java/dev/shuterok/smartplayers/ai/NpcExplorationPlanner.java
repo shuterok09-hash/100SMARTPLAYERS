@@ -218,9 +218,7 @@ public final class NpcExplorationPlanner {
                             && state.getValue(SweetBerryBushBlock.AGE) >= 2) food++;
                     if (state.getBlock() instanceof CropBlock crop
                             && state.getValue(CropBlock.AGE) >= crop.getMaxAge()) food++;
-                    if (state.is(Blocks.LAVA) || state.is(Blocks.MAGMA_BLOCK)
-                            || state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)
-                            || state.is(Blocks.CACTUS) || state.is(Blocks.POWDER_SNOW)) hazards++;
+                    if (NpcPathfindingEngine.isHazardousBlock(state)) hazards++;
                 }
                 // Shallow underground scan samples already-loaded cave/ore layers.
                 // Do not request chunks; only score ore that is actually in loaded terrain.
@@ -250,14 +248,15 @@ public final class NpcExplorationPlanner {
     private static boolean safeStand(ServerLevel level, BlockPos feet) {
         if (!level.hasChunkAt(feet) || !level.hasChunkAt(feet.above())
                 || !level.hasChunkAt(feet.below())) return false;
-        if (!level.getBlockState(feet).isAir() || !level.getBlockState(feet.above()).isAir()
-                || !level.getFluidState(feet).isEmpty()) return false;
+        var feetState = level.getBlockState(feet);
+        var headState = level.getBlockState(feet.above());
+        if (!feetState.isAir() || !headState.isAir()
+                || !level.getFluidState(feet).isEmpty()
+                || NpcPathfindingEngine.isHazardousBlock(feetState)
+                || NpcPathfindingEngine.isHazardousBlock(headState)) return false;
         var floor = level.getBlockState(feet.below());
         if (floor.isAir() || !level.getFluidState(feet.below()).isEmpty()) return false;
-        return !floor.is(Blocks.MAGMA_BLOCK) && !floor.is(Blocks.CAMPFIRE)
-                && !floor.is(Blocks.SOUL_CAMPFIRE) && !floor.is(Blocks.CACTUS)
-                && !floor.is(Blocks.POWDER_SNOW) && !floor.is(Blocks.FIRE)
-                && !floor.is(Blocks.LAVA);
+        return !NpcPathfindingEngine.isHazardousBlock(floor);
     }
 
     /** Off-screen NPCs deliberately travel toward a better biome/region instead of jittering. */

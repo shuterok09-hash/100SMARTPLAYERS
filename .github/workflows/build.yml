@@ -1,8 +1,12 @@
 name: Build 100 Smart Players
+# Keep the Baritone-inspired navigation regression suite on every validation push.
+# Live route-following tests verify movement through environmental hazards, not just path previews.
+# Revalidate the live navigation-cell safety API on this revision.
+# Run the dynamic-water escape and navigation regression suite on this head.
 
 on:
   push:
-    branches: [ main, ai-navigation-strategy-upgrade, remaining-tactical-storage-tests ]
+    branches: [ main, ai-navigation-strategy-upgrade, remaining-tactical-storage-tests, baritone-navigation-validation ]
   pull_request:
     branches: [ main, remaining-tactical-storage-tests ]
   workflow_dispatch:

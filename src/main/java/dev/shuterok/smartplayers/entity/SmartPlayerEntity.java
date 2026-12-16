@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.entity;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -47,6 +48,10 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
     private int navigationWorkTicks;
     private String lastNavigationFailure = "";
     private long lastSmartBrainTick = Long.MIN_VALUE;
+    // Persistent one-cell route-recovery target used only when vanilla cannot create
+    // a path for a world-validated adjacent A* step.
+    private BlockPos validatedNavigationTarget;
+    private double validatedNavigationSpeed = 1.0D;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -113,6 +118,7 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
     @Override
     public void tick() {
         super.tick();
+        continueValidatedNavigation();
         // Some custom entity categories do not receive Mob's normal server AI callback.
         // SmartBrainLib marks its own per-entity tick from the CORE reflex; only provide
         // a fallback brain tick when the automatic Mob mixin did not run it this tick.
@@ -139,7 +145,7 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         }
         // Spread the 100 live brains across the ten-tick cadence instead of making
         // every NPC request path searches on the same server tick.
-        if (!this.level().isClientSide()
+        if (!this.level().isClientSide() && !this.isNoAi()
                 && Math.floorMod(this.level().getGameTime()
                 + this.getUUID().getLeastSignificantBits(), 10L) == 0L) {
             LiveNpcBrain.tick(this);
@@ -292,8 +298,66 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         BlockPos next = goal == null ? null : goal.immutable();
         if (pathfindingGoal == null ? next != null : !pathfindingGoal.equals(next)) {
             pathfindingGoal = next;
+            clearValidatedNavigationTarget();
             setNavigationWatchTarget(next);
             resetNavigationWork();
+        }
+    }
+
+    /** Starts a persistent MoveControl target for one adjacent edge already validated by A*. */
+    public void setValidatedNavigationTarget(BlockPos target, double speed) {
+        this.validatedNavigationTarget = target == null ? null : target.immutable();
+        this.validatedNavigationSpeed = Math.max(0.1D, Math.min(2.0D, speed));
+    }
+
+    public void clearValidatedNavigationTarget() {
+        this.validatedNavigationTarget = null;
+    }
+
+    private void continueValidatedNavigation() {
+        if (this.level().isClientSide() || validatedNavigationTarget == null) return;
+        // A newly accepted vanilla path is authoritative; never fight it with the fallback.
+        net.minecraft.world.level.pathfinder.Path path = this.getNavigation().getPath();
+        if (path != null && !this.getNavigation().isDone()) {
+            clearValidatedNavigationTarget();
+            return;
+        }
+        BlockPos target = validatedNavigationTarget;
+        if (!(this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel)
+                || !NpcPathfindingEngine.isSafeNavigationStep(serverLevel, target)) {
+            // Terrain can change after A* planned this edge (for example flowing water,
+            // a newly placed block or a fire update). Drop the stale destination immediately;
+            // keep the NPC free to step out of a cell that became unsafe around it.
+            clearValidatedNavigationTarget();
+            return;
+        }
+        double dx = target.getX() + 0.5D - this.getX();
+        double dz = target.getZ() + 0.5D - this.getZ();
+        double dy = target.getY() - this.getY();
+        double horizontalDistance = Math.sqrt(dx * dx + dz * dz);
+        if (horizontalDistance <= 0.18D && Math.abs(dy) <= 0.65D) {
+            clearValidatedNavigationTarget();
+            return;
+        }
+
+        // SMART_PLAYER uses MobCategory.MISC so it does not participate in normal
+        // mob-spawn/cap accounting. In this category its MoveControl operation is not
+        // guaranteed to be serviced by the ordinary mob AI step. Apply only the
+        // already-validated adjacent horizontal correction through Entity.move(),
+        // which still performs Minecraft's collision resolution every server tick.
+        if (horizontalDistance > 1.0E-4D) {
+            double stepLength = Math.min(0.12D * validatedNavigationSpeed, horizontalDistance);
+            double moveX = dx / horizontalDistance * stepLength;
+            double moveZ = dz / horizontalDistance * stepLength;
+            net.minecraft.world.phys.Vec3 movement =
+                    new net.minecraft.world.phys.Vec3(moveX, 0.0D, moveZ);
+            if (this.level().noCollision(this, this.getBoundingBox().move(movement))) {
+                this.move(net.minecraft.world.entity.MoverType.SELF, movement);
+            } else {
+                // A new obstruction invalidates this one-cell fallback. The brain will
+                // run A* again and select another adjacent edge rather than pushing through.
+                clearValidatedNavigationTarget();
+            }
         }
     }
 
