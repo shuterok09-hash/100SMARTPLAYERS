@@ -1863,6 +1863,7 @@ public final class ModGameTests {
         NpcProfile profile = new NpcProfile("10000000-0000-0000-0000-000000000844",
                 "Retarget Route", -1, origin.getX(), origin.getY(), origin.getZ());
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
         require(level.addFreshEntity(npc), "server rejected navigation-retarget NPC");
 
         BlockPos firstGoal = origin.offset(8, 0, 0);
@@ -1886,11 +1887,11 @@ public final class ModGameTests {
 
         double startX = npc.getX();
         double startZ = npc.getZ();
-        helper.runAfterDelay(14, () -> {
+        helper.runAfterDelay(20, () -> {
             try {
                 require(npc.isAlive() && !npc.isRemoved(),
                         "NPC was removed before the retargeted movement could execute");
-                require(npc.getZ() > startZ + 0.08D,
+                require(npc.getZ() > startZ + 0.12D,
                         "accepted retarget did not produce physical movement toward the new northward goal: "
                                 + "start=(" + startX + "," + startZ + "), current=" + npc.position()
                                 + ", action=" + profile.lastAction);
