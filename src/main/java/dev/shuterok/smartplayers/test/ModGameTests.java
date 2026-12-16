@@ -4200,6 +4200,20 @@ public final class ModGameTests {
         data.changed();
         require(level.addFreshEntity(npc), "server rejected combat/farm test NPC");
 
+        // Explicit stay is stronger than routine farm work and cancels any abandoned
+        // tree-harvest queue instead of allowing a background job to keep running.
+        profile.commandMode = "stay";
+        profile.treeHarvestActive = true;
+        profile.treeHarvestDimensionId = level.dimension().identifier().toString();
+        profile.treeHarvestQueue.add(base.offset(3, 1, 0).asLong());
+        LiveNpcBrain.tick(npc);
+        require(level.getBlockState(crop).getValue(CropBlock.AGE) == CropBlock.MAX_AGE
+                        && profile.countItem("minecraft:wheat") == 0,
+                "explicit stay command did not pre-empt background farm work");
+        require(!profile.treeHarvestActive && profile.treeHarvestQueue.isEmpty(),
+                "explicit stay command did not cancel the old tree-harvest work order");
+        profile.commandMode = "autonomous";
+
         net.minecraft.world.entity.monster.Monster zombie =
                 (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
                         .getValue(Identifier.parse("minecraft:zombie"))
