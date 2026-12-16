@@ -4243,8 +4243,21 @@ public final class ModGameTests {
         npc.setTarget(null);
         profile.lastFarmWorkTick = level.getGameTime() - 100L;
         LiveNpcBrain.tick(npc);
+        BlockPos expectedFarmWork = NpcFarming.workPosition(profile);
+        require(NpcFarming.workDue(level, profile),
+                "farm work was not due after combat ended; lastFarmWorkTick="
+                        + profile.lastFarmWorkTick + ", now=" + level.getGameTime()
+                        + ", farmstead=" + profile.structureSites.get("farmstead"));
         require(profile.countItem("minecraft:wheat") > 0,
-                "farm work did not resume after combat ended");
+                "farm work did not resume after combat ended; activeTask=" + profile.activeTask
+                        + ", lastAction=" + profile.lastAction
+                        + ", farmWork=" + expectedFarmWork
+                        + ", distanceSquared=" + npc.distanceToSqr(
+                                expectedFarmWork.getX() + 0.5D, expectedFarmWork.getY(),
+                                expectedFarmWork.getZ() + 0.5D)
+                        + ", farmScore=" + NpcGoalScorer.score(profile, "farm_work", 68)
+                        + ", strategicScore=" + NpcGoalScorer.score(
+                                profile, "strategic_progression", 78));
         require(level.getBlockState(crop).is(Blocks.WHEAT)
                         && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
                 "farm did not replant after combat ended");
