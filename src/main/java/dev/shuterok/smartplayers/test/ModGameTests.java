@@ -600,14 +600,14 @@ public final class ModGameTests {
         require(busyTarget.getTarget() == victim,
                 "test fixture did not establish the already-engaged hostile relationship");
 
-        LivingEntity selectedWithoutIncumbent = LiveNpcBrain.previewBestCombatTargetForTesting(
+        net.minecraft.world.entity.LivingEntity selectedWithoutIncumbent = LiveNpcBrain.previewBestCombatTargetForTesting(
                 level, npc, profile, data, null);
         require(selectedWithoutIncumbent == activeAttacker,
                 "NPC chose a nearby idle mob instead of the farther enemy already attacking it; selected="
                         + (selectedWithoutIncumbent == null ? "none" : selectedWithoutIncumbent.getName().getString()));
 
         npc.setTarget(nearbyIdle);
-        LivingEntity selectedWithIncumbent = LiveNpcBrain.previewBestCombatTargetForTesting(
+        net.minecraft.world.entity.LivingEntity selectedWithIncumbent = LiveNpcBrain.previewBestCombatTargetForTesting(
                 level, npc, profile, data, nearbyIdle);
         require(selectedWithIncumbent == activeAttacker,
                 "direct attacker did not override the NPC's low-urgency incumbent target");
