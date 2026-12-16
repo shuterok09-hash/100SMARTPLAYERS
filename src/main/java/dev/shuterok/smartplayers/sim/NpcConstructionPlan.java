@@ -84,7 +84,8 @@ final class NpcConstructionPlan {
         if (tier >= 2) {
             BlockPos porch = base.offset(0, 0, radius + 1);
             int porchSpan = tier >= 4 ? 2 : 1;
-            int canopyY = height;
+            // Keep at least two full blocks of headroom under the porch canopy.
+            int canopyY = height + 1;
             for (int dx = -porchSpan; dx <= porchSpan; dx++) {
                 put(blocks, porch.offset(dx, 0, 0), foundation);
                 if (Math.abs(dx) == porchSpan) {
@@ -98,7 +99,7 @@ final class NpcConstructionPlan {
         if (tier >= 3) {
             int back = -radius + 1;
             int roofLine = architecture.roof() == NpcHouseArchitecture.Roof.GABLE
-                    ? NpcRoofGeometry.roofY(radius, height, back) : height + 2;
+                    ? NpcRoofGeometry.roofY(radius, height, back) : height + 1;
             for (int dy = roofLine + 1; dy <= roofLine + 3; dy++) {
                 put(blocks, base.offset(radius - 1, dy, back), accent);
             }
