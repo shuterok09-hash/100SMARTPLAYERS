@@ -77,11 +77,11 @@ public final class NpcTreeHarvestSession {
         if (logs.isEmpty()) return false;
         // Work from the lowest remaining course upward, clearing multi-block trunks
         // before upper branches. Within a course, use a stable root-relative order.
-        logs.sort(Comparator.comparingInt(BlockPos::getY)
-                .thenComparingLong(pos -> pos.distToCenterSqr(root.getX() + 0.5D,
-                        root.getY() + 0.5D, root.getZ() + 0.5D))
-                .thenComparingInt(BlockPos::getX)
-                .thenComparingInt(BlockPos::getZ));
+        logs.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY())
+                .thenComparingLong((BlockPos pos) -> pos.distToCenterSqr(
+                        root.getX() + 0.5D, root.getY() + 0.5D, root.getZ() + 0.5D))
+                .thenComparingInt((BlockPos pos) -> pos.getX())
+                .thenComparingInt((BlockPos pos) -> pos.getZ()));
 
         profile.treeHarvestRootX = root.getX();
         profile.treeHarvestRootY = root.getY();
