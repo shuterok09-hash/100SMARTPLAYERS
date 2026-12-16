@@ -36,14 +36,19 @@ class NpcCombatTacticsTest {
     @Test
     void flankSideIsPersonalStableAndIndependentOfGroupMembership() {
         NpcProfile first = new NpcProfile("archer-alpha", "Alpha", 2, 0, 64, 0);
-        NpcProfile second = new NpcProfile("archer-beta", "Beta", 2, 0, 64, 0);
+        NpcProfile second = new NpcProfile(
+                "11111111-1111-1111-1111-111111111111", "Beta", 2, 0, 64, 0);
         int firstSign = NpcCombatTactics.initialFlankSign(first);
+        int secondSign = NpcCombatTactics.initialFlankSign(second);
 
         assertEquals(firstSign, NpcCombatTactics.initialFlankSign(first));
         assertEquals(NpcIndividualStrategy.traits(first).explorationDrive() >= 50 ? 1 : -1,
                 firstSign);
-        assertTrue(NpcCombatTactics.initialFlankSign(second) == 1
-                || NpcCombatTactics.initialFlankSign(second) == -1);
+        assertNotEquals(firstSign, secondSign,
+                "two identities in the same social group must be able to choose different flanks");
+        assertNotEquals(NpcCombatTactics.preferredRangedDistance(first),
+                NpcCombatTactics.preferredRangedDistance(second),
+                "ranged distance must come from the individual profile, not group membership");
         assertNotEquals(0, firstSign);
     }
 }
