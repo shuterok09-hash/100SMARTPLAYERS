@@ -56,6 +56,17 @@ final class NpcRoofGeometry {
         return List.copyOf(result);
     }
 
+    /** Stair FACING points toward the raised/full-block side, which must face the ridge. */
+    static net.minecraft.core.Direction stairFacing(Part part) {
+        return switch (part) {
+            // On the north side the ridge is south; on the south side it is north.
+            case NORTH_SLOPE -> net.minecraft.core.Direction.SOUTH;
+            case SOUTH_SLOPE -> net.minecraft.core.Direction.NORTH;
+            case GABLE_WALL, RIDGE -> throw new IllegalArgumentException(
+                    "A solid roof cell does not have a stair facing: " + part);
+        };
+    }
+
     static int roofY(int radius, int wallHeight, int z) {
         return wallHeight + 1 + radius - Math.abs(z);
     }
