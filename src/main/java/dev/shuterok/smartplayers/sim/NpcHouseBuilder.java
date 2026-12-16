@@ -416,7 +416,7 @@ public final class NpcHouseBuilder {
         BlockState gable = planks.defaultBlockState();
         for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.gable(radius, wallHeight)) {
             BlockState state = switch (cell.part()) {
-                case GABLE_WALL, RIDGE -> gable;
+                case GABLE_WALL, RIDGE, FLAT_DECK, PARAPET -> gable;
                 case NORTH_SLOPE, SOUTH_SLOPE -> stairs.defaultBlockState()
                         .setValue(StairBlock.FACING, NpcRoofGeometry.stairFacing(cell.part()));
             };
