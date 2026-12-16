@@ -25,12 +25,20 @@ public final class NpcCombatEnvironmentTactics {
     private static final String POSITION_OPPONENT = "combat_environment_opponent";
     private static final String NEXT_POSITION_TICK = "combat_environment_next_tick";
     private static final long POSITION_INTERVAL_TICKS = 36L;
+    private static final String PEEK_COVER = "combat_environment_peek_cover";
+    private static final String PEEK_POSITION = "combat_environment_peek_position";
+    private static final String PEEK_PHASE = "combat_environment_peek_phase";
+    private static final String PEEK_OPPONENT = "combat_environment_peek_opponent";
+    private static final String PEEK_UNTIL = "combat_environment_peek_until";
+    private static final String PEEK_NEXT_TICK = "combat_environment_peek_next_tick";
+    private static final long PEEK_EXPOSE_TICKS = 12L;
+    private static final long PEEK_COOLDOWN_TICKS = 24L;
 
     private NpcCombatEnvironmentTactics() {
     }
 
     public enum Maneuver {
-        COVER, HIGH_GROUND, CORNER_RETREAT, FLANK
+        COVER, HIGH_GROUND, CORNER_RETREAT, FLANK, PEEK
     }
 
     public record Candidate(Maneuver maneuver, int elevationAboveTarget,
@@ -67,10 +75,12 @@ public final class NpcCombatEnvironmentTactics {
                     : -7.0D;
             case FLANK -> score += targetBlocking ? 25.0D
                     : (hasBow ? 8.0D : 10.0D) + exploration * 0.025D;
+            case PEEK -> score += hasBow ? 17.0D + (100 - risk) * 0.04D : -12.0D;
         }
 
         if (targetRanged && candidate.maneuver() != Maneuver.COVER
-                && candidate.maneuver() != Maneuver.CORNER_RETREAT) score -= 7.0D;
+                && candidate.maneuver() != Maneuver.CORNER_RETREAT
+                && candidate.maneuver() != Maneuver.PEEK) score -= 7.0D;
         if (targetBlocking && candidate.maneuver() != Maneuver.FLANK) score -= 12.0D;
         if (candidate.targetDistance() < 2.8D) score -= 12.0D;
         return score;
@@ -80,7 +90,13 @@ public final class NpcCombatEnvironmentTactics {
     public static CombatPosition previewCombatPosition(ServerLevel level, SmartPlayerEntity npc,
                                                         NpcProfile profile, LivingEntity target) {
         if (level == null || npc == null || profile == null || target == null) return null;
-        return selectCombatPosition(level, npc, profile, target);
+        boolean hasBow = NpcRangedCombat.hasUsableBow(level, profile);
+        CombatPosition cover = selectCombatPosition(level, npc, profile, target);
+        if (hasBow && isRangedThreat(target) && cover != null) {
+            PeekPlan plan = findPeekPlan(level, npc, profile, target, cover);
+            if (plan != null) return new CombatPosition(plan.peek(), Maneuver.PEEK, plan.score());
+        }
+        return cover;
     }
 
     /**
@@ -97,6 +113,7 @@ public final class NpcCombatEnvironmentTactics {
         boolean hasBow = NpcRangedCombat.hasUsableBow(level, profile);
         boolean targetRanged = isRangedThreat(target);
         boolean targetBlocking = target.isUsingItem() && target.getUseItem().is(Items.SHIELD);
+        if (maintainPeekSequence(level, npc, profile, target, now, hasBow, targetRanged)) return true;
         if (!hasBow && !targetRanged && !targetBlocking
                 && (profile.health > 15 || NpcIndividualStrategy.traits(profile).riskTolerance() >= 78)) {
             clear(profile);
@@ -149,6 +166,7 @@ public final class NpcCombatEnvironmentTactics {
             case HIGH_GROUND -> "taking high ground against " + target.getName().getString();
             case CORNER_RETREAT -> "retreating around a corner from " + target.getName().getString();
             case FLANK -> "flanking around " + target.getName().getString();
+            case PEEK -> "peeking from cover toward " + target.getName().getString();
         };
         return true;
     }
@@ -177,7 +195,187 @@ public final class NpcCombatEnvironmentTactics {
             profile.structureSites.remove(POSITION_KIND);
             profile.structureSites.remove(POSITION_OPPONENT);
         }
+        clearPeekState(profile, true);
         if (profile.taskCooldowns != null) profile.taskCooldowns.remove(NEXT_POSITION_TICK);
+    }
+
+    private record PeekPlan(BlockPos cover, BlockPos peek, double score) {
+    }
+
+    /**
+     * Executes a short cover/expose/retreat cycle for bow users facing a ranged
+     * opponent. The exposed phase is deliberately brief; it gives the normal
+     * ranged-attack reflex a real line of sight before the NPC ducks back.
+     */
+    private static boolean maintainPeekSequence(ServerLevel level, SmartPlayerEntity npc,
+                                                NpcProfile profile, LivingEntity target, long now,
+                                                boolean hasBow, boolean targetRanged) {
+        if (!hasBow || !targetRanged) {
+            clearPeekState(profile, true);
+            return false;
+        }
+        String targetId = target.getUUID().toString();
+        String opponent = profile.structureSites.get(PEEK_OPPONENT);
+        String phase = profile.structureSites.getOrDefault(PEEK_PHASE, "");
+        BlockPos cover = readPosition(profile, PEEK_COVER);
+        BlockPos peek = readPosition(profile, PEEK_POSITION);
+
+        if (!targetId.equals(opponent) || cover == null || peek == null
+                || !level.hasChunkAt(cover) || !level.hasChunkAt(peek)) {
+            clearPeekState(profile, false);
+            long next = profile.taskCooldowns.getOrDefault(PEEK_NEXT_TICK, 0L);
+            if (next > now) return false;
+            CombatPosition coverChoice = selectCombatPosition(level, npc, profile, target);
+            if (coverChoice == null || (coverChoice.maneuver() != Maneuver.COVER
+                    && coverChoice.maneuver() != Maneuver.CORNER_RETREAT)) return false;
+            PeekPlan plan = findPeekPlan(level, npc, profile, target, coverChoice);
+            if (plan == null) return false;
+            cover = plan.cover();
+            peek = plan.peek();
+            profile.structureSites.put(PEEK_COVER, encode(cover));
+            profile.structureSites.put(PEEK_POSITION, encode(peek));
+            profile.structureSites.put(PEEK_OPPONENT, targetId);
+            phase = "cover";
+            profile.structureSites.put(PEEK_PHASE, phase);
+            profile.lastAction = "taking cover before peeking at " + target.getName().getString();
+        }
+
+        if ("cooldown".equals(phase)) {
+            long next = profile.taskCooldowns.getOrDefault(PEEK_NEXT_TICK, 0L);
+            if (now < next) return true;
+            clearPeekState(profile, false);
+            return false;
+        }
+
+        if ("cover".equals(phase)) {
+            if (isAtPosition(npc, cover)) {
+                phase = "expose";
+                profile.structureSites.put(PEEK_PHASE, phase);
+                profile.taskCooldowns.remove(PEEK_UNTIL);
+                profile.lastAction = "peeking out from cover at " + target.getName().getString();
+            }
+            return routePeekTo(level, npc, profile, target, phase.equals("cover") ? cover : peek, now);
+        }
+
+        if ("expose".equals(phase)) {
+            if (!isAtPosition(npc, peek)) {
+                profile.lastAction = "moving into a brief firing peek";
+                return routePeekTo(level, npc, profile, target, peek, now);
+            }
+            long until = profile.taskCooldowns.getOrDefault(PEEK_UNTIL, 0L);
+            if (until <= 0L) {
+                profile.taskCooldowns.put(PEEK_UNTIL, now + PEEK_EXPOSE_TICKS);
+                profile.lastAction = "holding a brief firing peek from cover";
+                npc.getNavigation().stop();
+                return true;
+            }
+            if (now < until) {
+                npc.getNavigation().stop();
+                return true;
+            }
+            phase = "retreat";
+            profile.structureSites.put(PEEK_PHASE, phase);
+            profile.lastAction = "ducking back behind cover after the firing peek";
+        }
+
+        if ("retreat".equals(phase)) {
+            if (isAtPosition(npc, cover)) {
+                profile.structureSites.put(PEEK_PHASE, "cooldown");
+                profile.taskCooldowns.put(PEEK_NEXT_TICK, now + PEEK_COOLDOWN_TICKS);
+                profile.taskCooldowns.remove(PEEK_UNTIL);
+                profile.lastAction = "resetting behind cover before the next peek";
+                npc.getNavigation().stop();
+                return true;
+            }
+            return routePeekTo(level, npc, profile, target, cover, now);
+        }
+        return false;
+    }
+
+    private static boolean routePeekTo(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile,
+                                       LivingEntity target, BlockPos destination, long now) {
+        profile.structureSites.put(POSITION_TARGET, encode(destination));
+        profile.structureSites.put(POSITION_KIND, Maneuver.PEEK.name());
+        profile.structureSites.put(POSITION_OPPONENT, target.getUUID().toString());
+        NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToPosition(
+                level, npc, profile, destination, 1.0D);
+        if (route == NpcPathfindingEngine.NavigationResult.MOVING
+                || route == NpcPathfindingEngine.NavigationResult.ARRIVED) return true;
+        clearPeekState(profile, false);
+        profile.taskCooldowns.put(PEEK_NEXT_TICK, now + 20L);
+        return false;
+    }
+
+    private static boolean isAtPosition(SmartPlayerEntity npc, BlockPos position) {
+        return position != null && npc.distanceToSqr(position.getX() + 0.5D,
+                position.getY(), position.getZ() + 0.5D) <= 2.25D;
+    }
+
+    private static PeekPlan findPeekPlan(ServerLevel level, SmartPlayerEntity npc,
+                                         NpcProfile profile, LivingEntity target,
+                                         CombatPosition coverChoice) {
+        if (coverChoice == null || coverChoice.position() == null) return null;
+        BlockPos cover = coverChoice.position();
+        Vec3 coverEye = new Vec3(cover.getX() + 0.5D, cover.getY() + 1.62D, cover.getZ() + 0.5D);
+        if (hasLineOfSight(level, npc, coverEye, target.getEyePosition())) return null;
+
+        PeekPlan best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                int steps = Math.abs(dx) + Math.abs(dz);
+                if (steps < 1 || steps > 3) continue;
+                BlockPos peek = cover.offset(dx, 0, dz);
+                if (!isSafeStand(level, peek) || !level.getWorldBorder().isWithinBounds(peek)) continue;
+                double targetDistance = Math.sqrt(peek.distToCenterSqr(
+                        target.getX(), target.getY(), target.getZ()));
+                if (targetDistance < 3.0D || targetDistance > 13.0D) continue;
+                Vec3 peekEye = new Vec3(peek.getX() + 0.5D, peek.getY() + 1.62D, peek.getZ() + 0.5D);
+                if (!hasLineOfSight(level, npc, peekEye, target.getEyePosition())) continue;
+                Path path = npc.getNavigation().createPath(peek, 0);
+                if (path == null || !path.canReach()) continue;
+                double travel = Math.sqrt(npc.distanceToSqr(
+                        peek.getX() + 0.5D, peek.getY(), peek.getZ() + 0.5D));
+                Candidate candidate = new Candidate(Maneuver.PEEK,
+                        peek.getY() - target.blockPosition().getY(), travel,
+                        targetDistance, path.getNodeCount(), true);
+                double score = scoreCandidate(profile, candidate, true, true, false)
+                        - steps * 1.8D;
+                if (score > bestScore) {
+                    best = new PeekPlan(cover.immutable(), peek.immutable(), score);
+                    bestScore = score;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static void clearPeekState(NpcProfile profile, boolean clearCooldown) {
+        if (profile == null) return;
+        if (profile.structureSites != null) {
+            profile.structureSites.remove(PEEK_COVER);
+            profile.structureSites.remove(PEEK_POSITION);
+            profile.structureSites.remove(PEEK_PHASE);
+            profile.structureSites.remove(PEEK_OPPONENT);
+        }
+        if (profile.taskCooldowns != null) {
+            profile.taskCooldowns.remove(PEEK_UNTIL);
+            if (clearCooldown) profile.taskCooldowns.remove(PEEK_NEXT_TICK);
+        }
+    }
+
+    private static BlockPos readPosition(NpcProfile profile, String key) {
+        if (profile == null || profile.structureSites == null) return null;
+        String value = profile.structureSites.get(key);
+        if (value == null || value.isBlank()) return null;
+        try {
+            String[] parts = value.split("\\|", -1);
+            if (parts.length != 3) return null;
+            return new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
+                    Integer.parseInt(parts[2]));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private static CombatPosition selectCombatPosition(ServerLevel level, SmartPlayerEntity npc,
@@ -294,17 +492,7 @@ public final class NpcCombatEnvironmentTactics {
     }
 
     private static BlockPos readPosition(NpcProfile profile) {
-        if (profile.structureSites == null) return null;
-        String value = profile.structureSites.get(POSITION_TARGET);
-        if (value == null || value.isBlank()) return null;
-        try {
-            String[] parts = value.split("\\|", -1);
-            if (parts.length != 3) return null;
-            return new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
-                    Integer.parseInt(parts[2]));
-        } catch (RuntimeException ignored) {
-            return null;
-        }
+        return readPosition(profile, POSITION_TARGET);
     }
 
     private static String encode(BlockPos position) {
