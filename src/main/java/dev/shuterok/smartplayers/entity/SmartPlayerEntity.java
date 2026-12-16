@@ -1,6 +1,7 @@
 package dev.shuterok.smartplayers.entity;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
+import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
