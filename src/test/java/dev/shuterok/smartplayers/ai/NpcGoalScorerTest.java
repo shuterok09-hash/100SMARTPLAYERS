@@ -73,17 +73,20 @@ class NpcGoalScorerTest {
 
     @Test
     void emergencyNeedsCanStillInterruptAWholeTreeHarvest() {
-        NpcProfile ordinary = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
-        NpcProfile committed = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
-        committed.treeHarvestActive = true;
-        committed.hunger = 30;
+        NpcProfile starvingWithoutSession = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
+        NpcProfile starvingWithSession = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
+        starvingWithSession.treeHarvestActive = true;
+        starvingWithoutSession.hunger = 30;
+        starvingWithSession.hunger = 30;
 
-        assertEquals(NpcGoalScorer.score(ordinary, "resource_gather", 30),
-                NpcGoalScorer.score(committed, "resource_gather", 30));
-        ordinary.treeHarvestActive = true;
-        ordinary.hunger = 100;
-        assertEquals(105, NpcGoalScorer.score(ordinary, "resource_gather", 30)
-                - NpcGoalScorer.score(committed, "resource_gather", 30));
+        assertEquals(NpcGoalScorer.score(starvingWithoutSession, "resource_gather", 30),
+                NpcGoalScorer.score(starvingWithSession, "resource_gather", 30));
+
+        NpcProfile healthyWithoutSession = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
+        NpcProfile healthyWithSession = new NpcProfile("tree-session", "Tree", -1, 0, 64, 0);
+        healthyWithSession.treeHarvestActive = true;
+        assertEquals(105, NpcGoalScorer.score(healthyWithSession, "resource_gather", 30)
+                - NpcGoalScorer.score(healthyWithoutSession, "resource_gather", 30));
     }
 
     @Test
