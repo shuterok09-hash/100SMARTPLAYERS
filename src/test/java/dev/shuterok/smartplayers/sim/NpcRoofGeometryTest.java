@@ -37,6 +37,53 @@ class NpcRoofGeometryTest {
     }
 
     @Test
+    void pitchedRoofHasAnUnbrokenOneBlockOverhangOnEverySide() {
+        int radius = 4;
+        int wallHeight = 3;
+        Map<String, NpcRoofGeometry.Part> cells = new HashMap<>();
+        for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.gable(radius, wallHeight)) {
+            assertNull(cells.put(key(cell.x(), cell.y(), cell.z()), cell.part()),
+                    "gable roof contains duplicate cells");
+        }
+
+        for (int z = -radius - 1; z <= radius + 1; z++) {
+            for (int x = -radius - 1; x <= radius + 1; x++) {
+                int y = NpcRoofGeometry.roofY(radius, wallHeight, z);
+                NpcRoofGeometry.Part expected = z == 0 ? NpcRoofGeometry.Part.RIDGE
+                        : z > 0 ? NpcRoofGeometry.Part.SOUTH_SLOPE : NpcRoofGeometry.Part.NORTH_SLOPE;
+                assertEquals(expected, cells.get(key(x, y, z)),
+                        "eave/roof gap at x=" + x + ", z=" + z + ", y=" + y);
+            }
+        }
+        assertEquals(wallHeight + 1, NpcRoofGeometry.roofY(radius, wallHeight, radius + 1));
+        assertEquals(wallHeight + 1, NpcRoofGeometry.roofY(radius, wallHeight, -radius - 1));
+    }
+
+    @Test
+    void flatRoofHasACompleteDeckAndClosedParapet() {
+        for (int radius : new int[]{2, 3, 4, 5}) {
+            int wallHeight = 3;
+            Map<String, NpcRoofGeometry.Part> cells = new HashMap<>();
+            for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.flatParapet(radius, wallHeight)) {
+                assertNull(cells.put(key(cell.x(), cell.y(), cell.z()), cell.part()),
+                        "flat roof contains duplicate cells");
+            }
+
+            for (int x = -radius; x <= radius; x++) {
+                for (int z = -radius; z <= radius; z++) {
+                    assertEquals(NpcRoofGeometry.Part.FLAT_DECK,
+                            cells.get(key(x, wallHeight + 1, z)),
+                            "flat roof deck hole at x=" + x + ", z=" + z);
+                    boolean edge = Math.abs(x) == radius || Math.abs(z) == radius;
+                    assertEquals(edge ? NpcRoofGeometry.Part.PARAPET : null,
+                            cells.get(key(x, wallHeight + 2, z)),
+                            "flat roof parapet is incomplete or protrudes inward");
+                }
+            }
+        }
+    }
+
+    @Test
     void invalidRoofDimensionsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> NpcRoofGeometry.gable(0, 2));
         assertThrows(IllegalArgumentException.class, () -> NpcRoofGeometry.gable(2, 0));
