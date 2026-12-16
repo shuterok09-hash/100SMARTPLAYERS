@@ -654,6 +654,11 @@ public final class NpcPathfindingEngine {
         return null;
     }
 
+    /** Public live-cell validation used again on every movement tick after world changes. */
+    public static boolean isSafeNavigationStep(ServerLevel level, BlockPos feet) {
+        return level != null && feet != null && isStandable(level, feet);
+    }
+
     private static boolean isStandable(ServerLevel level, BlockPos feet) {
         return level.hasChunkAt(feet) && level.hasChunkAt(feet.above())
                 && level.hasChunkAt(feet.below())
