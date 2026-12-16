@@ -63,13 +63,19 @@ class NpcGoalScorerTest {
         NpcProfile miner = new NpcProfile("miner-profile", "Miner", -1, 0, 64, 0);
         miner.profession = "miner";
 
-        int farmerScore = NpcGoalScorer.score(farmer, "farm_work", 46);
-        int minerScore = NpcGoalScorer.score(miner, "farm_work", 46);
-        assertEquals(12, farmerScore - minerScore);
+        farmer.homeBuilt = true;
+        farmer.homeFurnished = true;
+        farmer.strategicGoal = NpcStrategicPlanner.GOAL_IRON_ARMOR;
+        int farmerScore = NpcGoalScorer.score(farmer, "farm_work", 68);
+        int minerScore = NpcGoalScorer.score(miner, "farm_work", 68);
+        assertEquals(30, farmerScore - minerScore);
+        assertTrue(farmerScore > NpcGoalScorer.score(
+                farmer, "strategic_progression", 78),
+                "a due farm cycle should not be permanently starved by the long-term armour goal");
 
-        // A meaningful resource objective still wins once it has enough priority;
-        // the profession preference must not lock a farmer into repetitive tilling.
-        assertTrue(NpcGoalScorer.score(farmer, "resource_gather", 100) > farmerScore);
+        // A meaningful resource objective and emergency food still win; the profession
+        // preference must not lock a farmer into repetitive tilling.
+        assertTrue(NpcGoalScorer.score(farmer, "resource_gather", 110) > farmerScore);
         assertTrue(NpcGoalScorer.score(farmer, "food", 140) > farmerScore);
     }
 
