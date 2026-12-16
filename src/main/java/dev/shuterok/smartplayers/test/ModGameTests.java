@@ -3038,12 +3038,16 @@ public final class ModGameTests {
                 level, data, new BlockPos(902, 65, 902), "Starving Test NPC");
         SmartPlayerEntity fedNpc = createSurvivalTestNpc(
                 level, data, new BlockPos(906, 65, 902), "Fed Test NPC");
-        require(starvingNpc != null && fedNpc != null,
-                "could not create both live survival-test NPCs");
+        SmartPlayerEntity woundedNpc = createSurvivalTestNpc(
+                level, data, new BlockPos(908, 65, 902), "Wounded Test NPC");
+        require(starvingNpc != null && fedNpc != null && woundedNpc != null,
+                "could not create all live survival-test NPCs");
 
         NpcProfile starving = data.profile(starvingNpc.getUUID().toString());
         NpcProfile fed = data.profile(fedNpc.getUUID().toString());
-        require(starving != null && fed != null && starving != fed,
+        NpcProfile wounded = data.profile(woundedNpc.getUUID().toString());
+        require(starving != null && fed != null && wounded != null
+                        && starving != fed && fed != wounded && starving != wounded,
                 "live survival-test entities did not resolve to separate profiles");
         starving.homeBuilt = true;
         starving.homeFurnished = true;
@@ -3064,6 +3068,15 @@ public final class ModGameTests {
         fed.lastFoodTick = initialTick;
         fed.addItem("minecraft:bread", 1);
 
+        wounded.homeBuilt = true;
+        wounded.homeFurnished = true;
+        wounded.hunger = 100;
+        wounded.health = 20;
+        woundedNpc.setHealth(20.0F);
+        wounded.foodClockInitialized = true;
+        wounded.lastFoodTick = initialTick;
+        wounded.addItem("minecraft:cooked_beef", 2);
+
         // Let the world clock pass the 200-tick starvation interval before seeding lastStarvationTick.
         helper.runAfterDelay(210, () -> {
             long now = level.getGameTime();
@@ -3081,6 +3094,25 @@ public final class ModGameTests {
 
             LiveNpcBrain.tick(starvingNpc);
             LiveNpcBrain.tick(fedNpc);
+
+            // A well-fed but wounded NPC uses a personal meal, then waits 32 ticks
+            // before consuming another one. This is separate from starvation rescue.
+            wounded.hunger = 100;
+            wounded.health = 10;
+            woundedNpc.setHealth(10.0F);
+            wounded.lastFoodTick = now;
+            wounded.lastStarvationTick = now;
+            LiveNpcBrain.tick(woundedNpc);
+            require(woundedNpc.getHealth() == 12.0F
+                            && wounded.countItem("minecraft:cooked_beef") == 1
+                            && wounded.hunger == 100,
+                    "wounded satiated NPC did not use one personal meal to heal: health="
+                            + woundedNpc.getHealth() + ", hunger=" + wounded.hunger
+                            + ", inventory=" + wounded.inventory);
+            LiveNpcBrain.tick(woundedNpc);
+            require(woundedNpc.getHealth() == 12.0F
+                            && wounded.countItem("minecraft:cooked_beef") == 1,
+                    "wounded NPC ignored the healing-food cooldown and consumed too quickly");
 
             require(starvingNpc.getHealth() < 10.0F && starving.health == starvingNpc.getHealth(),
                     "live NPC did not receive and persist starvation damage: entityHealth="
@@ -3100,17 +3132,29 @@ public final class ModGameTests {
             require(starving.countItem("minecraft:bread") == 0,
                     "the starving NPC consumed another NPC's private food inventory");
 
-            starvingNpc.discard();
-            fedNpc.discard();
-            data.profiles.remove(starving.uuid);
-            data.profiles.remove(fed.uuid);
-            data.changed();
-            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
-                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
-                    level.setChunkForced(cx, cz, false);
+            helper.runAfterDelay(33, () -> {
+                try {
+                    LiveNpcBrain.tick(woundedNpc);
+                    require(woundedNpc.getHealth() == 14.0F
+                                    && wounded.countItem("minecraft:cooked_beef") == 0,
+                            "wounded NPC did not resume healing after its 32-tick cooldown: health="
+                                    + woundedNpc.getHealth() + ", inventory=" + wounded.inventory);
+                } finally {
+                    starvingNpc.discard();
+                    fedNpc.discard();
+                    woundedNpc.discard();
+                    data.profiles.remove(starving.uuid);
+                    data.profiles.remove(fed.uuid);
+                    data.profiles.remove(wounded.uuid);
+                    data.changed();
+                    for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                        for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                            level.setChunkForced(cx, cz, false);
+                        }
+                    }
                 }
-            }
-            helper.succeed();
+                helper.succeed();
+            });
         });
     }
 
