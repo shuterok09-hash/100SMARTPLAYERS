@@ -71,6 +71,7 @@ public final class NpcGoalScorer {
             score += 8;
         }
 
+        score = NpcIndividualStrategy.adjustTaskPriority(profile, taskId, score);
         return Math.max(0, Math.min(250, score));
     }
 }
