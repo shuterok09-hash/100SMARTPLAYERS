@@ -106,26 +106,18 @@ final class NpcConstructionPlan {
     private static void addGableRoof(Map<BlockPos, BlockState> blocks, BlockPos base,
                                      int radius, int wallHeight, Block stairs, Block planks) {
         BlockState gable = planks.defaultBlockState();
+        BlockState northSlope = stairs.defaultBlockState()
+                .setValue(StairBlock.FACING, Direction.NORTH);
+        BlockState southSlope = stairs.defaultBlockState()
+                .setValue(StairBlock.FACING, Direction.SOUTH);
 
-        // Close both triangular gable ends before laying the roof surfaces.
-        for (int x : new int[]{-radius, radius}) {
-            for (int z = -radius; z <= radius; z++) {
-                int roofY = wallHeight + 1 + radius - Math.abs(z);
-                for (int y = wallHeight + 1; y < roofY; y++) {
-                    put(blocks, base.offset(x, y, z), gable);
-                }
-            }
-        }
-
-        // Two continuous slopes run from the eaves to one solid ridge.
-        for (int z = -radius; z <= radius; z++) {
-            int y = wallHeight + 1 + radius - Math.abs(z);
-            BlockState roofState = z == 0 ? gable
-                    : stairs.defaultBlockState().setValue(
-                            StairBlock.FACING, z > 0 ? Direction.SOUTH : Direction.NORTH);
-            for (int x = -radius; x <= radius; x++) {
-                put(blocks, base.offset(x, y, z), roofState);
-            }
+        for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.gable(radius, wallHeight)) {
+            BlockState state = switch (cell.part()) {
+                case GABLE_WALL, RIDGE -> gable;
+                case NORTH_SLOPE -> northSlope;
+                case SOUTH_SLOPE -> southSlope;
+            };
+            put(blocks, base.offset(cell.x(), cell.y(), cell.z()), state);
         }
     }
 
