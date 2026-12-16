@@ -1117,7 +1117,6 @@ public final class ModGameTests {
                 helper, level, data, npc, profile, log, approachLowerLeaves,
                 approachUpperLeaves, origin, ticksRemaining - 1));
     }
-    }
 
     private static void verifyLongRangeWaypointSelection(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
