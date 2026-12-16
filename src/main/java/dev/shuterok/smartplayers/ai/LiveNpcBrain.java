@@ -239,6 +239,10 @@ public final class LiveNpcBrain {
         NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
 
         if (obeyPlayerCommand(level, npc, profile)) {
+            // An explicit player order owns the NPC; discard any abandoned mining job
+            // rather than resuming it after the command has already taken effect.
+            NpcTreeHarvestSession.clear(profile);
+            npc.setTargetLog(null);
             NpcTaskPlanner.activate(profile, "command", now);
             NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
