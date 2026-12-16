@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -70,7 +71,7 @@ public final class NpcCombatShield {
         Vec3 towardNpc = npc.position().subtract(threat.position());
         double closingSpeed = towardNpc.lengthSqr() < 1.0E-6D ? 0.0D
                 : threat.getDeltaMovement().dot(towardNpc.normalize());
-        boolean windingUp = threat.getAttackAnim(0.0F) >= 0.18F;
+        boolean windingUp = threat instanceof Mob mob && mob.getAttackAnim(0.0F) >= 0.18F;
         boolean recentlyHit = npc.getLastHurtByMob() == threat;
         return windingUp || recentlyHit || closingSpeed >= 0.035D;
     }
