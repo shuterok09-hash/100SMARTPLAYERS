@@ -26,6 +26,9 @@ public final class NpcRangedCombat {
     private static final long ATTACK_COOLDOWN_TICKS = 20L;
     private static final double MIN_RANGE_SQUARED = 16.0D;
     private static final double MAX_RANGE_SQUARED = 2_304.0D;
+    private static final double ARROW_SPEED = 3.0D;
+    private static final double ARROW_GRAVITY = 0.05D;
+    private static final double MAX_LEAD_TICKS = 18.0D;
 
     private NpcRangedCombat() {
     }
@@ -39,6 +42,61 @@ public final class NpcRangedCombat {
         } catch (RuntimeException ignored) {
             return 0;
         }
+    }
+
+    /**
+     * Computes a ballistic aim vector using the target's current velocity.
+     * The intercept time is solved from |relativePosition + velocity * t| = speed * t;
+     * a bounded gravity correction then raises the aim point for the vanilla arrow arc.
+     */
+    public static Vec3 predictedAimVector(Vec3 shooter, Vec3 target,
+                                          Vec3 targetVelocity, double projectileSpeed) {
+        if (shooter == null || target == null || targetVelocity == null
+                || !Double.isFinite(projectileSpeed) || projectileSpeed <= 0.0D) {
+            return target == null || shooter == null ? Vec3.ZERO : target.subtract(shooter);
+        }
+
+        Vec3 relative = target.subtract(shooter);
+        double flightTicks = estimateInterceptTicks(relative, targetVelocity, projectileSpeed);
+        Vec3 futureTarget = target.add(targetVelocity.scale(flightTicks));
+        Vec3 aim = futureTarget.subtract(shooter);
+        double gravityCompensation = 0.5D * ARROW_GRAVITY * flightTicks * flightTicks;
+        return aim.add(0.0D, gravityCompensation, 0.0D);
+    }
+
+    /** Exposed for deterministic tests and combat diagnostics. */
+    public static double estimateInterceptTicks(Vec3 relativePosition,
+                                                Vec3 targetVelocity, double projectileSpeed) {
+        if (relativePosition == null || targetVelocity == null
+                || !Double.isFinite(projectileSpeed) || projectileSpeed <= 0.0D) return 0.0D;
+
+        double a = targetVelocity.lengthSqr() - projectileSpeed * projectileSpeed;
+        double b = 2.0D * relativePosition.dot(targetVelocity);
+        double c = relativePosition.lengthSqr();
+        double result = Double.NaN;
+
+        if (Math.abs(a) < 1.0E-8D) {
+            if (Math.abs(b) > 1.0E-8D) {
+                double candidate = -c / b;
+                if (candidate > 0.0D) result = candidate;
+            }
+        } else {
+            double discriminant = b * b - 4.0D * a * c;
+            if (discriminant >= 0.0D && Double.isFinite(discriminant)) {
+                double root = Math.sqrt(discriminant);
+                double first = (-b - root) / (2.0D * a);
+                double second = (-b + root) / (2.0D * a);
+                if (first > 0.0D) result = first;
+                if (second > 0.0D && (!Double.isFinite(result) || second < result)) {
+                    result = second;
+                }
+            }
+        }
+
+        if (!Double.isFinite(result) || result <= 0.0D) {
+            result = Math.sqrt(c) / projectileSpeed;
+        }
+        return Math.max(0.0D, Math.min(MAX_LEAD_TICKS, result));
     }
 
     public static boolean tryFire(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile,
@@ -83,9 +141,10 @@ public final class NpcRangedCombat {
 
         Vec3 origin = npc.getEyePosition();
         Vec3 targetPoint = target.getBoundingBox().getCenter();
-        Vec3 aim = targetPoint.subtract(origin);
-        double horizontalDistance = Math.sqrt(aim.x * aim.x + aim.z * aim.z);
-        aim = aim.add(0.0D, horizontalDistance * 0.045D, 0.0D);
+        // Lead moving targets instead of shooting at the position they occupied
+        // when this brain tick began. The intercept solver also compensates for
+        // arrow drop over the predicted flight time.
+        Vec3 aim = predictedAimVector(origin, targetPoint, target.getDeltaMovement(), ARROW_SPEED);
 
         Arrow arrow = new Arrow(level, npc, new ItemStack(Items.ARROW), bow.copy());
         arrow.setPos(origin.x, origin.y, origin.z);
@@ -93,7 +152,7 @@ public final class NpcRangedCombat {
         // Fully drawn vanilla bow base damage plus the vanilla Power level bonus.
         arrow.setBaseDamage(4.5D + power * 0.5D);
         if (flame > 0) arrow.igniteForSeconds(5.0F);
-        arrow.shoot(aim.x, aim.y, aim.z, 3.0F, 0.0F);
+        arrow.shoot(aim.x, aim.y, aim.z, (float) ARROW_SPEED, 0.0F);
 
         // Add the projectile first; no ammo or durability is charged if the server refuses it.
         if (!level.addFreshEntity(arrow)) return false;
