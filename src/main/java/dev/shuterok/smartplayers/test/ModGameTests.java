@@ -4209,9 +4209,11 @@ public final class ModGameTests {
                                     + ", offhand=" + npc.getOffhandItem());
                     // The LivingShieldBlockEvent handler must apply the durability cost
                     // to the actual held stack. Sync that event-produced wear into storage.
+                    require(profile.structureSites.containsKey("combat_shield_last_block"),
+                            "no successful vanilla shield-block event reached SmartPlayer");
                     int heldShieldDamage = npc.getOffhandItem().getDamageValue();
                     require(heldShieldDamage > 0,
-                            "server-side shield-block event did not wear the NPC's off-hand shield");
+                            "successful shield block did not wear the NPC's off-hand shield");
                     NpcCombatShield.syncEquipment(npc, profile);
                     net.minecraft.world.item.ItemStack savedShield = profile.richInventory.stream()
                             .filter(stack -> stack != null && "minecraft:shield".equals(stack.itemId))

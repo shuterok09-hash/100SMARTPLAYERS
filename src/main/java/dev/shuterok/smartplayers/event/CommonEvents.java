@@ -124,13 +124,34 @@ public final class CommonEvents {
 
     @SubscribeEvent
     public void onSmartPlayerShieldBlock(LivingShieldBlockEvent event) {
-        if (!(event.getEntity() instanceof SmartPlayerEntity npc) || !event.getBlocked()) return;
-        // Mob shield blocks do not reliably receive the normal player durability cost.
-        // Apply one point through NeoForge's shield-block pipeline so the actual held
-        // off-hand ItemStack wears naturally and can be synchronized to NPC storage.
-        ItemStack active = npc.getUseItem();
-        if (!active.is(Items.SHIELD) && !npc.getOffhandItem().is(Items.SHIELD)) return;
-        event.setShieldDamage(Math.max(1, event.shieldDamage()));
+        if (!(event.getEntity() instanceof SmartPlayerEntity npc)
+                || !event.getOriginalBlock() || !event.getBlocked()
+                || !(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+
+        // NeoForge's 26.4 BlocksAttacks.hurtBlockingItem currently applies durability
+        // inside a Player-only branch. SmartPlayer is a Mob, so a successful vanilla
+        // shield block otherwise costs it zero durability. Mirror the native fixed-cost
+        // path here, operating on the real in-use stack before the damage sequence exits.
+        net.minecraft.world.InteractionHand hand = npc.getUsedItemHand();
+        ItemStack blockingStack = npc.getItemInHand(hand);
+        if (!blockingStack.is(Items.SHIELD)) {
+            if (!npc.getOffhandItem().is(Items.SHIELD)) return;
+            hand = net.minecraft.world.InteractionHand.OFF_HAND;
+            blockingStack = npc.getOffhandItem();
+        }
+
+        int wear = Math.max(1, event.shieldDamage());
+        event.setShieldDamage(wear);
+        blockingStack.hurtAndBreak(wear, level, npc,
+                brokenItem -> npc.onEquippedItemBroken(brokenItem, hand.asEquipmentSlot()));
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile profile = data.profile(npc.getUUID().toString());
+        if (profile != null) {
+            profile.structureSites.put("combat_shield_last_block", Long.toString(level.getGameTime()));
+            NpcCombatShield.syncEquipment(npc, profile);
+            data.changed();
+        }
     }
 
     @SubscribeEvent
