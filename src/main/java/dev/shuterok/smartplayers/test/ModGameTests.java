@@ -256,6 +256,7 @@ public final class ModGameTests {
         registerTest(event, "npc_combat_retaliation", COMBAT_RETALIATION, data);
         registerTest(event, "npc_ranged_combat", RANGED_COMBAT, data);
         registerTest(event, "npc_ranged_combat_flanking", RANGED_TACTICS, data);
+        registerTest(event, "npc_smartbrainlib_projectile_evasion", PROJECTILE_EVASION, data);
         registerTest(event, "npc_combat_experience", COMBAT_EXPERIENCE, data);
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
