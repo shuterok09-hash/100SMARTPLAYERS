@@ -176,12 +176,20 @@ public final class LiveNpcBrain {
                     currentTarget.getUUID().toString(), currentTarget.getHealth(),
                     npc.distanceToSqr(currentTarget), now);
             if (NpcCombatTaskWatchdog.timedOut(profile, now, 1_200L)) {
+                String abandonedName = currentTarget.getName().getString();
                 NpcCombatTaskWatchdog.reject(profile, currentTarget.getUUID().toString(), now + 1_200L);
                 npc.setTarget(null);
                 npc.getNavigation().stop();
+                NpcCombatShield.stopBlocking(npc);
+                NpcCombatTactics.clearRangedPosition(profile);
+                NpcCombatTactics.clearEmergencyRetreat(profile);
+                NpcCombatEnvironmentTactics.clear(profile);
                 NpcTaskPlanner.fail(profile, now);
-                profile.lastAction = "abandoned unreachable combat target " + currentTarget.getName().getString();
+                profile.lastAction = "abandoned unreachable combat target " + abandonedName;
                 data.changed();
+                // Do not continue to aim/block/attack the stale local target variable.
+                // The normal planner resumes on the next staggered brain tick.
+                return;
             } else if (combatProgress) {
                 NpcTaskPlanner.renew(profile, now, 1_200L);
             }
