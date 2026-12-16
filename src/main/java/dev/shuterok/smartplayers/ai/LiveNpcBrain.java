@@ -85,6 +85,9 @@ public final class LiveNpcBrain {
         NpcLootCollection.materializePendingDrops(level, npc.blockPosition(), profile, data);
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         long now = level.getGameTime();
+        // The SmartBrainLib core reflex runs every server tick; do not overwrite its
+        // projectile-dodge path with the ten-tick strategic/task planner.
+        if (NpcCombatTactics.isProjectileEvasionActive(profile, now)) return;
         NpcStrategicPlanner.refresh(profile, now);
         craftFood(profile);
         if (isCombatOpponent(npc.getTarget())) {
