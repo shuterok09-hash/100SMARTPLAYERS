@@ -142,8 +142,9 @@ public final class CommonEvents {
 
         int wear = Math.max(1, event.shieldDamage());
         event.setShieldDamage(wear);
+        final net.minecraft.world.InteractionHand brokenHand = hand;
         blockingStack.hurtAndBreak(wear, level, npc,
-                brokenItem -> npc.onEquippedItemBroken(brokenItem, hand.asEquipmentSlot()));
+                brokenItem -> npc.onEquippedItemBroken(brokenItem, brokenHand.asEquipmentSlot()));
 
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = data.profile(npc.getUUID().toString());
