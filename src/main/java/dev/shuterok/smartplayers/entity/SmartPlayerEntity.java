@@ -112,12 +112,18 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         // SmartBrainLib marks its own per-entity tick from the CORE reflex; only provide
         // a fallback brain tick when the automatic Mob mixin did not run it this tick.
         if (!this.level().isClientSide() && this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
-                && this.getBrain() instanceof net.tslat.smartbrainlib.api.internal.SmartBrain<?> smartBrain
-                && this.lastSmartBrainTick != serverLevel.getGameTime()) {
-            @SuppressWarnings("unchecked")
-            net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity> typedBrain =
-                    (net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity>)smartBrain;
-            typedBrain.tick(serverLevel, this);
+                && this.getBrain() instanceof net.tslat.smartbrainlib.api.internal.SmartBrain<?> smartBrain) {
+            // SmartPlayerEntity uses MobCategory.MISC. Tick SBL sensors directly as a
+            // fallback; ExtendedSensor's own scan-rate guard prevents duplicate scans
+            // when the library's regular Mob brain tick already ran.
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            net.tslat.smartbrainlib.api.internal.SmartBrain rawBrain = smartBrain;
+            for (Object sensor : rawBrain.getSensors()) {
+                ((net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor)sensor).tick(serverLevel, this);
+            }
+            if (this.lastSmartBrainTick != serverLevel.getGameTime()) {
+                dev.shuterok.smartplayers.ai.NpcProjectileEvasionBehaviour.runReflex(this);
+            }
         }
         // Vanilla look goals run inside super.tick(). Reassert the active work target
         // afterwards so nearby players/random idle looks cannot make a working NPC
