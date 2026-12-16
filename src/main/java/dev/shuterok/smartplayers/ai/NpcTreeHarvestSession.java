@@ -76,9 +76,11 @@ public final class NpcTreeHarvestSession {
         }
 
         if (logs.isEmpty()) return false;
-        // Work from the lowest remaining course upward, clearing multi-block trunks
-        // before upper branches. Within a course, use a stable root-relative order.
-        logs.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY())
+        // Fell from the crown down. The block-work navigation may stand on top of
+        // the current log; removing upper logs first lets the NPC drop onto the still
+        // intact lower trunk instead of deleting its own support and falling through
+        // an already-cleared column.
+        logs.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY()).reversed()
                 .thenComparingDouble((BlockPos pos) -> pos.distToCenterSqr(
                         root.getX() + 0.5D, root.getY() + 0.5D, root.getZ() + 0.5D))
                 .thenComparingInt((BlockPos pos) -> pos.getX())
