@@ -3321,6 +3321,15 @@ public final class ModGameTests {
                         + ", loaded=" + level.hasChunkAt(trunk)
                         + ", diagnostics=" + NpcPathfindingEngine.diagnoseForwardWaypointsForTesting(
                                 level, npc, trunk));
+        var vanillaFirstPath = npc.getNavigation().createPath(firstTreeStep.destination(), 0);
+        require(vanillaFirstPath != null && vanillaFirstPath.canReach(),
+                "vanilla PathNavigation cannot execute the local A* first step: step=" + firstTreeStep
+                        + ", candidatePath=" + (vanillaFirstPath == null ? "null"
+                                : "nodes=" + vanillaFirstPath.getNodeCount()
+                                        + ",reachable=" + vanillaFirstPath.canReach())
+                        + ", npc=" + npc.blockPosition()
+                        + ", destinationState=" + level.getBlockState(firstTreeStep.destination())
+                        + ", destinationFloor=" + level.getBlockState(firstTreeStep.destination().below()));
 
         double startDistance = npc.distanceToSqr(
                 trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
