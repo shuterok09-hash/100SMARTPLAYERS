@@ -162,6 +162,7 @@ public final class LiveNpcBrain {
             } else if (combatProgress) {
                 NpcTaskPlanner.renew(profile, now, 1_200L);
             }
+            if (NpcCombatShield.maintain(npc, profile, currentTarget, now)) data.changed();
             boolean retreating = npc.getTarget() == currentTarget
                     && NpcCombatTactics.maintainEmergencyRetreat(
                             level, npc, profile, currentTarget, now);
@@ -172,9 +173,11 @@ public final class LiveNpcBrain {
             }
             boolean fired = npc.getTarget() == currentTarget
                     && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now);
-            boolean repositioning = currentTarget instanceof Enemy
+            boolean environmentRepositioning = NpcCombatEnvironmentTactics.maintainPosition(
+                    level, npc, profile, currentTarget, now);
+            boolean rangedRepositioning = !environmentRepositioning && currentTarget instanceof Enemy
                     && NpcCombatTactics.maintainRangedSpacing(level, npc, profile, currentTarget, now);
-            if (repositioning) {
+            if (environmentRepositioning || rangedRepositioning) {
                 data.changed();
             } else if (fired) {
                 npc.getNavigation().stop();
@@ -183,6 +186,8 @@ public final class LiveNpcBrain {
             if (!(currentTarget instanceof Enemy)) NpcCombatTactics.clearRangedPosition(profile);
             return;
         }
+        NpcCombatShield.stopBlocking(npc);
+        NpcCombatEnvironmentTactics.clear(profile);
         NpcCombatTactics.clearRangedPosition(profile);
         NpcCombatTactics.clearEmergencyRetreat(profile);
         NpcCombatTaskWatchdog.reset(profile);
@@ -1080,8 +1085,12 @@ public final class LiveNpcBrain {
         if (!(npc.level() instanceof ServerLevel level)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = data.profile(npc.getUUID().toString());
-        if (profile == null || profile.equippedTool == null
-                || !profile.equippedTool.endsWith("_sword")) return;
+        if (profile == null) return;
+        NpcCombatAttackTiming.recordMeleeHit(profile, level.getGameTime());
+        if (profile.equippedTool == null || !profile.equippedTool.endsWith("_sword")) {
+            data.changed();
+            return;
+        }
         damageTool(npc, profile);
         craftTools(profile);
         equipTool(npc, profile);
@@ -1114,6 +1123,7 @@ public final class LiveNpcBrain {
         syncArmorSlot(npc, profile, EquipmentSlot.CHEST, "chestplate");
         syncArmorSlot(npc, profile, EquipmentSlot.LEGS, "leggings");
         syncArmorSlot(npc, profile, EquipmentSlot.FEET, "boots");
+        NpcCombatShield.syncEquipment(npc, profile);
         data.changed();
     }
 
