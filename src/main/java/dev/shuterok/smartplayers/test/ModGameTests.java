@@ -141,6 +141,14 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_combat_excludes_background_jobs",
                     () -> ModGameTests::verifyCombatExcludesBackgroundJobs);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_PVP_RELATIONS =
+            TEST_FUNCTIONS.register("npc_pvp_respects_clans_and_retaliates",
+                    () -> ModGameTests::verifyNpcPvpRelations);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RESOURCE_TASK_RELEASE =
+            TEST_FUNCTIONS.register("npc_releases_empty_resource_tasks",
+                    () -> ModGameTests::verifyEmptyResourceTaskRelease);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SHIELD_COUNTER_WINDOW =
             TEST_FUNCTIONS.register("npc_shield_counterattack_windows",
                     () -> ModGameTests::verifyShieldCounterWindows);
@@ -293,6 +301,8 @@ public final class ModGameTests {
         );
         registerTest(event, "npc_live_starvation_and_food_rescue", LIVE_SURVIVAL, liveSurvivalData);
         registerTest(event, "npc_combat_excludes_background_jobs", COMBAT_BACKGROUND_EXCLUSION, data);
+        registerTest(event, "npc_pvp_respects_clans_and_retaliates", NPC_PVP_RELATIONS, data);
+        registerTest(event, "npc_releases_empty_resource_tasks", RESOURCE_TASK_RELEASE, data);
         registerTest(event, "npc_shield_counterattack_windows", SHIELD_COUNTER_WINDOW, data);
 
         registerTest(event, "npc_live_death_preserves_equipment_components", LIVE_DEATH_COMPONENTS, data);
@@ -3923,6 +3933,162 @@ public final class ModGameTests {
      * after the target is gone, but must not harvest/plant or mutate the farm inventory
      * while the combat branch is running.
      */
+    /**
+     * Exercises the live PvP acquisition pipeline with actual NPC entities and saved clan data:
+     * same-clan members must ignore each other, declared hostile clans must engage, and a
+     * neutral NPC that directly targets this NPC must trigger self-defence.
+     */
+    private static void verifyNpcPvpRelations(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        String leaderId = "00000000-0000-0000-0000-000000000861";
+        String allyId = "00000000-0000-0000-0000-000000000862";
+        String enemyId = "00000000-0000-0000-0000-000000000863";
+        String neutralAttackerId = "00000000-0000-0000-0000-000000000864";
+
+        NpcProfile leaderProfile = new NpcProfile(leaderId, "PVP Leader", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        NpcProfile allyProfile = new NpcProfile(allyId, "PVP Ally", -1,
+                base.getX() + 2, base.getY() + 1, base.getZ());
+        NpcProfile enemyProfile = new NpcProfile(enemyId, "Hostile Clan NPC", -1,
+                base.getX() + 5, base.getY() + 1, base.getZ());
+        NpcProfile attackerProfile = new NpcProfile(neutralAttackerId, "Direct Attacker NPC", -1,
+                base.getX() + 3, base.getY() + 1, base.getZ() + 4);
+        for (NpcProfile profile : List.of(leaderProfile, allyProfile, enemyProfile, attackerProfile)) {
+            profile.structureSites.put("gametest_fixture", "true");
+            profile.dimensionId = level.dimension().identifier().toString();
+            profile.homeDimensionId = level.dimension().identifier().toString();
+            profile.health = 20;
+            profile.hunger = 100;
+            data.profiles.put(profile.uuid, profile);
+        }
+
+        var clanA = data.createNpcClan("PVP Test A", leaderId,
+                base.getX(), base.getY(), base.getZ(), level.getGameTime());
+        require(clanA != null, "could not create the first NPC clan");
+        require(data.addNpcToClan(allyId, clanA.id), "could not add the ally to its clan");
+        var clanB = data.createNpcClan("PVP Test B", enemyId,
+                base.getX() + 5, base.getY(), base.getZ(), level.getGameTime());
+        require(clanB != null, "could not create the hostile NPC clan");
+        data.setClanRelation(clanA.id, clanB.id, -85);
+
+        SmartPlayerEntity leader = spawnPvpTestNpc(level, base.offset(0, 1, 0), leaderId, "PVP Leader");
+        SmartPlayerEntity ally = spawnPvpTestNpc(level, base.offset(2, 1, 0), allyId, "PVP Ally");
+        SmartPlayerEntity enemy = spawnPvpTestNpc(level, base.offset(5, 1, 0), enemyId, "Hostile Clan NPC");
+        SmartPlayerEntity directAttacker = null;
+
+        try {
+            // Same-clan NPCs are not automatic targets even when standing within reach.
+            LiveNpcBrain.tick(ally);
+            require(ally.getTarget() == null,
+                    "an NPC selected its same-clan ally as a combat target");
+
+            // A declared war between clans is sufficient for autonomous NPC-vs-NPC PvP.
+            LiveNpcBrain.tick(leader);
+            require(leader.getTarget() == enemy,
+                    "an NPC failed to acquire a nearby member of a hostile clan; target="
+                            + leader.getTarget() + ", clanRelation="
+                            + data.clanRelation(clanA.id, clanB.id)
+                            + ", action=" + leaderProfile.lastAction);
+
+            // Personal self-defence also overrides neutral diplomacy when another NPC
+            // has explicitly begun targeting this individual.
+            leader.setTarget(null);
+            directAttacker = spawnPvpTestNpc(level, base.offset(3, 1, 4),
+                    neutralAttackerId, "Direct Attacker NPC");
+            directAttacker.setTarget(leader);
+            LiveNpcBrain.tick(leader);
+            require(leader.getTarget() == directAttacker,
+                    "an NPC did not retaliate against a neutral NPC that directly targeted it; target="
+                            + leader.getTarget() + ", action=" + leaderProfile.lastAction);
+
+            helper.succeed();
+        } finally {
+            leader.discard();
+            ally.discard();
+            enemy.discard();
+            if (directAttacker != null) directAttacker.discard();
+            for (String id : List.of(leaderId, allyId, enemyId, neutralAttackerId)) {
+                data.profiles.remove(id);
+            }
+            if (clanA != null) data.clans.remove(clanA.id);
+            if (clanB != null) data.clans.remove(clanB.id);
+            if (clanA != null && clanB != null) {
+                data.setClanRelation(clanA.id, clanB.id, 0);
+            }
+            data.changed();
+        }
+    }
+
+    private static SmartPlayerEntity spawnPvpTestNpc(ServerLevel level, BlockPos position,
+                                                       String id, String name) {
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create PVP test entity " + name);
+        npc.setUUID(UUID.fromString(id));
+        npc.initializeProfile(name, -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setNoAi(true);
+        npc.snapTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected PVP test entity " + name);
+        return npc;
+    }
+
+    /**
+     * A gather task with no resource in its local search area must fail quickly and
+     * allow exploration to take over, rather than wandering indefinitely as "gather".
+     */
+    private static void verifyEmptyResourceTaskRelease(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        String id = "00000000-0000-0000-0000-000000000865";
+        NpcProfile profile = new NpcProfile(id, "Empty Resource Test", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.profession = "wanderer";
+        profile.health = 20;
+        profile.hunger = 100;
+        profile.activeTask = "resource_gather";
+        profile.activeTaskSince = level.getGameTime();
+        profile.activeTaskDeadline = level.getGameTime() + 1_200L;
+        data.profiles.put(id, profile);
+
+        SmartPlayerEntity npc = spawnPvpTestNpc(level, base.above(), id, "Empty Resource Test");
+        try {
+            LiveNpcBrain.tick(npc);
+            require("idle".equals(profile.activeTask),
+                    "resource-gather task stayed active despite finding no resource; task="
+                            + profile.activeTask + ", action=" + profile.lastAction
+                            + ", deadline=" + profile.activeTaskDeadline);
+            require(profile.taskCooldowns.getOrDefault("resource_gather", 0L) > level.getGameTime(),
+                    "empty resource task did not receive a retry cooldown");
+
+            LiveNpcBrain.tick(npc);
+            require(!"resource_gather".equals(profile.activeTask),
+                    "NPC immediately reselected an empty gather task instead of trying another goal");
+            helper.succeed();
+        } finally {
+            npc.discard();
+            data.profiles.remove(id);
+            data.changed();
+        }
+    }
+
     private static void verifyShieldCounterWindows(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
