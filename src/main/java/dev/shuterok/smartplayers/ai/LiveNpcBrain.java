@@ -837,14 +837,19 @@ public final class LiveNpcBrain {
         NpcCombatTargetScorer.Candidate<LivingEntity> best =
                 NpcCombatTargetScorer.selectBest(profile, candidates);
         if (best == null) {
-            // The current opponent may have become neutral after a diplomacy update.
-            if (candidateForCombatTarget(level, npc, profile, data, currentTarget, currentTarget) == null) {
+            // The current opponent may have become neutral, or may have joined somebody
+            // else's fight. Do not keep chasing a target that is no longer ours to fight.
+            NpcCombatTargetScorer.Candidate<LivingEntity> incumbent =
+                    candidateForCombatTarget(level, npc, profile, data, currentTarget, currentTarget);
+            if (incumbent == null || (incumbent.engagedElsewhere() && !incumbent.attackingNpc())) {
                 npc.setTarget(null);
                 npc.getNavigation().stop();
                 NpcCombatTaskWatchdog.reset(profile);
                 NpcCombatTactics.clearRangedPosition(profile);
                 NpcCombatTactics.clearEmergencyRetreat(profile);
-                profile.lastAction = "disengaged after combat relationship changed";
+                profile.lastAction = incumbent == null
+                        ? "disengaged after combat relationship changed"
+                        : "stopped pursuing a hostile already engaged elsewhere";
                 data.changed();
                 return true;
             }
