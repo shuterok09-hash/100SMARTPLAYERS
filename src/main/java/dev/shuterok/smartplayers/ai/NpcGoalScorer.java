@@ -35,6 +35,7 @@ public final class NpcGoalScorer {
             case "farmer" -> {
                 if ("food".equals(taskId)) score += 8;
                 if ("resource_gather".equals(taskId)) score += 4;
+                if ("farm_work".equals(taskId)) score += 12;
             }
             case "builder" -> {
                 if ("construction".equals(taskId) || "starter_home".equals(taskId)) score += 14;
