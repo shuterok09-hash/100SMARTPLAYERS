@@ -70,6 +70,22 @@ public final class NpcCombatTargetScorer {
         return best;
     }
 
+    /**
+     * Initial acquisition is intentionally stricter than mid-fight target review.
+     * A distant passive hostile must not steal time from food, item pickup or a committed
+     * personal objective; a mob already targeting this NPC remains an immediate threat.
+     */
+    public static <T> Candidate<T> selectBestImmediateThreat(NpcProfile profile,
+                                                              Collection<Candidate<T>> candidates) {
+        if (profile == null || candidates == null || candidates.isEmpty()) return null;
+        java.util.List<Candidate<T>> immediate = candidates.stream()
+                .filter(candidate -> candidate != null && !candidate.engagedElsewhere()
+                        && (candidate.attackingNpc()
+                            || (candidate.visible() && candidate.distanceSquared() <= 64.0D)))
+                .toList();
+        return selectBest(profile, immediate);
+    }
+
     /** Explainable score used by both acquisition and target-switch decisions. */
     public static int score(NpcProfile profile, Candidate<?> candidate) {
         if (profile == null || candidate == null) return Integer.MIN_VALUE;
