@@ -44,6 +44,7 @@ public class SmartPlayerEntity extends PathfinderMob {
     private double bestNavigationTargetDistance = Double.POSITIVE_INFINITY;
     private long lastNavigationProgressTick;
     private BlockPos pathfindingGoal;
+    private BlockPos navigationWatchTarget;
     private BlockPos navigationWorkTarget;
     private int navigationWorkTicks;
 
@@ -242,8 +243,25 @@ public class SmartPlayerEntity extends PathfinderMob {
         BlockPos next = goal == null ? null : goal.immutable();
         if (pathfindingGoal == null ? next != null : !pathfindingGoal.equals(next)) {
             pathfindingGoal = next;
-            resetNavigationProgress();
+            setNavigationWatchTarget(next);
             resetNavigationWork();
+        }
+    }
+
+    /**
+     * Final work goals may span hundreds of blocks, while navigation executes one
+     * reachable segment at a time. Watch the active segment so a legitimate detour
+     * does not look stuck merely because it temporarily moves away from the final goal.
+     */
+    public BlockPos getNavigationWatchTarget() {
+        return navigationWatchTarget == null ? pathfindingGoal : navigationWatchTarget;
+    }
+
+    public void setNavigationWatchTarget(BlockPos target) {
+        BlockPos next = target == null ? null : target.immutable();
+        if (navigationWatchTarget == null ? next != null : !navigationWatchTarget.equals(next)) {
+            navigationWatchTarget = next;
+            resetNavigationProgress();
         }
     }
 
