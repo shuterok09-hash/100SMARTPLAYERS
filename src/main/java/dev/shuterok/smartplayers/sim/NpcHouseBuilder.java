@@ -274,7 +274,7 @@ public final class NpcHouseBuilder {
 
     private static BlockPos flatClearSite(ServerLevel level, int centerX, int referenceY,
                                           int centerZ, int radius, int tier) {
-        int extent = radius + (tier >= 2 ? 1 : 0);
+        int extent = radius + 1;
         int minY = Integer.MAX_VALUE;
         int maxY = Integer.MIN_VALUE;
         for (int dx = -extent; dx <= extent; dx++) {
