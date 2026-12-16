@@ -177,6 +177,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_live_tree_route_and_harvest",
                     () -> ModGameTests::verifyLiveTreeRouteAndHarvest);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> TREE_SESSION_SAFETY =
+            TEST_FUNCTIONS.register("npc_tree_harvest_session_safety",
+                    () -> ModGameTests::verifyTreeHarvestSessionSafety);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> VERTICAL_RESOURCE_PROTECTION =
             TEST_FUNCTIONS.register("npc_vertical_resource_search_and_house_protection",
                     () -> ModGameTests::verifyVerticalResourceSearchAndTreeProtection);
@@ -319,6 +323,7 @@ public final class ModGameTests {
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
         registerTest(event, "npc_navigation_reachable_waypoint", NAVIGATION_LONG_RANGE, data);
         registerTest(event, "npc_live_tree_route_and_harvest", LIVE_TREE_ROUTE, liveTreeRouteData);
+        registerTest(event, "npc_tree_harvest_session_safety", TREE_SESSION_SAFETY, data);
         registerTest(event, "npc_vertical_resource_search_and_house_protection", VERTICAL_RESOURCE_PROTECTION, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
@@ -4745,6 +4750,41 @@ public final class ModGameTests {
         long startTick = level.getGameTime();
         helper.runAfterDelay(10, () -> pollLiveTreeRoute(
                 helper, level, data, npc, profile, trunk, treeLogs, startTick, closestDistance));
+    }
+
+    private static void verifyTreeHarvestSessionSafety(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel();
+        BlockPos unloadedLog = new BlockPos(30_000, 70, 30_000);
+        require(!overworld.hasChunkAt(unloadedLog),
+                "tree-session timeout fixture unexpectedly has a loaded remote chunk");
+
+        NpcProfile stale = new NpcProfile(
+                "00000000-0000-0000-0000-000000000852", "Stale Tree Session", -1, 0, 64, 0);
+        stale.treeHarvestActive = true;
+        stale.treeHarvestRootX = unloadedLog.getX();
+        stale.treeHarvestRootY = unloadedLog.getY();
+        stale.treeHarvestRootZ = unloadedLog.getZ();
+        stale.treeHarvestDimensionId = overworld.dimension().identifier().toString();
+        stale.treeHarvestLastProgressTick = overworld.getGameTime() - 3_000L;
+        stale.treeHarvestQueue.add(unloadedLog.asLong());
+        require(NpcTreeHarvestSession.peek(overworld, stale) == null,
+                "stale tree session unexpectedly exposed an unloaded log");
+        require(!stale.treeHarvestActive && stale.treeHarvestQueue.isEmpty(),
+                "tree session did not release its objective after a prolonged unloaded wait");
+
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                overworld.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "Nether was unavailable for tree-session dimension test");
+        NpcProfile traveller = new NpcProfile(
+                "00000000-0000-0000-0000-000000000853", "Dimension Traveller", -1, 0, 64, 0);
+        traveller.treeHarvestActive = true;
+        traveller.treeHarvestDimensionId = NpcDimensionPolicy.OVERWORLD;
+        traveller.treeHarvestQueue.add(new BlockPos(0, 64, 0).asLong());
+        NpcTreeHarvestSession.ensureDimension(nether, traveller);
+        require(!traveller.treeHarvestActive && traveller.treeHarvestQueue.isEmpty(),
+                "tree harvest queue leaked into a different dimension");
+
+        helper.succeed();
     }
 
     private static void pollLiveTreeRoute(GameTestHelper helper, ServerLevel level,
