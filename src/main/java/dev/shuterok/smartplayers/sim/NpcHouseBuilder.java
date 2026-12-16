@@ -88,6 +88,7 @@ public final class NpcHouseBuilder {
         int previousTier = effectiveTier(profile);
         int nextTier = previousTier + 1;
         if (nextTier > MAX_TIER || !hasMaterials(profile, nextTier)) return false;
+        profile.homeArchitecture = resolveArchitecture(profile, previousTier == 0);
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? chooseWoodStyle(profile) : profile.homeStyle;
         String stoneStyle = chooseStoneStyle(profile);
@@ -160,6 +161,13 @@ public final class NpcHouseBuilder {
             return false;
         }
 
+        if (previousTier == 0) {
+            String siteBiome = level.getBiome(site).unwrapKey()
+                    .map(key -> key.identifier().toString()).orElse(profile.biomeId);
+            profile.homeArchitecture = NpcHouseArchitecture.forBiome(siteBiome).id();
+        } else {
+            profile.homeArchitecture = resolveArchitecture(profile, false);
+        }
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? chooseWoodStyle(profile) : profile.homeStyle;
         String stoneStyle = nextTier >= 2 ? chooseStoneStyle(profile)
@@ -188,8 +196,11 @@ public final class NpcHouseBuilder {
             profile.lastAction = "virtual house site is blocked; waiting for a clear area";
             return false;
         }
+        if (profile.homeArchitecture == null || profile.homeArchitecture.isBlank()) {
+            profile.homeArchitecture = NpcHouseArchitecture.forBiome(profile.biomeId).id();
+        }
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
-                ? "oak" : profile.homeStyle;
+                ? chooseWoodStyle(profile) : profile.homeStyle;
         String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
                 ? "cobblestone" : profile.homeStoneStyle;
         boolean useGlass = takeOptionalWindows(profile, tier);
@@ -228,7 +239,7 @@ public final class NpcHouseBuilder {
     private static BlockPos findSite(ServerLevel level, int centerX, int referenceY, int centerZ,
                                      int tier, int minRadius, int maxRadius, String stableId) {
         int radius = footprintRadius(tier);
-        int extent = radius + (tier >= 2 ? 1 : 0);
+        int extent = radius + 1;
         int rotation = Math.floorMod(stableId == null ? 0 : stableId.hashCode(), 4);
         List<int[]> offsets = new ArrayList<>();
         for (int ring = Math.max(0, minRadius); ring <= maxRadius; ring++) {
@@ -532,7 +543,24 @@ public final class NpcHouseBuilder {
                 + profile.countItem("minecraft:deepslate");
     }
 
+    private static String resolveArchitecture(NpcProfile profile, boolean newHome) {
+        if (profile.homeArchitecture != null && !profile.homeArchitecture.isBlank()) {
+            return NpcHouseArchitecture.byId(profile.homeArchitecture).id();
+        }
+        // Pre-architecture saves already contain the classic gabled cottage.
+        if (!newHome && (profile.homeBuilt || effectiveTier(profile) > 0)) {
+            return NpcHouseArchitecture.byId("temperate_cottage").id();
+        }
+        return NpcHouseArchitecture.forBiome(profile.biomeId).id();
+    }
+
     private static String chooseWoodStyle(NpcProfile profile) {
+        String biomeLog = NpcBiomeResources.logForBiome(profile.biomeId);
+        if (!biomeLog.isBlank() && profile.countItem(biomeLog) > 0) {
+            String path = biomeLog.substring(biomeLog.indexOf(':') + 1);
+            String suffix = path.endsWith("_log") ? "_log" : "_stem";
+            return path.substring(0, path.length() - suffix.length());
+        }
         return profile.itemIds().stream()
                 .filter(id -> id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_hyphae"))
                 .filter(id -> profile.countItem(id) > 0)
