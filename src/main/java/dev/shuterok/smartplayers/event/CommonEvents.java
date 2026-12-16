@@ -127,7 +127,7 @@ public final class CommonEvents {
     public void onSmartPlayerShieldBlock(LivingShieldBlockEvent event) {
         if (!(event.getEntity() instanceof SmartPlayerEntity npc)
                 || !event.getOriginalBlock() || !event.getBlocked()
-                || event.getOptionalBlockedDamage().orElse(0.0F) <= 0.0F
+                || event.getBlockedDamage() <= 0.0F
                 || !(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
 
         // NeoForge's 26.4 BlocksAttacks.hurtBlockingItem currently applies durability
