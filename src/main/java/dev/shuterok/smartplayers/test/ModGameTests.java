@@ -3632,6 +3632,13 @@ public final class ModGameTests {
         profile.homeX = 120;
         profile.homeY = 64;
         profile.homeZ = -80;
+        profile.treeHarvestActive = true;
+        profile.treeHarvestRootX = 12;
+        profile.treeHarvestRootY = 65;
+        profile.treeHarvestRootZ = -9;
+        profile.treeHarvestDimensionId = "minecraft:overworld";
+        profile.treeHarvestQueue.add(new BlockPos(12, 65, -9).asLong());
+        profile.treeHarvestQueue.add(new BlockPos(12, 66, -9).asLong());
         profile.structureSites.put("smithy", "built|130|64|-80");
         profile.activeTask = "resource_gather";
         profile.activeTaskSince = 2_500L;
@@ -3664,6 +3671,12 @@ public final class ModGameTests {
         require("taiga_chalet".equals(restoredProfile.homeArchitecture)
                         && "taiga_chalet".equals(restoredProfile.constructionArchitecture),
                 "saved home architecture or its in-progress construction snapshot was lost");
+        require(restoredProfile.treeHarvestActive
+                        && "minecraft:overworld".equals(restoredProfile.treeHarvestDimensionId)
+                        && restoredProfile.treeHarvestRootX == 12
+                        && restoredProfile.treeHarvestQueue.size() == 2
+                        && restoredProfile.treeHarvestQueue.get(0) == new BlockPos(12, 65, -9).asLong(),
+                "whole-tree harvesting session was not preserved by JSON round-trip");
         require("built|130|64|-80".equals(restoredProfile.structureSites.get("smithy")),
                 "NPC settlement buildings were not preserved by JSON round-trip");
         require("resource_gather".equals(restoredProfile.activeTask)
@@ -3690,6 +3703,9 @@ public final class ModGameTests {
                         && restoredFromNbt.profile(profile.uuid).homeStyle.equals("spruce")
                         && restoredFromNbt.profile(profile.uuid).homeStoneStyle.equals("stone_bricks"),
                 "house tier or style was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.profile(profile.uuid).treeHarvestActive
+                        && restoredFromNbt.profile(profile.uuid).treeHarvestQueue.size() == 2,
+                "whole-tree harvesting session was lost in the actual NBT codec round-trip");
         require("built|130|64|-80".equals(
                         restoredFromNbt.profile(profile.uuid).structureSites.get("smithy")),
                 "facility build state was lost in the actual NBT codec round-trip");
