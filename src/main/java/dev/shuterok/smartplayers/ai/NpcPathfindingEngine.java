@@ -674,6 +674,48 @@ public final class NpcPathfindingEngine {
         return waypoint == null ? null : waypoint.position();
     }
 
+    /** Exposes candidate rejection reasons for the real-server navigation GameTest. */
+    public static String diagnoseForwardWaypointsForTesting(ServerLevel level,
+                                                              SmartPlayerEntity npc,
+                                                              BlockPos target) {
+        if (level == null || npc == null || target == null) return "null input";
+        BlockPos origin = npc.blockPosition();
+        double dx = target.getX() - origin.getX();
+        double dz = target.getZ() - origin.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        double currentDistance = Math.sqrt(npc.position().distanceToSqr(
+                target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D));
+        StringBuilder out = new StringBuilder("origin=").append(origin)
+                .append(" dimension=").append(level.dimension().identifier())
+                .append(" length=").append(length)
+                .append(" currentDistance=").append(currentDistance);
+        if (length < 1.0D) return out.append(" too-short").toString();
+        double dirX = dx / length, dirZ = dz / length;
+        for (int radius : new int[]{8, SEARCH_HORIZONTAL - 2}) {
+            if (radius >= length || radius <= 0) continue;
+            for (int lateral : new int[]{-8, -4, 0, 4, 8}) {
+                int x = (int) Math.round(origin.getX() + dirX * radius - dirZ * lateral);
+                int z = (int) Math.round(origin.getZ() + dirZ * radius + dirX * lateral);
+                BlockPos candidate = new BlockPos(x, origin.getY(), z);
+                double candidateDistance = Math.sqrt(npc.position().distanceToSqr(
+                        x + 0.5D, candidate.getY(), z + 0.5D));
+                out.append(" [r=").append(radius).append(",l=").append(lateral)
+                        .append(",p=").append(candidate)
+                        .append(",bounds=").append(NpcDimensionPolicy.withinTravelBounds(
+                                level.dimension().identifier().toString(), x, z))
+                        .append(",loaded=").append(level.hasChunkAt(candidate))
+                        .append(",standable=").append(isStandable(level, candidate))
+                        .append(",border=").append(level.getWorldBorder().isWithinBounds(candidate))
+                        .append(",progress=").append(currentDistance - candidateDistance)
+                        .append(",feet=").append(level.getBlockState(candidate))
+                        .append(",head=").append(level.getBlockState(candidate.above()))
+                        .append(",floor=").append(level.getBlockState(candidate.below()))
+                        .append("]");
+            }
+        }
+        return out.toString();
+    }
+
     /** Test-facing preview of the first local-A* step toward a position goal. */
     public static RouteStep previewPositionStepForTesting(ServerLevel level,
                                                            SmartPlayerEntity npc,
