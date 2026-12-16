@@ -2841,6 +2841,31 @@ public final class ModGameTests {
         require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 3,
                         profile.homeZ + 2)).is(Blocks.OAK_STAIRS),
                 "starter hut is missing a pitched stair roof");
+
+        // Check the whole physical roof, not just one representative stair block.
+        // Every roof course must cover the full width and both triangular gable ends
+        // must be filled, otherwise the hut leaks through its side faces.
+        for (int roofZ = -2; roofZ <= 2; roofZ++) {
+            int roofY = profile.homeY + 3 + 2 - Math.abs(roofZ);
+            for (int roofX = -2; roofX <= 2; roofX++) {
+                BlockState roofCell = level.getBlockState(
+                        new BlockPos(profile.homeX + roofX, roofY, profile.homeZ + roofZ));
+                require(!roofCell.isAir(),
+                        "starter hut has a roof hole at local x=" + roofX
+                                + ", z=" + roofZ + ", y=" + roofY);
+            }
+        }
+        for (int endX : new int[]{-2, 2}) {
+            for (int roofZ = -2; roofZ <= 2; roofZ++) {
+                int roofY = profile.homeY + 3 + 2 - Math.abs(roofZ);
+                for (int roofYCheck = profile.homeY + 3; roofYCheck < roofY; roofYCheck++) {
+                    require(!level.getBlockState(new BlockPos(profile.homeX + endX,
+                                    roofYCheck, profile.homeZ + roofZ)).isAir(),
+                            "starter hut has an open gable at local x=" + endX
+                                    + ", z=" + roofZ + ", y=" + roofYCheck);
+                }
+            }
+        }
         require(level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
                         profile.homeZ)).is(Blocks.OAK_LOG)
                         || level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
