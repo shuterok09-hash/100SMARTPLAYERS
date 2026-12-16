@@ -63,6 +63,8 @@ public final class LiveNpcBrain {
     private static final String HEALING_FOOD_NEXT_TICK = "healing_food_next_tick";
     private static final long FOOD_EAT_COOLDOWN_TICKS = 32L;
     private static final String NETHER_DEBRIS_TARGET_KEY = "nether_ancient_debris_target";
+    private static final String COMBAT_TARGET_REVIEW_NEXT_TICK = "combat_target_review_next_tick";
+    private static final long COMBAT_TARGET_REVIEW_INTERVAL = 20L;
 
     private LiveNpcBrain() {
     }
@@ -125,6 +127,10 @@ public final class LiveNpcBrain {
             npc.setTarget(null);
             npc.getNavigation().stop();
             currentTarget = null;
+        }
+        if (currentTarget != null && isCombatOpponent(currentTarget)
+                && reviewCombatTarget(level, npc, profile, data, currentTarget, now)) {
+            currentTarget = npc.getTarget();
         }
         if (currentTarget == null) acquireHostileTarget(level, npc, profile, data);
         currentTarget = npc.getTarget();
@@ -774,6 +780,18 @@ public final class LiveNpcBrain {
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
         if (NpcWatchtowerDefense.acquireThreat(level, npc, profile)) return true;
+
+        // Self-defence and hostile factions outrank opportunistic hunting. The old
+        // first-match loops could make an NPC attack a harmless nearby animal while
+        // a real hostile was already closing in.
+        LivingEntity selectedHostile = selectBestCombatTarget(level, npc, profile, data, null);
+        if (selectedHostile != null) {
+            npc.setTarget(selectedHostile);
+            profile.lastAction = "engaging " + selectedHostile.getName().getString()
+                    + " after evaluating nearby threats";
+            return true;
+        }
+
         if (NpcRecipeCrafting.needsLeather(profile)) {
             for (Animal animal : level.getEntitiesOfClass(Animal.class,
                     npc.getBoundingBox().inflate(18.0D),
@@ -787,6 +805,7 @@ public final class LiveNpcBrain {
                 return true;
             }
         }
+
         int foodReserve = "hunter".equals(profile.profession) ? 8 : 2;
         boolean shouldHunt = profile.totalFood() < foodReserve
                 && ("hunter".equals(profile.profession) || profile.hunger <= 65);
@@ -801,48 +820,147 @@ public final class LiveNpcBrain {
                 return true;
             }
         }
+        return false;
+    }
 
-        // Nether-only acquisition for hostile Enemy classes outside Monster (Hoglins,
-        // Ghasts and other flying/brain-driven threats). The Overworld keeps the proven
-        // Monster target goal and the generic scan never selects ordinary Piglins.
-        if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())) {
+    private static boolean reviewCombatTarget(ServerLevel level, SmartPlayerEntity npc,
+                                              NpcProfile profile, SmartPlayersSavedData data,
+                                              LivingEntity currentTarget, long now) {
+        if (level == null || npc == null || profile == null || data == null || currentTarget == null) return false;
+        if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
+        long nextReview = profile.taskCooldowns.getOrDefault(COMBAT_TARGET_REVIEW_NEXT_TICK, 0L);
+        if (now < nextReview) return false;
+        profile.taskCooldowns.put(COMBAT_TARGET_REVIEW_NEXT_TICK, now + COMBAT_TARGET_REVIEW_INTERVAL);
+
+        java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates =
+                collectCombatCandidates(level, npc, profile, data, currentTarget);
+        NpcCombatTargetScorer.Candidate<LivingEntity> best =
+                NpcCombatTargetScorer.selectBest(profile, candidates);
+        if (best == null) {
+            // The current opponent may have become neutral after a diplomacy update.
+            if (candidateForCombatTarget(level, npc, profile, data, currentTarget, currentTarget) == null) {
+                npc.setTarget(null);
+                npc.getNavigation().stop();
+                NpcCombatTaskWatchdog.reset(profile);
+                NpcCombatTactics.clearRangedPosition(profile);
+                NpcCombatTactics.clearEmergencyRetreat(profile);
+                profile.lastAction = "disengaged after combat relationship changed";
+                data.changed();
+                return true;
+            }
+            return false;
+        }
+
+        NpcCombatTargetScorer.Candidate<LivingEntity> incumbent = candidates.stream()
+                .filter(candidate -> candidate.target() == currentTarget)
+                .findFirst().orElse(null);
+        if (best.target() == currentTarget
+                || !NpcCombatTargetScorer.shouldSwitch(profile, incumbent, best)) return false;
+
+        npc.setTarget(best.target());
+        npc.getNavigation().stop();
+        NpcCombatTaskWatchdog.reset(profile);
+        NpcCombatTactics.clearRangedPosition(profile);
+        NpcCombatTactics.clearEmergencyRetreat(profile);
+        profile.lastAction = "switched combat focus to " + best.target().getName().getString()
+                + " after evaluating multiple threats";
+        data.changed();
+        return true;
+    }
+
+    private static LivingEntity selectBestCombatTarget(ServerLevel level, SmartPlayerEntity npc,
+                                                        NpcProfile profile, SmartPlayersSavedData data,
+                                                        LivingEntity currentTarget) {
+        java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates =
+                collectCombatCandidates(level, npc, profile, data, currentTarget);
+        NpcCombatTargetScorer.Candidate<LivingEntity> best =
+                NpcCombatTargetScorer.selectBest(profile, candidates);
+        return best == null ? null : best.target();
+    }
+
+    /** Preview used by the live-world GameTest; follows the same candidate and scoring path as acquisition. */
+    public static LivingEntity previewBestCombatTargetForTesting(ServerLevel level, SmartPlayerEntity npc,
+                                                                   NpcProfile profile,
+                                                                   SmartPlayersSavedData data,
+                                                                   LivingEntity currentTarget) {
+        return selectBestCombatTarget(level, npc, profile, data, currentTarget);
+    }
+
+    private static java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> collectCombatCandidates(
+            ServerLevel level, SmartPlayerEntity npc, NpcProfile profile, SmartPlayersSavedData data,
+            LivingEntity currentTarget) {
+        java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates = new java.util.ArrayList<>();
+
         for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(32.0D),
-                candidate -> candidate != npc && candidate.isAlive()
-                        && candidate instanceof Enemy
-                        && !(candidate instanceof Monster)
+                candidate -> candidate != npc && candidate.isAlive() && candidate instanceof Enemy
                         && !(candidate instanceof Piglin)
-                        && (candidate.getTarget() == null || candidate.getTarget() == npc)
                         && !NpcCombatTaskWatchdog.isRejected(profile,
                                 candidate.getUUID().toString(), level.getGameTime()))) {
-            npc.setTarget(hostile);
-            profile.lastAction = "engaging hostile " + hostile.getName().getString();
-            return true;
-        }
+            addCombatCandidate(level, npc, profile, data, hostile, currentTarget, candidates);
         }
 
         for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
-                npc.getBoundingBox().inflate(16.0D),
+                npc.getBoundingBox().inflate(24.0D),
                 candidate -> candidate != npc && candidate.isAlive()
                         && !NpcCombatTaskWatchdog.isRejected(profile,
                                 candidate.getUUID().toString(), level.getGameTime()))) {
-            NpcProfile otherProfile = data.profile(other.getUUID().toString());
-            if (otherProfile != null && NpcClanEngine.isHostileToNpc(data, profile, otherProfile)) {
-                npc.setTarget(other);
-                profile.lastAction = "fighting " + otherProfile.name;
-                return true;
-            }
+            addCombatCandidate(level, npc, profile, data, other, currentTarget, candidates);
         }
 
         for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class,
-                npc.getBoundingBox().inflate(14.0D), candidate -> !NpcCombatTaskWatchdog.isRejected(
-                        profile, candidate.getUUID().toString(), level.getGameTime()))) {
-            if (NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())) {
-                npc.setTarget(player);
-                profile.lastAction = "fighting " + player.getName().getString();
-                return true;
-            }
+                npc.getBoundingBox().inflate(24.0D),
+                candidate -> !NpcCombatTaskWatchdog.isRejected(profile,
+                        candidate.getUUID().toString(), level.getGameTime()))) {
+            addCombatCandidate(level, npc, profile, data, player, currentTarget, candidates);
         }
-        return false;
+
+        // Preserve a current target that moved just outside the broad-phase radius;
+        // it still competes with nearby attackers instead of being forgotten abruptly.
+        if (currentTarget != null && currentTarget.isAlive() && currentTarget.level() == level
+                && candidates.stream().noneMatch(candidate -> candidate.target() == currentTarget)) {
+            addCombatCandidate(level, npc, profile, data, currentTarget, currentTarget, candidates);
+        }
+        return candidates;
+    }
+
+    private static void addCombatCandidate(ServerLevel level, SmartPlayerEntity npc,
+                                           NpcProfile profile, SmartPlayersSavedData data,
+                                           LivingEntity target, LivingEntity currentTarget,
+                                           java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates) {
+        NpcCombatTargetScorer.Candidate<LivingEntity> candidate =
+                candidateForCombatTarget(level, npc, profile, data, target, currentTarget);
+        if (candidate != null) candidates.add(candidate);
+    }
+
+    private static NpcCombatTargetScorer.Candidate<LivingEntity> candidateForCombatTarget(
+            ServerLevel level, SmartPlayerEntity npc, NpcProfile profile, SmartPlayersSavedData data,
+            LivingEntity target, LivingEntity currentTarget) {
+        if (target == null || !target.isAlive() || target.level() != level || target == npc) return null;
+
+        NpcCombatTargetScorer.TargetKind kind;
+        if (target instanceof Enemy && !(target instanceof Piglin)) {
+            kind = NpcCombatTargetScorer.TargetKind.HOSTILE_MOB;
+        } else if (target instanceof SmartPlayerEntity other) {
+            NpcProfile otherProfile = data.profile(other.getUUID().toString());
+            if (otherProfile == null || !NpcClanEngine.isHostileToNpc(data, profile, otherProfile)) return null;
+            kind = NpcCombatTargetScorer.TargetKind.HOSTILE_NPC;
+        } else if (target instanceof ServerPlayer player) {
+            if (!NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())) return null;
+            kind = NpcCombatTargetScorer.TargetKind.HOSTILE_PLAYER;
+        } else {
+            return null;
+        }
+
+        Mob targetMob = target instanceof Mob mob ? mob : null;
+        boolean attackingNpc = (targetMob != null && targetMob.getTarget() == npc)
+                || npc.getLastHurtByMob() == target;
+        boolean engagedElsewhere = targetMob != null && targetMob.getTarget() != null
+                && targetMob.getTarget() != npc;
+        double maxHealth = Math.max(1.0D, target.getMaxHealth());
+        double healthFraction = Math.max(0.0D, Math.min(1.0D, target.getHealth() / maxHealth));
+        return new NpcCombatTargetScorer.Candidate<>(target.getUUID().toString(), target, kind,
+                npc.distanceToSqr(target), healthFraction, npc.hasLineOfSight(target),
+                attackingNpc, engagedElsewhere, target == currentTarget);
     }
 
 
