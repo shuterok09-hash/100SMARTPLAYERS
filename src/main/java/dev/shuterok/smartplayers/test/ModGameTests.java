@@ -733,7 +733,10 @@ public final class ModGameTests {
             @SuppressWarnings("unchecked")
             net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity> smartBrain =
                     (net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity>)npc.getBrain();
-            smartBrain.tick(level, npc);
+            for (Object sensor : smartBrain.getSensors()) {
+                ((net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor<?>)sensor).tick(level, npc);
+            }
+            dev.shuterok.smartplayers.ai.NpcProjectileEvasionBehaviour.runReflex(npc);
 
             if (profile.lastAction != null && profile.lastAction.startsWith("dodging incoming projectile")) {
                 BlockPos dodge = npc.getPathfindingGoal();
