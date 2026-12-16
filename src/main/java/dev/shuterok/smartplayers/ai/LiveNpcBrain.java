@@ -674,6 +674,16 @@ public final class LiveNpcBrain {
             }
             if (target == null && !"strategic_progression".equals(selectedTask))
                 target = findNearestLog(level, npc, npc.blockPosition());
+
+            // Capture the complete connected natural-log component once. This keeps
+            // the tree as one objective even if its first log satisfies an immediate
+            // recipe and the strategic planner would otherwise switch tasks.
+            if (target != null && !profile.treeHarvestActive
+                    && level.getBlockState(target).is(BlockTags.LOGS)
+                    && NpcTreeHarvestSession.begin(level, npc, profile, target)) {
+                BlockPos firstTreeLog = NpcTreeHarvestSession.peek(level, profile);
+                if (firstTreeLog != null) target = firstTreeLog;
+            }
             npc.setNextResourceSearch(level.getGameTime() + 100L);
             npc.setTargetLog(target);
         }
