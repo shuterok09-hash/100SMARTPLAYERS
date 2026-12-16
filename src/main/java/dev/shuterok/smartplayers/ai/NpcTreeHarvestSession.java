@@ -86,7 +86,8 @@ public final class NpcTreeHarvestSession {
         profile.treeHarvestRootX = root.getX();
         profile.treeHarvestRootY = root.getY();
         profile.treeHarvestRootZ = root.getZ();
-        profile.treeHarvestQueue = logs.stream().map(BlockPos::asLong).toList();
+        profile.treeHarvestQueue = new ArrayList<>(logs.size());
+        for (BlockPos log : logs) profile.treeHarvestQueue.add(log.asLong());
         profile.treeHarvestActive = true;
         return true;
     }
@@ -123,7 +124,7 @@ public final class NpcTreeHarvestSession {
             if (!profile.treeHarvestQueue.isEmpty() && profile.treeHarvestQueue.getFirst() == key) {
                 profile.treeHarvestQueue.removeFirst();
             } else {
-                profile.treeHarvestQueue.remove(key);
+                profile.treeHarvestQueue.remove(Long.valueOf(key));
             }
         }
         return peek(level, profile);
