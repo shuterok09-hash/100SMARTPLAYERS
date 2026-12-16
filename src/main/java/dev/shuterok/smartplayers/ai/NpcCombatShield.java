@@ -38,7 +38,8 @@ public final class NpcCombatShield {
 
         ItemStack shield = npc.getOffhandItem();
         if (!shield.is(Items.SHIELD) || threat == null || !threat.isAlive()
-                || threat.level() != level || !shouldBlock(npc, threat)) {
+                || threat.level() != level || !shouldBlock(npc, threat)
+                || (isRangedWeapon(npc.getMainHandItem()) && isRangedWeapon(threat.getMainHandItem()))) {
             stopBlocking(npc);
             return clearSchedule(profile) || changed;
         }
@@ -84,6 +85,10 @@ public final class NpcCombatShield {
         }
     }
 
+    private static boolean isRangedWeapon(ItemStack stack) {
+        return stack.is(Items.BOW) || stack.is(Items.CROSSBOW) || stack.is(Items.TRIDENT);
+    }
+
     private static boolean shouldBlock(SmartPlayerEntity npc, LivingEntity threat) {
         double distanceSquared = npc.distanceToSqr(threat);
         boolean rangedWeapon = threat.getMainHandItem().is(Items.BOW)
@@ -120,6 +125,10 @@ public final class NpcCombatShield {
         if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
         if (tick <= 0L) profile.taskCooldowns.remove(key);
         else profile.taskCooldowns.put(key, tick);
+    }
+
+    public static boolean clearCombatSchedule(NpcProfile profile) {
+        return clearSchedule(profile);
     }
 
     private static boolean clearSchedule(NpcProfile profile) {
