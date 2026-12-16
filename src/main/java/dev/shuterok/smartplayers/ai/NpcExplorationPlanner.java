@@ -74,12 +74,17 @@ public final class NpcExplorationPlanner {
         if ("farmer".equals(profile.profession)) score += survey.food() * 2;
         if ("miner".equals(profile.profession)) score += (survey.ironOre() + survey.coalOre()) * 2;
         if ("builder".equals(profile.profession)) score += survey.logs() + survey.stone() * 2;
-        if (survey.newBiome()) score += 6;
+        if (survey.newBiome()) {
+            score += 6 + NpcIndividualStrategy.explorationNoveltyBonus(profile);
+        }
 
+        // Personal reserve preference changes resource attraction without assigning
+        // jobs to a group: every NPC scores the same region from its own needs.
+        score += survey.logs() * ((NpcIndividualStrategy.resourceReserve(profile) - 50) / 25);
         score -= survey.pathNodes() * 2;
         score -= survey.distance() / 3;
-        score -= survey.danger() * 18;
-        score -= survey.biomeRisk();
+        score -= NpcIndividualStrategy.dangerPenalty(profile, survey.danger());
+        score -= NpcIndividualStrategy.biomeRiskPenalty(profile, survey.biomeRisk());
         if (survey.recentlyVisited()) score -= 35;
         return score;
     }
