@@ -366,7 +366,7 @@ public final class NpcCombatTactics {
             if (speedSquared < 0.04D) continue;
             Vec3 toNpc = npc.getBoundingBox().getCenter().subtract(projectile.position());
             double impactTicks = toNpc.dot(velocity) / speedSquared;
-            if (!Double.isFinite(impactTicks) || impactTicks < 0.0D || impactTicks > 7.0D) continue;
+            if (!Double.isFinite(impactTicks) || impactTicks < 0.0D || impactTicks > 12.0D) continue;
             Vec3 closest = projectile.position().add(velocity.scale(impactTicks));
             double missDistance = closest.distanceTo(npc.getBoundingBox().getCenter());
             if (missDistance > 1.65D || impactTicks >= bestImpact) continue;
@@ -397,7 +397,7 @@ public final class NpcCombatTactics {
         Projectile projectile = threat.projectile();
         Vec3 velocity = projectile.getDeltaMovement();
         Vec3 lineStart = projectile.position();
-        double lookAhead = Math.min(7.0D, Math.max(3.0D, threat.impactTicks() + 2.5D));
+        double lookAhead = Math.min(12.0D, Math.max(3.0D, threat.impactTicks() + 2.5D));
         Vec3 lineEnd = lineStart.add(velocity.scale(lookAhead));
         BlockPos origin = npc.blockPosition();
         BlockPos best = null;
