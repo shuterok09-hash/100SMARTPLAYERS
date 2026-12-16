@@ -59,6 +59,31 @@ class NpcSurvivalNeedsTest {
     }
 
     @Test
+    void injuredAndWellFedNpcCanChooseAHighNutritionHealingMeal() {
+        NpcProfile profile = new NpcProfile("wounded", "Wounded", -1, 0, 64, 0);
+        profile.hunger = 100;
+        profile.addItem("minecraft:sweet_berries", 3);
+        profile.addItem("minecraft:cooked_beef", 2);
+
+        assertEquals("minecraft:cooked_beef", NpcSurvivalNeeds.consumeFoodForHealing(profile));
+        assertEquals(100, profile.hunger);
+        assertEquals(1, profile.countItem("minecraft:cooked_beef"));
+        assertEquals(3, profile.countItem("minecraft:sweet_berries"));
+    }
+
+    @Test
+    void healingMealIsNotConsumedWhenNoSuitableFoodExists() {
+        NpcProfile profile = new NpcProfile("empty", "Empty", -1, 0, 64, 0);
+        profile.hunger = 100;
+        profile.addItem("minecraft:rotten_flesh", 2);
+        profile.addItem("minecraft:spider_eye", 1);
+
+        assertEquals("", NpcSurvivalNeeds.consumeFoodForHealing(profile));
+        assertEquals(2, profile.countItem("minecraft:rotten_flesh"));
+        assertEquals(1, profile.countItem("minecraft:spider_eye"));
+    }
+
+    @Test
     void soupAndHoneyRestoreTheirEmptyContainers() {
         NpcProfile stew = new NpcProfile("stew", "Stew", -1, 0, 64, 0);
         stew.hunger = 20;
