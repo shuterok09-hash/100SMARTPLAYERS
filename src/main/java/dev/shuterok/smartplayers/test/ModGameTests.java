@@ -690,13 +690,13 @@ public final class ModGameTests {
         require(shooter != null, "skeleton shooter could not be created for projectile-evasion test");
         shooter.setNoAi(true);
         shooter.setPersistenceRequired();
-        shooter.snapTo(origin.getX() + 14.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        shooter.snapTo(origin.getX() + 10.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
         require(level.addFreshEntity(shooter), "server rejected projectile-evasion shooter");
 
         Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
-        arrow.setPos(origin.getX() + 11.5D, origin.getY() + 1.35D, origin.getZ() + 0.5D);
+        arrow.setPos(origin.getX() + 6.5D, origin.getY() + 1.35D, origin.getZ() + 0.5D);
         arrow.setNoGravity(true);
-        arrow.setDeltaMovement(-1.6D, 0.0D, 0.0D);
+        arrow.setDeltaMovement(-1.0D, 0.0D, 0.0D);
         require(level.addFreshEntity(arrow), "server rejected incoming test projectile");
 
         NpcProfile profile = new NpcProfile(npcId, "ProjectileEvasionTest", -1,
