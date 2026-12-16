@@ -84,6 +84,8 @@ public final class NpcProfile {
     public int treeHarvestRootX;
     public int treeHarvestRootY;
     public int treeHarvestRootZ;
+    /** Dimension that owns the persisted tree-log queue; prevents coordinate reuse after dimension travel. */
+    public String treeHarvestDimensionId = "";
     /** Remaining naturally connected tree-log positions, stored as BlockPos packed longs. */
     public List<Long> treeHarvestQueue = new ArrayList<>();
     /** Last live combat target and health snapshot for the combat-progress watchdog. */
