@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.event;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
+import dev.shuterok.smartplayers.ai.NpcCombatShield;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
@@ -35,6 +36,7 @@ import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -118,6 +120,40 @@ public final class CommonEvents {
     public void onLivingDamagePost(LivingDamageEvent.Post event) {
         if (event.getEntity() instanceof SmartPlayerEntity npc) {
             LiveNpcBrain.onDamaged(npc);
+        }
+    }
+
+    @SubscribeEvent
+    public void onSmartPlayerShieldBlock(LivingShieldBlockEvent event) {
+        if (!(event.getEntity() instanceof SmartPlayerEntity npc)
+                || !event.getOriginalBlock() || !event.getBlocked()
+                || event.getBlockedDamage() <= 0.0F
+                || !(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+
+        // NeoForge's 26.4 BlocksAttacks.hurtBlockingItem currently applies durability
+        // inside a Player-only branch. SmartPlayer is a Mob, so a successful vanilla
+        // shield block otherwise costs it zero durability. Mirror the native fixed-cost
+        // path here, operating on the real in-use stack before the damage sequence exits.
+        net.minecraft.world.InteractionHand hand = npc.getUsedItemHand();
+        ItemStack blockingStack = npc.getItemInHand(hand);
+        if (!blockingStack.is(Items.SHIELD)) {
+            if (!npc.getOffhandItem().is(Items.SHIELD)) return;
+            hand = net.minecraft.world.InteractionHand.OFF_HAND;
+            blockingStack = npc.getOffhandItem();
+        }
+
+        int wear = Math.max(1, event.shieldDamage());
+        event.setShieldDamage(wear);
+        final net.minecraft.world.InteractionHand brokenHand = hand;
+        blockingStack.hurtAndBreak(wear, level, npc,
+                brokenItem -> npc.onEquippedItemBroken(brokenItem, brokenHand.asEquipmentSlot()));
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        NpcProfile profile = data.profile(npc.getUUID().toString());
+        if (profile != null) {
+            profile.structureSites.put("combat_shield_last_block", Long.toString(level.getGameTime()));
+            NpcCombatShield.syncEquipment(npc, profile);
+            data.changed();
         }
     }
 
