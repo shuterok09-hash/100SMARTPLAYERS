@@ -843,7 +843,6 @@ public final class ModGameTests {
         npc.setUUID(UUID.fromString(npcId));
         npc.initializeProfile("ProjectileEvasionTest", -1);
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
-        npc.setOnGround(true);
         require(npc.getBrain() instanceof net.tslat.smartbrainlib.api.internal.SmartBrain,
                 "SmartPlayerEntity did not receive a SmartBrainLib brain");
         net.tslat.smartbrainlib.api.internal.SmartBrain<?> smartBrain =
@@ -3933,7 +3932,7 @@ public final class ModGameTests {
         BlockPos crop = soil.above();
         level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
         level.setBlock(crop, Blocks.WHEAT.defaultBlockState()
-                .setValue(CropBlock.AGE, CropBlock.MAX_AGE), 3);
+                .setValue(CropBlock.AGE, 7), 3);
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
         require(npc != null, "farmer NPC could not be created for combat exclusivity test");
