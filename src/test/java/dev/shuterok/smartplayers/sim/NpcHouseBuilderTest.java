@@ -15,10 +15,12 @@ class NpcHouseBuilderTest {
         assertTrue(NpcHouseBuilder.planNextVirtual(profile));
         assertEquals(1, profile.homeTier);
         assertEquals("oak", profile.homeStyle);
+        assertEquals("temperate_cottage", profile.homeArchitecture);
         assertTrue(profile.homeBuilt);
         assertTrue(profile.virtualHomePending);
         assertEquals(0, profile.totalLogs());
         profile.virtualHomePending = false; // The hut was materialized in a loaded chunk.
+        profile.biomeId = "minecraft:desert"; // The saved home's design must not change with later movement.
 
         profile.addItem("minecraft:spruce_log", 32);
         assertEquals(0, NpcHouseBuilder.nextAffordableTier(profile));
@@ -27,6 +29,8 @@ class NpcHouseBuilderTest {
         assertTrue(NpcHouseBuilder.planNextVirtual(profile));
         assertEquals(2, profile.homeTier);
         assertEquals("oak", profile.homeStyle, "upgrades should preserve the original wood palette");
+        assertEquals("temperate_cottage", profile.homeArchitecture,
+                "upgrades must preserve the initial architecture even after the NPC changes biome");
         assertTrue(profile.virtualHomePending);
         assertEquals(0, profile.totalLogs());
         assertEquals(0, profile.countItem("minecraft:cobblestone"));
