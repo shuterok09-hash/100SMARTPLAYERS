@@ -66,10 +66,11 @@ final class NpcRoofGeometry {
 
         Map<Position, Part> cells = new LinkedHashMap<>();
         int deckY = wallHeight + 1;
-        for (int x = -radius; x <= radius; x++) {
-            for (int z = -radius; z <= radius; z++) {
+        // One-block eaves around the entire deck; the parapet sits on the outer edge.
+        for (int x = -radius - 1; x <= radius + 1; x++) {
+            for (int z = -radius - 1; z <= radius + 1; z++) {
                 cells.put(new Position(x, deckY, z), Part.FLAT_DECK);
-                if (Math.abs(x) == radius || Math.abs(z) == radius) {
+                if (Math.abs(x) == radius + 1 || Math.abs(z) == radius + 1) {
                     cells.put(new Position(x, deckY + 1, z), Part.PARAPET);
                 }
             }
