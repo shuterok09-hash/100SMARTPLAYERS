@@ -1,5 +1,6 @@
 name: Build 100 Smart Players
 # Keep the Baritone-inspired navigation regression suite on every validation push.
+# Live route-following tests verify movement through environmental hazards, not just path previews.
 
 on:
   push:
