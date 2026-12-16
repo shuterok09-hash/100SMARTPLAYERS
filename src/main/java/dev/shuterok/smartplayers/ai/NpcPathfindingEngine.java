@@ -252,19 +252,20 @@ public final class NpcPathfindingEngine {
         }
 
         Path active = npc.getNavigation().getPath();
-        // Watch the real objective on every brain call, including ticks where vanilla
-        // navigation reports its short path as done. Otherwise a failed moveTo can
-        // cause the same first step to be planned and issued forever without a watchdog.
+        // SMART_PLAYER is MobCategory.MISC. Its navigation decisions are not guaranteed
+        // to be advanced by the ordinary Mob AI movement step, so an accepted vanilla
+        // Path may remain active forever. Stop stale paths and let the world-validated
+        // local route controller advance one adjacent cell on server ticks.
+        if (active != null && !npc.getNavigation().isDone()) {
+            npc.getNavigation().stop();
+        }
         if (npc.isNavigationStuck(target, now)) {
             profile.lastAction = "navigation blocked: no progress toward " + target
                     + " from " + npc.blockPosition() + " for 60 ticks";
             npc.getNavigation().stop();
+            npc.clearValidatedNavigationTarget();
             npc.resetNavigationWork();
             return NavigationResult.BLOCKED;
-        }
-        if (active != null && !npc.getNavigation().isDone()) {
-            npc.clearValidatedNavigationTarget();
-            return NavigationResult.MOVING;
         }
 
         if (!takeSearchBudget(now)) return NavigationResult.DEFERRED;
@@ -273,6 +274,14 @@ public final class NpcPathfindingEngine {
             profile.lastAction = "navigation blocked: local A* found no step from "
                     + npc.blockPosition() + " to " + target + " (" + mode + ")";
             return NavigationResult.BLOCKED;
+        }
+
+        // Walk and safe-drop edges are advanced by our collision-aware server-tick
+        // controller, not vanilla PathNavigation. That is required for this MISC entity
+        // type and also lets route retargeting take effect immediately.
+        if ((next.action() == Action.WALK || next.action() == Action.DROP)
+                && startValidatedAdjacentMove(level, npc, profile, next, speed)) {
+            return NavigationResult.MOVING;
         }
 
         if (next.action() == Action.BREAK) {
