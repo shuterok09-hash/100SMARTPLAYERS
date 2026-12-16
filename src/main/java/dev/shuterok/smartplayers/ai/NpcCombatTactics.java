@@ -180,6 +180,29 @@ public final class NpcCombatTactics {
         return true;
     }
 
+    /**
+     * True while a live combat maneuver has an outstanding navigation destination.
+     * MeleeAttackGoal must not overwrite these routes with its ordinary chase path.
+     */
+    public static boolean isNavigatingToCombatPosition(SmartPlayerEntity npc,
+                                                        NpcProfile profile,
+                                                        LivingEntity target,
+                                                        long now) {
+        if (npc == null || profile == null) return false;
+        if (isProjectileEvasionActive(profile, now)) return true;
+        BlockPos retreat = readRetreatTarget(profile);
+        if (isEnRoute(npc, retreat)) return true;
+        BlockPos ranged = readRememberedTarget(profile);
+        if (target instanceof Enemy && isEnRoute(npc, ranged)) return true;
+        return false;
+    }
+
+    private static boolean isEnRoute(SmartPlayerEntity npc, BlockPos destination) {
+        return destination != null && destination.equals(npc.getPathfindingGoal())
+                && npc.distanceToSqr(destination.getX() + 0.5D, destination.getY(),
+                        destination.getZ() + 0.5D) > 2.25D;
+    }
+
     /** Clears retreat state after recovery or when combat ends. */
     public static void clearEmergencyRetreat(NpcProfile profile) {
         if (profile == null) return;
