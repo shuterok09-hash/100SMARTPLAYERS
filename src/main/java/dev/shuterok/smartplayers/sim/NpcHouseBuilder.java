@@ -374,7 +374,8 @@ public final class NpcHouseBuilder {
             BlockPos porch = base.offset(0, 0, radius + 1);
             for (int dx = -1; dx <= 1; dx++) {
                 level.setBlock(porch.offset(dx, 0, 0), foundation, 3);
-                level.setBlock(porch.offset(dx, 1, 0), log.defaultBlockState(), 3);
+                // Leave the central approach in front of the door unobstructed.
+                if (dx != 0) level.setBlock(porch.offset(dx, 1, 0), log.defaultBlockState(), 3);
             }
             level.setBlock(porch.offset(0, 2, 0), planks.defaultBlockState(), 3);
         }
@@ -382,10 +383,10 @@ public final class NpcHouseBuilder {
         if (tier >= 3) {
             // A compact chimney and corner buttresses make stone tiers visually distinct.
             int back = -radius + 1;
-            for (int dy = height + 1; dy <= height + 3; dy++) {
+            int chimneyBaseY = NpcRoofGeometry.roofY(radius, height, back) + 1;
+            for (int dy = chimneyBaseY; dy < chimneyBaseY + 3; dy++) {
                 level.setBlock(base.offset(radius - 1, dy, back), stoneState, 3);
             }
-            level.setBlock(base.offset(radius - 1, height + 3, back), stoneState, 3);
         }
 
         if (tier == 4) {
