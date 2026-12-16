@@ -99,6 +99,19 @@ public final class NpcRangedCombat {
         return Math.max(0.0D, Math.min(MAX_LEAD_TICKS, result));
     }
 
+    /** True when the NPC owns a usable bow and personal arrow ammunition. */
+    public static boolean hasUsableBow(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || profile.countItem("minecraft:arrow") <= 0
+                || profile.richInventory == null) return false;
+        for (NpcStoredStack stored : profile.richInventory) {
+            if (stored == null || !stored.isValid() || !"minecraft:bow".equals(stored.itemId)) continue;
+            ItemStack bow = stored.toItemStack(level.registryAccess());
+            if (!bow.isEmpty() && bow.is(Items.BOW)
+                    && bow.getDamageValue() < bow.getMaxDamage() - 1) return true;
+        }
+        return false;
+    }
+
     public static boolean tryFire(ServerLevel level, SmartPlayerEntity npc, NpcProfile profile,
                                   LivingEntity target, long now) {
         if (level == null || npc == null || profile == null || !(target instanceof Enemy)
