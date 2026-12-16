@@ -289,7 +289,7 @@ public final class LiveNpcBrain {
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
                 new NpcTaskPlanner.Candidate("starter_home", needsStarterHome ? 94 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
-                new NpcTaskPlanner.Candidate("farm_work", needsFarmWork ? 46 : -1),
+                new NpcTaskPlanner.Candidate("farm_work", needsFarmWork ? 68 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
                 new NpcTaskPlanner.Candidate("strategic_progression",
