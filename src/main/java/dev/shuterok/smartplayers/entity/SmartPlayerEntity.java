@@ -337,7 +337,7 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         // already-validated adjacent horizontal correction through Entity.move(),
         // which still performs Minecraft's collision resolution every server tick.
         if (horizontalDistance > 1.0E-4D) {
-            double stepLength = Math.min(0.07D * validatedNavigationSpeed, horizontalDistance);
+            double stepLength = Math.min(0.12D * validatedNavigationSpeed, horizontalDistance);
             double moveX = dx / horizontalDistance * stepLength;
             double moveZ = dz / horizontalDistance * stepLength;
             net.minecraft.world.phys.Vec3 movement =
