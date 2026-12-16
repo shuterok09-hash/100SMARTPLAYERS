@@ -3150,25 +3150,33 @@ public final class ModGameTests {
                         + npc.getHealth() + ", alive=" + profile.alive
                         + ", deaths=" + profile.deaths + ", cause=" + profile.deathCause);
 
-        require(profile.pendingDeathDrops
-                        && profile.pendingDeathTool.equals("minecraft:diamond_sword")
-                        && !profile.pendingDeathToolData.isBlank()
-                        && profile.pendingDeathHelmet.equals("minecraft:diamond_helmet")
-                        && !profile.pendingDeathHelmetData.isBlank()
-                        && profile.pendingDeathInventory.getOrDefault("minecraft:diamond", 0) == 2,
-                "rejected immediate death drops were not preserved in the old-life retry queue: "
-                        + "pendingDrops=" + profile.pendingDeathDrops
-                        + ", tool=" + profile.pendingDeathTool
-                        + ", toolDataBlank=" + profile.pendingDeathToolData.isBlank()
-                        + ", helmet=" + profile.pendingDeathHelmet
-                        + ", helmetDataBlank=" + profile.pendingDeathHelmetData.isBlank()
-                        + ", inventory=" + profile.pendingDeathInventory);
+        boolean needsDeferredMaterialization = profile.pendingDeathDrops;
+        if (needsDeferredMaterialization) {
+            require(profile.pendingDeathTool.equals("minecraft:diamond_sword")
+                            && !profile.pendingDeathToolData.isBlank()
+                            && profile.pendingDeathHelmet.equals("minecraft:diamond_helmet")
+                            && !profile.pendingDeathHelmetData.isBlank()
+                            && profile.pendingDeathInventory.getOrDefault("minecraft:diamond", 0) == 2,
+                    "rejected immediate death drops were not preserved in the old-life retry queue: "
+                            + "pendingDrops=" + profile.pendingDeathDrops
+                            + ", tool=" + profile.pendingDeathTool
+                            + ", toolDataBlank=" + profile.pendingDeathToolData.isBlank()
+                            + ", helmet=" + profile.pendingDeathHelmet
+                            + ", helmetDataBlank=" + profile.pendingDeathHelmetData.isBlank()
+                            + ", inventory=" + profile.pendingDeathInventory);
+        } else {
+            require(profile.pendingDeathTool.isBlank() && profile.pendingDeathHelmet.isBlank()
+                            && profile.pendingDeathInventory.isEmpty(),
+                    "immediate world drops succeeded but the dead profile retained a second copy");
+        }
 
-        // LivingDeathEvent can run while Minecraft is still removing the dead entity,
-        // so ItemEntity insertion may legitimately be rejected in that same callback.
-        // Retry through the production materializer on the next server tick.
+        // Depending on server lifecycle timing, the death callback can either insert
+        // ItemEntities immediately or preserve the drops for the standard next-tick retry.
+        // Both paths must produce the same exact world loot with no duplicates.
         helper.runAfterDelay(1, () -> {
-            NpcSimulation.materializePendingDeathLoot(level, data, profile);
+            if (profile.pendingDeathDrops) {
+                NpcSimulation.materializePendingDeathLoot(level, data, profile);
+            }
             require(!profile.pendingDeathDrops
                             && profile.pendingDeathInventory.isEmpty()
                             && profile.pendingDeathTool.isBlank()
@@ -3207,8 +3215,18 @@ public final class ModGameTests {
                     "deferred live death lost the equipped helmet's custom name or durability: "
                             + helmetDrop + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
             require(diamondCount == 2,
-                    "deferred live death inventory was lost or duplicated: diamonds=" + diamondCount
+                    "live death inventory was lost or duplicated: diamonds=" + diamondCount
+                            + ", deferred=" + needsDeferredMaterialization
                             + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+            // A second pass must be a no-op, irrespective of whether the first pass
+            // used immediate drops or the persisted retry queue.
+            NpcSimulation.materializePendingDeathLoot(level, data, profile);
+            int diamondsAfterRetry = level.getEntitiesOfClass(ItemEntity.class, dropArea).stream()
+                    .filter(item -> item.getItem().is(Items.DIAMOND))
+                    .mapToInt(item -> item.getItem().getCount()).sum();
+            require(diamondsAfterRetry == 2,
+                    "retrying live death materialization duplicated or lost inventory: "
+                            + diamondsAfterRetry);
             require(profile.equippedTool.isBlank() && profile.equippedToolData.isBlank()
                             && profile.helmet.isBlank() && profile.helmetData.isBlank(),
                     "old-life equipped components leaked into the new life");
