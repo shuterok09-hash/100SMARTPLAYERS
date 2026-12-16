@@ -244,6 +244,10 @@ public final class NpcCombatEnvironmentTactics {
             long next = profile.taskCooldowns.getOrDefault(PEEK_NEXT_TICK, 0L);
             if (now < next) return true;
             clearPeekState(profile, false);
+            profile.structureSites.remove(POSITION_TARGET);
+            profile.structureSites.remove(POSITION_KIND);
+            profile.structureSites.remove(POSITION_OPPONENT);
+            profile.taskCooldowns.remove(NEXT_POSITION_TICK);
             return false;
         }
 
@@ -302,6 +306,10 @@ public final class NpcCombatEnvironmentTactics {
         if (route == NpcPathfindingEngine.NavigationResult.MOVING
                 || route == NpcPathfindingEngine.NavigationResult.ARRIVED) return true;
         clearPeekState(profile, false);
+        profile.structureSites.remove(POSITION_TARGET);
+        profile.structureSites.remove(POSITION_KIND);
+        profile.structureSites.remove(POSITION_OPPONENT);
+        profile.taskCooldowns.remove(NEXT_POSITION_TICK);
         profile.taskCooldowns.put(PEEK_NEXT_TICK, now + 20L);
         return false;
     }

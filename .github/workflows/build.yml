@@ -2,7 +2,7 @@ name: Build 100 Smart Players
 
 on:
   push:
-    branches: [ main, ai-navigation-strategy-upgrade ]
+    branches: [ main, ai-navigation-strategy-upgrade, remaining-tactical-storage-tests ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:

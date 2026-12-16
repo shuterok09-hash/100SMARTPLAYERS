@@ -72,7 +72,7 @@ public final class NpcSettlementStorage {
             int missing = Math.min(NpcMarketDemand.wantedQuantity(profile, itemId),
                     profile.inventoryRoomForItem(itemId));
             if (missing > 0 && (countInContainers(containers, itemId) > 0
-                    || Math.max(0, virtual.getOrDefault(itemId, 0)) > 0)) return true;
+                    || stockCount(virtual, itemId) > 0)) return true;
         }
         return false;
     }
@@ -87,13 +87,19 @@ public final class NpcSettlementStorage {
             int missing = Math.min(NpcMarketDemand.wantedQuantity(profile, itemId),
                     profile.inventoryRoomForItem(itemId));
             if (missing > 0 && (countInContainers(containers, itemId) > 0
-                    || Math.max(0, virtual.getOrDefault(itemId, 0)) > 0)) return true;
+                    || stockCount(virtual, itemId) > 0)) return true;
         }
         return false;
     }
 
+    private static int stockCount(Map<String, Integer> stock, String itemId) {
+        if (stock == null || itemId == null) return 0;
+        Integer value = stock.get(itemId);
+        return value == null ? 0 : Math.max(0, value);
+    }
+
     private static boolean canDepositToVirtual(SmartPlayersSavedData data, NpcProfile profile, String itemId) {
-        return Math.max(0, virtualStorage(data, profile).getOrDefault(itemId, 0))
+        return stockCount(virtualStorage(data, profile), itemId)
                 < MAX_VIRTUAL_STOCK_PER_ITEM;
     }
 

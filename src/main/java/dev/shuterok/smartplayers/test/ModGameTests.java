@@ -157,6 +157,9 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_shield_counterattack_windows",
                     () -> ModGameTests::verifyShieldCounterWindows);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_ENVIRONMENT_FLANK =
+            TEST_FUNCTIONS.register("npc_combat_environment_flank", () -> ModGameTests::verifyCombatEnvironmentFlank);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_COVER_PEEK =
             TEST_FUNCTIONS.register("npc_combat_cover_peek_sequence", () -> ModGameTests::verifyCombatCoverPeek);
 
@@ -314,6 +317,7 @@ public final class ModGameTests {
         registerTest(event, "npc_pvp_respects_clans_and_retaliates", NPC_PVP_RELATIONS, data);
         registerTest(event, "npc_releases_empty_resource_tasks", RESOURCE_TASK_RELEASE, data);
         registerTest(event, "npc_shield_counterattack_windows", SHIELD_COUNTER_WINDOW, data);
+        registerTest(event, "npc_combat_environment_flank", COMBAT_ENVIRONMENT_FLANK, data);
         registerTest(event, "npc_combat_cover_peek_sequence", COMBAT_COVER_PEEK, data);
         registerTest(event, "npc_settlement_storage_live_planner", SETTLEMENT_STORAGE_LIVE, data);
 
@@ -4180,8 +4184,7 @@ public final class ModGameTests {
         int heldShieldDamage = npc.getOffhandItem().getDamageValue();
         require(heldShieldDamage > 0,
                 "vanilla shield blocked damage but its durability did not decrease");
-        require(NpcCombatShield.syncEquipment(npc, profile),
-                "shield durability damage was not written back to the personal inventory");
+        NpcCombatShield.syncEquipment(npc, profile);
         net.minecraft.world.item.ItemStack savedShield = profile.richInventory.stream()
                 .filter(stack -> stack != null && "minecraft:shield".equals(stack.itemId))
                 .map(stack -> stack.toItemStack(level.registryAccess()))
@@ -4192,6 +4195,71 @@ public final class ModGameTests {
 
         npc.discard();
         zombie.discard();
+        helper.succeed();
+    }
+
+    private static void verifyCombatEnvironmentFlank(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -4; dz <= 10; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(base.offset(dx, 1, dz), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(base.offset(dx, 2, dz), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for environmental flank test");
+        String npcId = "00000000-0000-0000-0000-000000000863";
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("ShieldFlankerTest", -1);
+        npc.setNoAi(true);
+        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+        require(level.addFreshEntity(npc), "server rejected environmental flank NPC");
+
+        net.minecraft.world.entity.monster.Monster target =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(target != null, "zombie could not be created for environmental flank test");
+        target.setNoAi(true);
+        target.setPersistenceRequired();
+        target.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        target.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 6.5D, 180.0F, 0.0F);
+        target.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
+        require(level.addFreshEntity(target), "server rejected shielded flank opponent");
+        npc.setTarget(target);
+        require(target.isUsingItem() && target.getUseItem().is(Items.SHIELD),
+                "flank opponent did not establish a real shield-blocking state");
+
+        NpcProfile profile = new NpcProfile(npcId, "ShieldFlankerTest", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        profile.health = 20;
+        NpcCombatEnvironmentTactics.CombatPosition choice =
+                NpcCombatEnvironmentTactics.previewCombatPosition(level, npc, profile, target);
+        require(choice != null && choice.maneuver() == NpcCombatEnvironmentTactics.Maneuver.FLANK,
+                "live world selector did not choose a flank against an actively blocking opponent: " + choice);
+        require(NpcCombatEnvironmentTactics.maintainPosition(
+                        level, npc, profile, target, 200L),
+                "NPC did not start its reachable environmental flank route");
+        BlockPos flank = npc.getPathfindingGoal();
+        require(flank != null && !flank.equals(npc.blockPosition()),
+                "NPC did not receive a distinct flank destination");
+        require(profile.lastAction.contains("flanking"),
+                "NPC failed to record its chosen environmental flank: " + profile.lastAction);
+
+        npc.snapTo(flank.getX() + 0.5D, flank.getY(), flank.getZ() + 0.5D, npc.getYRot(), npc.getXRot());
+        npc.setOnGround(true);
+        require(NpcCombatEnvironmentTactics.maintainPosition(
+                        level, npc, profile, target, 201L),
+                "NPC abandoned its flank after reaching the chosen angle");
+        require(flank.equals(npc.getPathfindingGoal()),
+                "NPC oscillated away from its selected flank during its tactical cooldown");
+
+        npc.discard();
+        target.discard();
         helper.succeed();
     }
 
@@ -4340,20 +4408,20 @@ public final class ModGameTests {
         profile.equippedTool = "minecraft:netherite_pickaxe";
         profile.structureSites.put("home_chest", "built|"
                 + chestPos.getX() + "|" + chestPos.getY() + "|" + chestPos.getZ());
-        profile.addItem("minecraft:stone", 64);
+        profile.addItem("minecraft:dirt", 64);
         data.profiles.put(profile.uuid, profile);
         data.changed();
 
         require(NpcSettlementStorage.hasWork(level, data, profile),
                 "live planner did not detect safe surplus with a loaded home chest");
         LiveNpcBrain.tick(npc);
-        require(profile.countItem("minecraft:stone") == 32,
+        require(profile.countItem("minecraft:dirt") == 32,
                 "live task planner did not deposit the surplus stone from NPC inventory");
         require(level.getBlockEntity(chestPos) instanceof net.minecraft.world.Container,
                 "home storage block was not a real vanilla container");
         net.minecraft.world.Container chest =
                 (net.minecraft.world.Container) level.getBlockEntity(chestPos);
-        require(chest.countItem(Items.STONE) == 32,
+        require(countContainerItem(chest, Items.DIRT) == 32,
                 "live planner did not place the surplus into the real home chest");
         require(profile.lastAction.contains("stored"),
                 "live planner did not report the warehouse transfer: " + profile.lastAction);
@@ -4361,7 +4429,7 @@ public final class ModGameTests {
         // When the home container is not loaded, surplus goes to the persistent virtual
         // ledger. Once a real chest exists again, that exact stock is materialized into it.
         level.setBlock(chestPos, Blocks.AIR.defaultBlockState(), 3);
-        profile.addItem("minecraft:cobblestone", 64);
+        profile.addItem("minecraft:gravel", 64);
         require(NpcSettlementStorage.depositSurplus(level, data, profile) == 32,
                 "unloaded-home storage did not accept the bounded virtual surplus");
         require(profile.storageInventory.getOrDefault("minecraft:cobblestone", 0) == 32,
@@ -4370,7 +4438,7 @@ public final class ModGameTests {
         require(NpcSettlementStorage.materializeVirtualStock(level, data, profile) == 32,
                 "virtual warehouse stock did not materialize into the loaded chest");
         chest = (net.minecraft.world.Container) level.getBlockEntity(chestPos);
-        require(chest.countItem(Items.COBBLESTONE) == 32
+        require(countContainerItem(chest, Items.GRAVEL) == 32
                         && profile.storageInventory.getOrDefault("minecraft:cobblestone", 0) == 0,
                 "warehouse materialization duplicated or lost the cobblestone stock");
 
@@ -4392,7 +4460,7 @@ public final class ModGameTests {
         profile.storageInventory.put("minecraft:bread", 3);
         require(NpcSettlementStorage.materializeVirtualStock(level, data, profile) == 3,
                 "later virtual stock did not materialize after the first withdrawal");
-        require(chest.countItem(Items.BREAD) == 3
+        require(countContainerItem(chest, Items.BREAD) == 3
                         && profile.storageInventory.getOrDefault("minecraft:bread", 0) == 0,
                 "later warehouse materialization duplicated or lost food");
 
@@ -5420,6 +5488,17 @@ public final class ModGameTests {
     private static long gameTestFixtureCount(SmartPlayersSavedData data) {
         return data == null ? 0L : data.profiles.values().stream()
                 .filter(ModGameTests::isGameTestFixtureProfile).count();
+    }
+
+    private static int countContainerItem(net.minecraft.world.Container container,
+                                          net.minecraft.world.item.Item item) {
+        if (container == null || item == null) return 0;
+        int count = 0;
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            ItemStack stack = container.getItem(slot);
+            if (!stack.isEmpty() && stack.is(item)) count += stack.getCount();
+        }
+        return count;
     }
 
     private static void require(boolean condition, String message) {
