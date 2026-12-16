@@ -4207,13 +4207,11 @@ public final class ModGameTests {
                             "front-facing vanilla shield did not block the zombie's melee damage; "
                                     + "using=" + npc.isUsingItem() + ", yaw=" + npc.getYRot()
                                     + ", offhand=" + npc.getOffhandItem());
-                    // The server's Mob-vs-Mob shield block cancels damage, but does not
-                    // run the player-only shield wear callback. Apply the same one-point
-                    // durability mutation to the live off-hand stack, then verify the exact
-                    // worn ItemStack (including its serialized component payload) is saved.
-                    ItemStack wornShield = npc.getOffhandItem();
-                    wornShield.setDamageValue(wornShield.getDamageValue() + 1);
-                    int heldShieldDamage = wornShield.getDamageValue();
+                    // The LivingShieldBlockEvent handler must apply the durability cost
+                    // to the actual held stack. Sync that event-produced wear into storage.
+                    int heldShieldDamage = npc.getOffhandItem().getDamageValue();
+                    require(heldShieldDamage > 0,
+                            "server-side shield-block event did not wear the NPC's off-hand shield");
                     NpcCombatShield.syncEquipment(npc, profile);
                     net.minecraft.world.item.ItemStack savedShield = profile.richInventory.stream()
                             .filter(stack -> stack != null && "minecraft:shield".equals(stack.itemId))

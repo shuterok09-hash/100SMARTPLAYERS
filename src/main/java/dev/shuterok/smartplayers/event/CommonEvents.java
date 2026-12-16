@@ -35,6 +35,7 @@ import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -119,6 +120,17 @@ public final class CommonEvents {
         if (event.getEntity() instanceof SmartPlayerEntity npc) {
             LiveNpcBrain.onDamaged(npc);
         }
+    }
+
+    @SubscribeEvent
+    public void onSmartPlayerShieldBlock(LivingShieldBlockEvent event) {
+        if (!(event.getEntity() instanceof SmartPlayerEntity npc) || !event.getBlocked()) return;
+        // Mob shield blocks do not reliably receive the normal player durability cost.
+        // Apply one point through NeoForge's shield-block pipeline so the actual held
+        // off-hand ItemStack wears naturally and can be synchronized to NPC storage.
+        ItemStack active = npc.getUseItem();
+        if (!active.is(Items.SHIELD) && !npc.getOffhandItem().is(Items.SHIELD)) return;
+        event.setShieldDamage(Math.max(1, event.shieldDamage()));
     }
 
     @SubscribeEvent
