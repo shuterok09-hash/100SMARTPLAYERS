@@ -707,6 +707,7 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.pendingDeathInventory == null) profile.pendingDeathInventory = new LinkedHashMap<>();
             if (profile.taskCooldowns == null) profile.taskCooldowns = new LinkedHashMap<>();
             if (profile.taskFailures == null) profile.taskFailures = new LinkedHashMap<>();
+            if (profile.treeHarvestDimensionId == null) profile.treeHarvestDimensionId = "";
             if (profile.treeHarvestQueue == null) profile.treeHarvestQueue = new ArrayList<>();
             profile.treeHarvestQueue.removeIf(java.util.Objects::isNull);
             while (profile.treeHarvestQueue.size() > 1_024) {
