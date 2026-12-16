@@ -24,6 +24,9 @@ public final class NpcCombatTactics {
     private static final String FLANK_SIGN = "combat_ranged_flank_sign";
     private static final String REPOSITION_TARGET = "combat_ranged_reposition_target";
     private static final long REPOSITION_INTERVAL_TICKS = 40L;
+    private static final String RETREAT_NEXT_TICK = "combat_emergency_retreat_next_tick";
+    private static final String RETREAT_TARGET = "combat_emergency_retreat_target";
+    private static final long RETREAT_INTERVAL_TICKS = 30L;
     private static final int CANDIDATE_VERTICAL_RADIUS = 4;
     private static final double MIN_TACTICAL_RANGE_SQUARED = 25.0D;
     private static final double MAX_TACTICAL_RANGE_SQUARED = 1_600.0D;
@@ -100,6 +103,153 @@ public final class NpcCombatTactics {
         profile.taskCooldowns.put(FLANK_SIGN, (long) nextSide);
         profile.lastAction = "flanking to keep bow distance from " + target.getName().getString();
         return true;
+    }
+
+
+    /**
+     * Personal health threshold for disengaging from a fight. Cautious NPCs withdraw
+     * earlier; hunger and an empty food reserve make every individual more conservative.
+     */
+    public static int retreatHealthThreshold(NpcProfile profile) {
+        if (profile == null) return 7;
+        int caution = (100 - NpcIndividualStrategy.traits(profile).riskTolerance()) / 20;
+        int threshold = 5 + caution;
+        if (profile.hunger <= 25) threshold += 2;
+        if (profile.hunger <= 45 && profile.totalFood() == 0) threshold += 1;
+        return Math.max(5, Math.min(12, threshold));
+    }
+
+    /** True when this NPC's own condition justifies an emergency disengagement. */
+    public static boolean shouldRetreat(NpcProfile profile) {
+        return profile != null && profile.alive && profile.health > 0
+                && profile.health <= retreatHealthThreshold(profile);
+    }
+
+    /**
+     * Moves a critically wounded NPC to a reachable, loaded position farther from its
+     * current opponent. The target and retry timer are per-NPC persistent state; no
+     * group command, teleport, or chunk loading is involved.
+     */
+    public static boolean maintainEmergencyRetreat(ServerLevel level, SmartPlayerEntity npc,
+                                                     NpcProfile profile, LivingEntity threat,
+                                                     long now) {
+        if (level == null || npc == null || profile == null || !npc.isAlive()
+                || threat == null || !threat.isAlive() || threat.level() != level) return false;
+        if (!shouldRetreat(profile)) {
+            clearEmergencyRetreat(profile);
+            return false;
+        }
+
+        if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
+        if (profile.structureSites == null) profile.structureSites = new java.util.HashMap<>();
+        BlockPos remembered = readRetreatTarget(profile);
+        long nextReposition = profile.taskCooldowns.getOrDefault(RETREAT_NEXT_TICK, 0L);
+        if (remembered != null && remembered.equals(npc.getPathfindingGoal())
+                && now < nextReposition) {
+            Path active = npc.getNavigation().getPath();
+            if ((active != null && !npc.getNavigation().isDone())
+                    || npc.distanceToSqr(remembered.getX() + 0.5D, remembered.getY(),
+                            remembered.getZ() + 0.5D) <= 2.25D) {
+                return true;
+            }
+            NpcPathfindingEngine.NavigationResult retry = NpcPathfindingEngine.navigateToPosition(
+                    level, npc, profile, remembered, 1.05D);
+            return retry == NpcPathfindingEngine.NavigationResult.MOVING
+                    || retry == NpcPathfindingEngine.NavigationResult.ARRIVED;
+        }
+        if (now < nextReposition) return false;
+
+        BlockPos destination = selectEmergencyRetreatPosition(level, npc, threat);
+        if (destination == null) return false;
+        NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToPosition(
+                level, npc, profile, destination, 1.05D);
+        if (route != NpcPathfindingEngine.NavigationResult.MOVING
+                && route != NpcPathfindingEngine.NavigationResult.ARRIVED) return false;
+
+        profile.structureSites.put(RETREAT_TARGET, encode(destination));
+        profile.taskCooldowns.put(RETREAT_NEXT_TICK, now + RETREAT_INTERVAL_TICKS);
+        profile.lastAction = "retreating to recover from " + threat.getName().getString();
+        return true;
+    }
+
+    /** Clears retreat state after recovery or when combat ends. */
+    public static void clearEmergencyRetreat(NpcProfile profile) {
+        if (profile == null) return;
+        if (profile.structureSites != null) profile.structureSites.remove(RETREAT_TARGET);
+        if (profile.taskCooldowns != null) profile.taskCooldowns.remove(RETREAT_NEXT_TICK);
+    }
+
+    /** Exposed for deterministic GameTests. */
+    public static BlockPos previewEmergencyRetreatPosition(ServerLevel level,
+                                                             SmartPlayerEntity npc,
+                                                             LivingEntity threat) {
+        if (level == null || npc == null || threat == null) return null;
+        return selectEmergencyRetreatPosition(level, npc, threat);
+    }
+
+    private static BlockPos selectEmergencyRetreatPosition(ServerLevel level,
+                                                            SmartPlayerEntity npc,
+                                                            LivingEntity threat) {
+        Vec3 away = npc.position().subtract(threat.position());
+        double horizontalLength = Math.sqrt(away.x * away.x + away.z * away.z);
+        if (horizontalLength < 0.001D) return null;
+
+        double baseAngle = Math.atan2(away.z, away.x);
+        double currentRange = Math.sqrt(npc.distanceToSqr(threat));
+        double[] angleOffsets = {0.0D, -0.62D, 0.62D, -1.15D, 1.15D};
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+
+        // Only inspect a small fan in already-loaded terrain. This runs on emergency
+        // decisions, not every ordinary combat tick.
+        for (double radius : new double[]{9.0D, 13.0D}) {
+            for (double offset : angleOffsets) {
+                double angle = baseAngle + offset;
+                int x = (int) Math.round(npc.getX() + Math.cos(angle) * radius);
+                int z = (int) Math.round(npc.getZ() + Math.sin(angle) * radius);
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)) continue;
+
+                BlockPos probe = new BlockPos(x, npc.blockPosition().getY(), z);
+                if (!level.hasChunkAt(probe)) continue;
+                for (int dy = -1; dy <= 2; dy++) {
+                    BlockPos feet = probe.offset(0, dy, 0);
+                    if (!isSafeRangedStand(level, feet)
+                            || !level.getWorldBorder().isWithinBounds(feet)) continue;
+
+                    Path path = npc.getNavigation().createPath(feet, 0);
+                    if (path == null || !path.canReach()) continue;
+                    double futureRange = Math.sqrt(feet.distToCenterSqr(
+                            threat.getX(), threat.getY(), threat.getZ()));
+                    if (futureRange < currentRange + 2.0D) continue;
+
+                    double travel = npc.distanceToSqr(
+                            feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D);
+                    double progress = futureRange - currentRange;
+                    double score = travel - progress * 5.0D
+                            + Math.abs(dy) * 12.0D + path.getNodeCount() * 0.5D;
+                    if (score < bestScore) {
+                        best = feet.immutable();
+                        bestScore = score;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static BlockPos readRetreatTarget(NpcProfile profile) {
+        if (profile.structureSites == null) return null;
+        String value = profile.structureSites.get(RETREAT_TARGET);
+        if (value == null || value.isBlank()) return null;
+        try {
+            String[] parts = value.split("\\|", -1);
+            if (parts.length != 3) return null;
+            return new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
+                    Integer.parseInt(parts[2]));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     /** Clears only the tactical marker; the next task owns the next navigation goal. */
