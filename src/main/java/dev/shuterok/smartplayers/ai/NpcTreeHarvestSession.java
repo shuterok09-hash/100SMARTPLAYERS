@@ -87,9 +87,11 @@ public final class NpcTreeHarvestSession {
         // the current log; removing upper logs first lets the NPC drop onto the still
         // intact lower trunk instead of deleting its own support and falling through
         // an already-cleared column.
+        final BlockPos normalizedRoot = root.immutable();
         logs.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY()).reversed()
                 .thenComparingDouble((BlockPos pos) -> pos.distToCenterSqr(
-                        root.getX() + 0.5D, root.getY() + 0.5D, root.getZ() + 0.5D))
+                        normalizedRoot.getX() + 0.5D, normalizedRoot.getY() + 0.5D,
+                        normalizedRoot.getZ() + 0.5D))
                 .thenComparingInt((BlockPos pos) -> pos.getX())
                 .thenComparingInt((BlockPos pos) -> pos.getZ()));
 
