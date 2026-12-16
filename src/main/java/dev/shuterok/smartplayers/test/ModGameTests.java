@@ -3176,7 +3176,22 @@ public final class ModGameTests {
                 "ordinary inventory was not dropped on live death: " + drops.stream().map(ItemEntity::getItem).toList());
         require(profile.equippedTool.isBlank() && profile.equippedToolData.isBlank()
                         && profile.helmet.isBlank() && profile.helmetData.isBlank(),
-                "old-life equipped components leaked into the next life after death");
+                "old-life equipped components leaked into the next life after death: alive="
+                        + profile.alive + ", deaths=" + profile.deaths
+                        + ", tool=" + profile.equippedTool
+                        + ", toolDataBlank=" + (profile.equippedToolData == null || profile.equippedToolData.isBlank())
+                        + ", toolDamage=" + profile.equippedToolDamage
+                        + ", helmet=" + profile.helmet
+                        + ", helmetDataBlank=" + (profile.helmetData == null || profile.helmetData.isBlank())
+                        + ", helmetDamage=" + profile.helmetDamage
+                        + ", pendingTool=" + profile.pendingDeathTool
+                        + ", pendingToolDataBlank=" + (profile.pendingDeathToolData == null
+                                || profile.pendingDeathToolData.isBlank())
+                        + ", pendingHelmet=" + profile.pendingDeathHelmet
+                        + ", pendingHelmetDataBlank=" + (profile.pendingDeathHelmetData == null
+                                || profile.pendingDeathHelmetData.isBlank())
+                        + ", pendingDrops=" + profile.pendingDeathDrops
+                        + ", lastAction=" + profile.lastAction);
         require(!profile.pendingDeathDrops,
                 "already materialized live-death equipment was incorrectly queued for a second drop");
 
