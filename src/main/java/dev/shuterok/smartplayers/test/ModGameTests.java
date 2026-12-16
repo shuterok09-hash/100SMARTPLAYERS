@@ -2904,17 +2904,17 @@ public final class ModGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos first = new BlockPos(-700, 64, 700);
         String[][] cases = {
-                {"minecraft:desert", "oak"},
-                {"minecraft:badlands", "oak"},
-                {"minecraft:old_growth_pine_taiga", "spruce"},
-                {"minecraft:mangrove_swamp", "mangrove"},
-                {"minecraft:cherry_grove", "cherry"}
+                {"minecraft:desert", "oak", "2"},
+                {"minecraft:badlands", "oak", "3"},
+                {"minecraft:old_growth_pine_taiga", "spruce", "2"},
+                {"minecraft:mangrove_swamp", "mangrove", "3"},
+                {"minecraft:cherry_grove", "cherry", "4"}
         };
 
-        int minChunkX = (first.getX() - 8) >> 4;
-        int maxChunkX = (first.getX() + 14 * (cases.length - 1) + 8) >> 4;
-        int minChunkZ = (first.getZ() - 8) >> 4;
-        int maxChunkZ = (first.getZ() + 36) >> 4;
+        int minChunkX = (first.getX() - 10) >> 4;
+        int maxChunkX = (first.getX() + 14 * (cases.length - 1) + 10) >> 4;
+        int minChunkZ = (first.getZ() - 10) >> 4;
+        int maxChunkZ = (first.getZ() + 46) >> 4;
         for (int cx = minChunkX; cx <= maxChunkX; cx++) {
             for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
                 level.setChunkForced(cx, cz, true);
@@ -2926,10 +2926,13 @@ public final class ModGameTests {
             for (int index = 0; index < cases.length; index++) {
                 int centerX = first.getX() + index * 14;
                 BlockPos site = new BlockPos(centerX, first.getY(), first.getZ());
-                prepareConstructionPlot(level, site, 5, 16);
-
                 String biome = cases[index][0];
                 String wood = cases[index][1];
+                int tier = Integer.parseInt(cases[index][2]);
+                int radius = switch (tier) { case 1 -> 2; case 2 -> 3; case 3 -> 4; default -> 5; };
+                int wallHeight = switch (tier) { case 1, 2 -> 2; case 3 -> 3; default -> 4; };
+                prepareConstructionPlot(level, site, radius + 1, 18);
+
                 NpcHouseArchitecture.Style style = NpcHouseArchitecture.forBiome(biome);
                 NpcProfile profile = new NpcProfile(
                         "00000000-0000-0000-0000-0000000008" + (10 + index),
@@ -2937,7 +2940,7 @@ public final class ModGameTests {
                 profile.homeArchitecture = style.id();
 
                 NpcConstructionManager.begin(profile, NpcConstructionManager.HOUSE,
-                        "2", site, 2, wood, "cobblestone", true);
+                        Integer.toString(tier), site, tier, wood, "cobblestone", true);
                 boolean completed = false;
                 for (int tick = 0; tick < 600 && !completed; tick++) {
                     completed = NpcConstructionManager.advance(level, profile);
@@ -2948,7 +2951,6 @@ public final class ModGameTests {
                                 + ", progress=" + profile.constructionProgress
                                 + ", action=" + profile.lastAction);
 
-                int radius = 3;
                 require(level.getBlockState(site.offset(0, 1, radius)).is(Blocks.OAK_DOOR)
                                 && level.getBlockState(site.offset(0, 2, radius)).is(Blocks.OAK_DOOR),
                         "biome house entrance is missing or incomplete: " + style.id());
@@ -2962,31 +2964,35 @@ public final class ModGameTests {
                                 + ", actual=" + level.getBlockState(site.offset(radius, 2, 0)));
 
                 if (style.roof() == NpcHouseArchitecture.Roof.FLAT_PARAPET) {
-                    Block expectedRoof = BuiltInRegistries.BLOCK.getValue(Identifier.parse(style.roofBlock()));
+                    String roofId = style.roofBlock().isBlank()
+                            ? "minecraft:" + wood + "_planks" : style.roofBlock();
+                    Block expectedRoof = BuiltInRegistries.BLOCK.getValue(Identifier.parse(roofId));
                     Block expectedAccent = BuiltInRegistries.BLOCK.getValue(Identifier.parse(style.accentBlock()));
                     require(!expectedRoof.defaultBlockState().isAir()
-                                    && level.getBlockState(site.offset(0, 3, 0)).is(expectedRoof),
+                                    && level.getBlockState(site.offset(0, wallHeight + 1, 0)).is(expectedRoof),
                             "flat roof deck is missing its biome material: " + style.id()
-                                    + ", expected=" + style.roofBlock()
-                                    + ", actual=" + level.getBlockState(site.offset(0, 3, 0)));
+                                    + ", expected=" + roofId
+                                    + ", actual=" + level.getBlockState(site.offset(0, wallHeight + 1, 0)));
                     require(!expectedAccent.defaultBlockState().isAir()
-                                    && level.getBlockState(site.offset(radius, 4, 0)).is(expectedAccent),
+                                    && level.getBlockState(site.offset(radius, wallHeight + 2, 0)).is(expectedAccent),
                             "flat roof parapet is incomplete: " + style.id());
                 } else {
                     Block expectedStairs = BuiltInRegistries.BLOCK.getValue(
                             Identifier.parse("minecraft:" + wood + "_stairs"));
-                    BlockState northSlope = level.getBlockState(site.offset(0, 4, -2));
+                    int slopeZ = -2;
+                    int slopeY = wallHeight + 1 + radius - Math.abs(slopeZ);
+                    BlockState northSlope = level.getBlockState(site.offset(0, slopeY, slopeZ));
                     require(!expectedStairs.defaultBlockState().isAir()
                                     && northSlope.is(expectedStairs)
                                     && northSlope.getValue(net.minecraft.world.level.block.StairBlock.FACING)
                                             == net.minecraft.core.Direction.SOUTH,
                             "pitched roof stair faces away from the ridge: " + style.id()
-                                    + ", state=" + northSlope);
-                    BlockState eave = level.getBlockState(site.offset(radius + 1, 3, radius + 1));
+                                    + ", tier=" + tier + ", state=" + northSlope);
+                    BlockState eave = level.getBlockState(site.offset(radius + 1, wallHeight + 1, radius + 1));
                     require(eave.is(expectedStairs),
                             "pitched roof is missing its continuous corner overhang: " + style.id()
-                                    + ", state=" + eave);
-                    require(!level.getBlockState(site.offset(radius, 3, 0)).isAir(),
+                                    + ", tier=" + tier + ", state=" + eave);
+                    require(!level.getBlockState(site.offset(radius, wallHeight + 1, 0)).isAir(),
                             "pitched roof gable end is open: " + style.id());
                 }
             }
