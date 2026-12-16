@@ -315,7 +315,7 @@ public final class ModGameTests {
                 environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
         );
         TestData<Holder<TestEnvironmentDefinition<?>>> liveTreeRouteData = new TestData<>(
-                environment, Identifier.withDefaultNamespace("empty"), 1_500, 0, true
+                environment, Identifier.withDefaultNamespace("empty"), 4_000, 0, true
         );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
@@ -4695,9 +4695,10 @@ public final class ModGameTests {
         }
         level.getChunkAt(origin);
 
-        // A flat, already-loaded walking lane with a natural foliage screen.
-        for (int x = 800; x <= 815; x++) {
-            for (int z = 802; z <= 806; z++) {
+        // A broad flat, already-loaded arena with a natural foliage screen. The
+        // safety apron prevents long detours from taking the fixture off its platform.
+        for (int x = 790; x <= 825; x++) {
+            for (int z = 790; z <= 814; z++) {
                 level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
                 for (int y = 65; y <= 72; y++) {
                     level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
@@ -4769,6 +4770,8 @@ public final class ModGameTests {
         require(level.addFreshEntity(npc), "server rejected live tree-route NPC");
 
         NpcStrategicPlanner.refresh(profile, level.getGameTime());
+        require(treeLogs.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_LOG)),
+                "multi-block tree fixture was not fully generated");
         require(level.hasChunkAt(trunk) && level.getBlockState(trunk).is(Blocks.OAK_LOG),
                 "live tree fixture is not a loaded oak trunk: loaded=" + level.hasChunkAt(trunk)
                         + ", state=" + level.getBlockState(trunk)
