@@ -2,6 +2,7 @@ package dev.shuterok.smartplayers.event;
 
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
+import dev.shuterok.smartplayers.ai.NpcCombatShield;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.NpcStoredStack;
