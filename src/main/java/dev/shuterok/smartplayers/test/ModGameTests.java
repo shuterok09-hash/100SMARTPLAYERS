@@ -3647,6 +3647,7 @@ public final class ModGameTests {
         profile.treeHarvestRootY = 65;
         profile.treeHarvestRootZ = -9;
         profile.treeHarvestDimensionId = "minecraft:overworld";
+        profile.treeHarvestLastProgressTick = 2_500L;
         profile.treeHarvestQueue.add(new BlockPos(12, 65, -9).asLong());
         profile.treeHarvestQueue.add(new BlockPos(12, 66, -9).asLong());
         profile.structureSites.put("smithy", "built|130|64|-80");
@@ -3684,6 +3685,7 @@ public final class ModGameTests {
         require(restoredProfile.treeHarvestActive
                         && "minecraft:overworld".equals(restoredProfile.treeHarvestDimensionId)
                         && restoredProfile.treeHarvestRootX == 12
+                        && restoredProfile.treeHarvestLastProgressTick == 2_500L
                         && restoredProfile.treeHarvestQueue.size() == 2
                         && restoredProfile.treeHarvestQueue.get(0) == new BlockPos(12, 65, -9).asLong(),
                 "whole-tree harvesting session was not preserved by JSON round-trip");
