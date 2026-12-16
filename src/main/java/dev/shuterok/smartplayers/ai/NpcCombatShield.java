@@ -71,9 +71,10 @@ public final class NpcCombatShield {
         Vec3 towardNpc = npc.position().subtract(threat.position());
         double closingSpeed = towardNpc.lengthSqr() < 1.0E-6D ? 0.0D
                 : threat.getDeltaMovement().dot(towardNpc.normalize());
-        boolean windingUp = threat instanceof Mob mob && mob.getAttackAnim(0.0F) >= 0.18F;
+        boolean engagedAtContact = threat instanceof Mob mob && mob.getTarget() == npc
+                && distanceSquared <= 9.0D;
         boolean recentlyHit = npc.getLastHurtByMob() == threat;
-        return windingUp || recentlyHit || closingSpeed >= 0.035D;
+        return engagedAtContact || recentlyHit || closingSpeed >= 0.035D;
     }
 
     private static boolean equipIfAvailable(ServerLevel level, SmartPlayerEntity npc,
