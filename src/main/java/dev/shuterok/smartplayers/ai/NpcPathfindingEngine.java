@@ -173,8 +173,8 @@ public final class NpcPathfindingEngine {
                 || Math.abs(target.getY() - npc.blockPosition().getY()) > SEARCH_VERTICAL) {
             Path existing = npc.getNavigation().getPath();
             if (existing != null && !npc.getNavigation().isDone()) {
-                // Watch progress against the final objective, not just movement along
-                // an intermediate segment. Oscillation and repeated partial paths time out.
+                // Watch progress against the current segment goal. A detour may briefly
+                // increase distance to the final objective without being stuck.
                 BlockPos segmentGoal = npc.getNavigationWatchTarget();
                 if (npc.isNavigationStuck(segmentGoal == null ? target : segmentGoal,
                         level.getGameTime())) {
