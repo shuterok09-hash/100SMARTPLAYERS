@@ -4,6 +4,7 @@ import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.sim.NpcArmorCrafting;
 import dev.shuterok.smartplayers.data.NpcProfile;
+import dev.shuterok.smartplayers.data.NpcStoredStack;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.economy.MiningRewards;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
@@ -330,16 +331,26 @@ public final class CommonEvents {
             try {
                 Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(profile.equippedTool));
                 if (item != Items.AIR) {
-                    ItemStack toolStack = new ItemStack(item);
-                    if (toolStack.getMaxDamage() > 0) {
-                        toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
-                                Math.max(0, profile.equippedToolDamage)));
+                    ItemStack toolStack = profile.equippedToolData == null
+                            || profile.equippedToolData.isBlank() ? ItemStack.EMPTY
+                            : new NpcStoredStack(profile.equippedTool, 1, profile.equippedToolData,
+                                    profile.equippedToolDamage).toItemStack(level.registryAccess());
+                    // Preserve registry-backed components on real equipped tools. Fall back
+                    // to the legacy item/damage fields only when an older save has no payload
+                    // or its payload cannot be decoded by the current registry.
+                    if (toolStack.isEmpty()) {
+                        toolStack = new ItemStack(item);
+                        if (toolStack.getMaxDamage() > 0) {
+                            toolStack.setDamageValue(Math.min(toolStack.getMaxDamage() - 1,
+                                    Math.max(0, profile.equippedToolDamage)));
+                        }
                     }
                     level.addFreshEntity(new ItemEntity(level, npc.getX(), npc.getY(), npc.getZ(), toolStack));
                 }
             } catch (RuntimeException ignored) {
             }
             profile.equippedTool = "";
+            profile.equippedToolData = "";
             profile.equippedToolDamage = 0;
         }
         dropArmorItem(level, npc.getX(), npc.getY(), npc.getZ(), profile, "helmet");
@@ -356,10 +367,13 @@ public final class CommonEvents {
         try {
             Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId));
             if (item == Items.AIR) return;
-            ItemStack stack = new ItemStack(item);
-            if (stack.getMaxDamage() > 0) {
-                stack.setDamageValue(Math.min(stack.getMaxDamage() - 1,
-                        Math.max(0, NpcArmorCrafting.damage(profile, slot))));
+            ItemStack stack = NpcArmorCrafting.equippedStack(profile, slot, level.registryAccess());
+            if (stack.isEmpty()) {
+                stack = new ItemStack(item);
+                if (stack.getMaxDamage() > 0) {
+                    stack.setDamageValue(Math.min(stack.getMaxDamage() - 1,
+                            Math.max(0, NpcArmorCrafting.damage(profile, slot))));
+                }
             }
             level.addFreshEntity(new ItemEntity(level, x, y, z, stack));
         } catch (RuntimeException ignored) {
