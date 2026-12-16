@@ -1318,6 +1318,11 @@ public final class LiveNpcBrain {
     private static boolean isTargetResource(ServerLevel level, SmartPlayerEntity npc,
                                              BlockPos position, NpcProfile profile) {
         BlockState state = level.getBlockState(position);
+        if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, position)) {
+            return state.is(BlockTags.LOGS)
+                    && !SmartPlayersSavedData.get(level.getServer()).isPlayerPlacedBlock(
+                            level.dimension().identifier().toString(), position);
+        }
         if (isNetherDescentBlockTarget(level, npc, position, profile)) return true;
         if (NpcRecipeCrafting.needsSugarCane(profile) && state.is(Blocks.SUGAR_CANE)) return true;
         String resourcePath = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
@@ -1905,8 +1910,8 @@ public final class LiveNpcBrain {
      * The short air gap below the lowest remaining log is intentional: it lets an NPC
      * keep harvesting a tree from the bottom upward after its first log was removed.
      */
-    private static boolean isHarvestableTreeLog(ServerLevel level, SmartPlayerEntity npc,
-                                                BlockPos position) {
+    static boolean isHarvestableTreeLog(ServerLevel level, SmartPlayerEntity npc,
+                                         BlockPos position) {
         if (level == null || position == null || !level.hasChunkAt(position)
                 || !level.getBlockState(position).is(BlockTags.LOGS)) return false;
 
