@@ -3063,7 +3063,8 @@ public final class ModGameTests {
         // Start healthy so the separate tactical-healing behavior cannot consume
         // this bread before the starvation-rescue assertion begins.
         fed.health = 20;
-        fedNpc.setHealth(20.0F);
+        // The entity's vanilla maximum is 24 while the persisted profile is capped at 20.
+        fedNpc.setHealth(24.0F);
         fed.foodClockInitialized = true;
         fed.lastFoodTick = initialTick;
         fed.addItem("minecraft:bread", 1);
@@ -3072,7 +3073,7 @@ public final class ModGameTests {
         wounded.homeFurnished = true;
         wounded.hunger = 100;
         wounded.health = 20;
-        woundedNpc.setHealth(20.0F);
+        woundedNpc.setHealth(24.0F);
         wounded.foodClockInitialized = true;
         wounded.lastFoodTick = initialTick;
         wounded.addItem("minecraft:cooked_beef", 2);
