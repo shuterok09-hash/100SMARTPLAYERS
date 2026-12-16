@@ -34,6 +34,26 @@ class NpcCombatTacticsTest {
     }
 
     @Test
+    void personalRetreatThresholdChangesWithRiskAndSurvivalState() {
+        NpcProfile cautious = new NpcProfile("cautious-retreat", "Cautious", -1, 0, 64, 0);
+        NpcProfile bold = new NpcProfile("bold-retreat", "Bold", -1, 0, 64, 0);
+
+        int cautiousThreshold = NpcCombatTactics.retreatHealthThreshold(cautious);
+        int boldThreshold = NpcCombatTactics.retreatHealthThreshold(bold);
+        assertTrue(cautiousThreshold >= 5 && cautiousThreshold <= 12);
+        assertTrue(boldThreshold >= 5 && boldThreshold <= 12);
+
+        cautious.health = cautiousThreshold;
+        bold.health = boldThreshold + 1;
+        assertTrue(NpcCombatTactics.shouldRetreat(cautious));
+        assertFalse(NpcCombatTactics.shouldRetreat(bold));
+
+        cautious.hunger = 15;
+        assertTrue(NpcCombatTactics.retreatHealthThreshold(cautious) >= cautiousThreshold,
+                "starving NPC should become at least as cautious as its well-fed self");
+    }
+
+    @Test
     void flankSideIsPersonalStableAndIndependentOfGroupMembership() {
         NpcProfile first = new NpcProfile("archer-alpha", "Alpha", 2, 0, 64, 0);
         NpcProfile second = new NpcProfile(
