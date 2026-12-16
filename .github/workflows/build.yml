@@ -1,4 +1,5 @@
 name: Build 100 Smart Players
+# Keep the Baritone-inspired navigation regression suite on every validation push.
 
 on:
   push:
