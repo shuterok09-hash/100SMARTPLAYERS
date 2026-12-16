@@ -3040,7 +3040,8 @@ public final class ModGameTests {
         fed.lastFoodTick = initialTick;
         fed.addItem("minecraft:bread", 1);
 
-        helper.runAfterDelay(1, () -> {
+        // Let the world clock pass the 200-tick starvation interval before seeding lastStarvationTick.
+        helper.runAfterDelay(210, () -> {
             long now = level.getGameTime();
             // Set the starvation deadline at the callback, immediately before running
             // the authoritative brain, so an earlier automatic entity tick cannot
