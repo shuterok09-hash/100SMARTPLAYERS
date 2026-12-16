@@ -48,6 +48,7 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
     private BlockPos navigationWorkTarget;
     private int navigationWorkTicks;
     private String lastNavigationFailure = "";
+    private long lastSmartBrainTick = Long.MIN_VALUE;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -107,6 +108,17 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
     @Override
     public void tick() {
         super.tick();
+        // Some custom entity categories do not receive Mob's normal server AI callback.
+        // SmartBrainLib marks its own per-entity tick from the CORE reflex; only provide
+        // a fallback brain tick when the automatic Mob mixin did not run it this tick.
+        if (!this.level().isClientSide() && this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && this.getBrain() instanceof net.tslat.smartbrainlib.api.internal.SmartBrain<?> smartBrain
+                && this.lastSmartBrainTick != serverLevel.getGameTime()) {
+            @SuppressWarnings("unchecked")
+            net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity> typedBrain =
+                    (net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity>)smartBrain;
+            typedBrain.tick(serverLevel, this);
+        }
         // Vanilla look goals run inside super.tick(). Reassert the active work target
         // afterwards so nearby players/random idle looks cannot make a working NPC
         // appear to abandon its resource or construction destination.
@@ -130,6 +142,11 @@ public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartb
         this.setCustomName(Component.literal(name));
         this.setCustomNameVisible(true);
         this.setPersistenceRequired();
+    }
+
+    /** Marks that SmartBrainLib's CORE behaviour has ticked this NPC for the given server tick. */
+    public void markSmartBrainTick(long tick) {
+        this.lastSmartBrainTick = tick;
     }
 
     public boolean isSmartPlayersEquipmentInitialized() {
