@@ -1849,7 +1849,9 @@ public final class ModGameTests {
     private static void verifyNavigationLiveGoalRetarget(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(2, 1, 2);
-        level.getChunkAt(origin);
+        // Keep the entity in an entity-ticking area for the entire asynchronous movement
+        // assertion. Merely loading a chunk is not enough for a live movement test.
+        int[] forcedChunks = forceGameTestArea(level, origin);
         for (int x = -1; x <= 10; x++) {
             for (int z = -1; z <= 10; z++) {
                 level.setBlock(origin.offset(x, -1, z), Blocks.STONE.defaultBlockState(), 3);
@@ -1859,12 +1861,16 @@ public final class ModGameTests {
         }
 
         SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
-        require(npc != null, "could not create navigation-retarget NPC");
+        if (npc == null) {
+            releaseGameTestArea(level, forcedChunks);
+            throw new IllegalStateException("could not create navigation-retarget NPC");
+        }
         NpcProfile profile = new NpcProfile("10000000-0000-0000-0000-000000000844",
                 "Retarget Route", -1, origin.getX(), origin.getY(), origin.getZ());
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         npc.setOnGround(true);
-        require(level.addFreshEntity(npc), "server rejected navigation-retarget NPC");
+        try {
+            require(level.addFreshEntity(npc), "server rejected navigation-retarget NPC");
 
         BlockPos firstGoal = origin.offset(8, 0, 0);
         NpcPathfindingEngine.NavigationResult first =
@@ -1898,13 +1904,19 @@ public final class ModGameTests {
                 require(Math.abs(npc.getX() - startX) < 0.8D,
                         "NPC continued along the stale eastward path after retarget: "
                                 + "startX=" + startX + ", current=" + npc.position());
-                npc.discard();
                 helper.succeed();
             } catch (RuntimeException exception) {
-                npc.discard();
                 throw exception;
+            } finally {
+                npc.discard();
+                releaseGameTestArea(level, forcedChunks);
             }
         });
+        } catch (RuntimeException exception) {
+            npc.discard();
+            releaseGameTestArea(level, forcedChunks);
+            throw exception;
+        }
     }
 
     private static void verifyNavigationPlacesRealScaffold(GameTestHelper helper) {
