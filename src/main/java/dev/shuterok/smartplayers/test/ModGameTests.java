@@ -3056,8 +3056,10 @@ public final class ModGameTests {
         fed.homeBuilt = true;
         fed.homeFurnished = true;
         fed.hunger = 100;
-        fed.health = 10;
-        fedNpc.setHealth(10.0F);
+        // Start healthy so the separate tactical-healing behavior cannot consume
+        // this bread before the starvation-rescue assertion begins.
+        fed.health = 20;
+        fedNpc.setHealth(20.0F);
         fed.foodClockInitialized = true;
         fed.lastFoodTick = initialTick;
         fed.addItem("minecraft:bread", 1);
@@ -3072,6 +3074,8 @@ public final class ModGameTests {
             starving.lastFoodTick = now;
             starving.lastStarvationTick = now - NpcSurvivalNeeds.STARVATION_INTERVAL_TICKS;
             fed.hunger = 0;
+            fed.health = 10;
+            fedNpc.setHealth(10.0F);
             fed.lastFoodTick = now;
             fed.lastStarvationTick = now - NpcSurvivalNeeds.STARVATION_INTERVAL_TICKS;
 
