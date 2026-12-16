@@ -35,6 +35,7 @@ public final class NpcGoalScorer {
             case "farmer" -> {
                 if ("food".equals(taskId)) score += 8;
                 if ("resource_gather".equals(taskId)) score += 4;
+                if ("farm_work".equals(taskId)) score += 30;
             }
             case "builder" -> {
                 if ("construction".equals(taskId) || "starter_home".equals(taskId)) score += 14;
@@ -71,6 +72,15 @@ public final class NpcGoalScorer {
             score += 8;
         }
 
+        score = NpcIndividualStrategy.adjustTaskPriority(profile, taskId, score);
+        // Felling one tree can require many separate block placements. Keep the
+        // gathering/progression objective committed until the captured log component
+        // is exhausted; emergency food, explicit commands and combat still pre-empt it.
+        boolean emergencySurvival = profile.health <= 8 || profile.hunger <= 35;
+        if (profile.treeHarvestActive && !emergencySurvival
+                && ("resource_gather".equals(taskId) || "strategic_progression".equals(taskId))) {
+            score += 105;
+        }
         return Math.max(0, Math.min(250, score));
     }
 }

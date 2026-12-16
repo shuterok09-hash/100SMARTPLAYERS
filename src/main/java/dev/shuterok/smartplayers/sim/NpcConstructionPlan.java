@@ -25,6 +25,11 @@ final class NpcConstructionPlan {
 
     static List<Placement> house(BlockPos base, int tier, String woodStyle,
                                  String stoneStyle, boolean useGlass) {
+        return house(base, tier, woodStyle, stoneStyle, useGlass, "temperate_cottage");
+    }
+
+    static List<Placement> house(BlockPos base, int tier, String woodStyle,
+                                 String stoneStyle, boolean useGlass, String architectureId) {
         Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
         int radius = switch (tier) { case 1 -> 2; case 2 -> 3; case 3 -> 4; default -> 5; };
         int height = switch (tier) { case 1, 2 -> 2; case 3 -> 3; default -> 4; };
@@ -35,9 +40,12 @@ final class NpcConstructionPlan {
         Block stairs = block("minecraft:" + woodStyle + "_stairs", Blocks.OAK_STAIRS);
         Block fence = block("minecraft:" + woodStyle + "_fence", Blocks.OAK_FENCE);
         Block door = block("minecraft:" + woodStyle + "_door", Blocks.OAK_DOOR);
+        NpcHouseArchitecture.Style architecture = NpcHouseArchitecture.byId(architectureId);
         BlockState wall = planks.defaultBlockState();
         BlockState stone = block("minecraft:" + stoneStyle, Blocks.COBBLESTONE).defaultBlockState();
-        BlockState foundation = tier >= 2 ? stone : Blocks.OAK_PLANKS.defaultBlockState();
+        BlockState accent = block(architecture.accentBlock(), stone.getBlock()).defaultBlockState();
+        BlockState foundation = tier >= 2 ? stone : wall;
+        BlockState windowPane = block(architecture.windowPane(), Blocks.GLASS_PANE).defaultBlockState();
 
         for (int dx = -radius + 1; dx <= radius - 1; dx++) {
             for (int dz = -radius + 1; dz <= radius - 1; dz++) {
@@ -56,14 +64,14 @@ final class NpcConstructionPlan {
                             || tier >= 2 && Math.abs(dz) == radius && Math.abs(dx) == 1);
                     if (window) {
                         put(blocks, base.offset(dx, dy, dz),
-                                (useGlass ? Blocks.GLASS_PANE : fence).defaultBlockState());
+                                useGlass ? windowPane : fence.defaultBlockState());
                         continue;
                     }
                     boolean corner = Math.abs(dx) == radius && Math.abs(dz) == radius;
-                    if (corner && (dy == 1 || dy == height)) {
+                    if (corner) {
                         put(blocks, base.offset(dx, dy, dz), log.defaultBlockState());
                     } else if (tier >= 3 && dy <= (tier >= 4 ? 2 : 1)) {
-                        put(blocks, base.offset(dx, dy, dz), stone);
+                        put(blocks, base.offset(dx, dy, dz), accent);
                     } else {
                         put(blocks, base.offset(dx, dy, dz), wall);
                     }
@@ -72,28 +80,28 @@ final class NpcConstructionPlan {
         }
 
         putDoor(blocks, base.offset(0, 1, radius), door);
-        for (int inset = 0; inset <= radius; inset++) {
-            int z = radius - inset;
-            int y = height + 1 + inset;
-            for (int x = -radius + inset; x <= radius - inset; x++) {
-                put(blocks, base.offset(x, y, z),
-                        stairs.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH));
-                put(blocks, base.offset(x, y, -z),
-                        stairs.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH));
-            }
-        }
+        addRoof(blocks, base, radius, height, stairs, planks, architecture);
         if (tier >= 2) {
             BlockPos porch = base.offset(0, 0, radius + 1);
-            for (int dx = -1; dx <= 1; dx++) {
+            int porchSpan = tier >= 4 ? 2 : 1;
+            // Keep at least two full blocks of headroom under the porch canopy.
+            int canopyY = height + 1;
+            for (int dx = -porchSpan; dx <= porchSpan; dx++) {
                 put(blocks, porch.offset(dx, 0, 0), foundation);
-                put(blocks, porch.offset(dx, 1, 0), log.defaultBlockState());
+                if (Math.abs(dx) == porchSpan) {
+                    for (int dy = 1; dy < canopyY; dy++) {
+                        put(blocks, porch.offset(dx, dy, 0), log.defaultBlockState());
+                    }
+                }
+                put(blocks, porch.offset(dx, canopyY, 0), wall);
             }
-            put(blocks, porch.offset(0, 2, 0), wall);
         }
         if (tier >= 3) {
             int back = -radius + 1;
-            for (int dy = height + 1; dy <= height + 3; dy++) {
-                put(blocks, base.offset(radius - 1, dy, back), stone);
+            int roofLine = architecture.roof() == NpcHouseArchitecture.Roof.GABLE
+                    ? NpcRoofGeometry.roofY(radius, height, back) : height + 1;
+            for (int dy = roofLine + 1; dy <= roofLine + 3; dy++) {
+                put(blocks, base.offset(radius - 1, dy, back), accent);
             }
         }
         if (tier == 4) {
@@ -107,7 +115,45 @@ final class NpcConstructionPlan {
         return asList(blocks);
     }
 
+    /**
+     * A complete gabled roof. Each roof course spans the full building width;
+     * the triangular end walls close the two gable faces so there are no open
+     * attic gaps at the sides of the roof.
+     */
+    private static void addRoof(Map<BlockPos, BlockState> blocks, BlockPos base,
+                                 int radius, int wallHeight, Block stairs, Block planks,
+                                 NpcHouseArchitecture.Style architecture) {
+        BlockState gable = planks.defaultBlockState();
+        BlockState accent = block(architecture.accentBlock(), planks).defaultBlockState();
+        if (architecture.roof() == NpcHouseArchitecture.Roof.FLAT_PARAPET) {
+            Block roofMaterial = architecture.roofBlock().isBlank()
+                    ? planks : block(architecture.roofBlock(), planks);
+            BlockState deck = roofMaterial.defaultBlockState();
+            for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.flatParapet(radius, wallHeight)) {
+                BlockState state = cell.part() == NpcRoofGeometry.Part.FLAT_DECK ? deck : accent;
+                put(blocks, base.offset(cell.x(), cell.y(), cell.z()), state);
+            }
+            return;
+        }
+
+        for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.gable(radius, wallHeight)) {
+            BlockState state = switch (cell.part()) {
+                case GABLE_WALL, RIDGE -> gable;
+                case NORTH_SLOPE, SOUTH_SLOPE -> stairs.defaultBlockState()
+                        .setValue(StairBlock.FACING, NpcRoofGeometry.stairFacing(cell.part()));
+                case FLAT_DECK, PARAPET -> throw new IllegalStateException(
+                        "Flat-roof geometry leaked into a gable blueprint");
+            };
+            put(blocks, base.offset(cell.x(), cell.y(), cell.z()), state);
+        }
+    }
+
     static List<Placement> facility(BlockPos base, String id, String woodStyle, String stoneStyle) {
+        return facility(base, id, woodStyle, stoneStyle, "temperate_cottage");
+    }
+
+    static List<Placement> facility(BlockPos base, String id, String woodStyle, String stoneStyle,
+                                    String architectureId) {
         Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
         int radius = "enchanting_hall".equals(id) ? 4 : 3;
         String suffix = "crimson".equals(woodStyle) || "warped".equals(woodStyle)
@@ -117,8 +163,11 @@ final class NpcConstructionPlan {
         Block stairs = block("minecraft:" + woodStyle + "_stairs", Blocks.OAK_STAIRS);
         Block fence = block("minecraft:" + woodStyle + "_fence", Blocks.OAK_FENCE);
         Block door = block("minecraft:" + woodStyle + "_door", Blocks.OAK_DOOR);
+        NpcHouseArchitecture.Style architecture = NpcHouseArchitecture.byId(architectureId);
         BlockState floor = planks.defaultBlockState();
         BlockState stone = block("minecraft:" + stoneStyle, Blocks.COBBLESTONE).defaultBlockState();
+        BlockState accent = block(architecture.accentBlock(), stone.getBlock()).defaultBlockState();
+        BlockState windowPane = block(architecture.windowPane(), Blocks.GLASS_PANE).defaultBlockState();
 
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
@@ -130,24 +179,16 @@ final class NpcConstructionPlan {
                     boolean window = dy == 2 && (Math.abs(dx) == radius && dz == 0
                             || Math.abs(dz) == radius && Math.abs(dx) == 1);
                     if (doorway) continue;
-                    BlockState wall = window ? fence.defaultBlockState()
-                            : (Math.abs(dx) == radius && Math.abs(dz) == radius
-                                ? log.defaultBlockState() : floor);
+                    boolean corner = Math.abs(dx) == radius && Math.abs(dz) == radius;
+                    BlockState wall = window ? windowPane
+                            : corner ? log.defaultBlockState()
+                            : dy == 1 ? accent : floor;
                     put(blocks, base.offset(dx, dy, dz), wall);
                 }
             }
         }
         putDoor(blocks, base.offset(0, 1, radius), door);
-        for (int inset = 0; inset <= radius; inset++) {
-            int z = radius - inset;
-            int y = 4 + inset;
-            for (int x = -radius + inset; x <= radius - inset; x++) {
-                put(blocks, base.offset(x, y, z),
-                        stairs.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH));
-                put(blocks, base.offset(x, y, -z),
-                        stairs.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH));
-            }
-        }
+        addRoof(blocks, base, radius, 3, stairs, planks, architecture);
 
         switch (id) {
             case "farmstead" -> {

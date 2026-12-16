@@ -9,6 +9,7 @@ A NeoForge 26.4 mod that populates a single-player survival world with one hundr
 - NeoForge 26.4.x (26.4.0.25-beta in the current development branch)
 - Java 25
 - Gradle Wrapper 9.2.1
+- Required AI library: [SmartBrainLib 2.0.3 for NeoForge 26.4](https://modrinth.com/mod/smartbrainlib/version/p5EJGKsb). Install it alongside the mod in the `mods` folder.
 
 ## Build from source
 Install JDK 25, clone the repository, then run:
@@ -17,6 +18,19 @@ Linux / macOS: ./gradlew --no-daemon clean build
 Windows: gradlew.bat --no-daemon clean build
 
 The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper build on pushes and pull requests. Successful pushes to main update the rolling prerelease called nightly.
+
+## Individual NPC autonomy
+
+The 100 NPCs are not one team, army or centrally commanded faction. Each NPC makes
+decisions from its own persistent profile: health, hunger, inventory, equipment,
+home, wallet, location, exploration history and task outcomes. Professions are soft
+preferences, not assigned team jobs. Individual temperament adds stable differences
+in risk tolerance, exploration drive, resource reserves and crafting preferences.
+
+Starter groups, relationships and clans are separate social systems. They do not
+create one shared objective, shared inventory or automatic team-wide task assignment.
+Cooperation and conflict are situational; an NPC remains independently responsible
+for its own survival and progression.
 
 ## Current implemented systems
 
@@ -35,6 +49,10 @@ The mod JAR is written to build/libs/. GitHub Actions runs the same wrapper buil
 
 ### Survival and AI
 - Live NPCs navigate, gather logs, forage crops and berries, replant harvested crops on existing farmland, hunt animals when food is low, fight hostiles and build basic wooden shelters. They craft and upgrade armor from real inventory materials; armor reduces damage and wears down in combat.
+- Combat target selection evaluates multiple nearby threats instead of taking the first mob returned by the world query. It scores direct attackers, visibility, distance, remaining health, target type and whether an enemy is already occupied; a personal switch threshold prevents aimless target flickering.
+- Initial combat acquisition is deliberately conservative: a visible close threat or an entity that has actually attacked the NPC can interrupt a personal task. Once a fight is active, target review considers a wider local set of hostiles every 20 ticks. Nearby creepers, wardens, ranged mobs and dangerous Nether enemies receive higher tactical threat ratings.
+- The combat planner does not automatically steal enemies already fighting someone else. Cautious and bold NPCs use different target-switch margins derived from their own UUID-based temperament, not from clan or group membership.
+- SmartBrainLib 2.0.3 supplies the live incoming-projectile sensor. Its memory is consumed by a per-NPC reflex that selects a reachable lateral dodge point in already-loaded terrain; the existing A* navigation remains the movement authority.
 - Preferred play styles influence resource priorities; NPCs craft tools from real inventory materials, upgrade from wood to stone, iron, diamond and netherite, and tools wear out with use.
 - Off-screen profiles continue a bounded simulation for needs, movement, clan combat and economy without force-generating unloaded chunks. Their virtual gathering uses the seed-derived biome at their current coordinates (for example, desert NPCs do not conjure oak logs). Portal transit and Nether expeditions stay attached to real NPC entities; when a required chunk is not naturally loaded, the expedition waits instead of force-loading terrain.
 - NPCs can be ordered to follow, guard a position, stay or return to autonomous behavior. Tool and armor durability are saved and death drops preserve remaining durability.

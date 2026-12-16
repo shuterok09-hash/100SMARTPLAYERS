@@ -12,10 +12,8 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
-import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
-import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -27,7 +25,7 @@ import java.util.Map;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
-public class SmartPlayerEntity extends PathfinderMob {
+public class SmartPlayerEntity extends PathfinderMob implements net.tslat.smartbrainlib.api.SmartBrainOwner<SmartPlayerEntity> {
     private int groupId = -1;
     private String npcName = "Player";
     private BlockPos targetLog;
@@ -44,8 +42,11 @@ public class SmartPlayerEntity extends PathfinderMob {
     private double bestNavigationTargetDistance = Double.POSITIVE_INFINITY;
     private long lastNavigationProgressTick;
     private BlockPos pathfindingGoal;
+    private BlockPos navigationWatchTarget;
     private BlockPos navigationWorkTarget;
     private int navigationWorkTicks;
+    private String lastNavigationFailure = "";
+    private long lastSmartBrainTick = Long.MIN_VALUE;
 
     public SmartPlayerEntity(EntityType<? extends SmartPlayerEntity> type, Level level) {
         super(type, level);
@@ -56,6 +57,7 @@ public class SmartPlayerEntity extends PathfinderMob {
 
     private void disableEquipmentDrops() {
         this.setDropChance(EquipmentSlot.MAINHAND, 0.0F);
+        this.setDropChance(EquipmentSlot.OFFHAND, 0.0F);
         this.setDropChance(EquipmentSlot.HEAD, 0.0F);
         this.setDropChance(EquipmentSlot.CHEST, 0.0F);
         this.setDropChance(EquipmentSlot.LEGS, 0.0F);
@@ -71,20 +73,63 @@ public class SmartPlayerEntity extends PathfinderMob {
     }
 
     @Override
+    public boolean usesCachedBehaviours() {
+        // This entity's SBL memories include dynamically assembled combat sensor state.
+        // Recompute the complete memory set rather than inheriting an early EntityType cache.
+        return false;
+    }
+
+    @Override
+    public java.util.List<? extends net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor<?>>
+    getSensors(SmartPlayerEntity owner) {
+        // SBL's sensor predicts which projectiles will cross the NPC hitbox in the next few ticks.
+        // The brain ticks this independently of the slower strategic planner cadence.
+        return java.util.List.of(new net.tslat.smartbrainlib.api.core.sensor.custom.IncomingProjectilesSensor<SmartPlayerEntity>()
+                .detectionRadius(16.0F)
+                .scanRate(3)
+                .setPredicate((entity, projectile) -> !projectile.onGround()
+                        && !projectile.horizontalCollision && !projectile.verticalCollision
+                        && entity.getBoundingBox().clip(projectile.position(),
+                                projectile.position().add(projectile.getDeltaMovement().scale(18.0D))).isPresent()));
+    }
+
+    @Override
+    public java.util.List<? extends net.minecraft.world.entity.ai.behavior.BehaviorControl<?>>
+    getAlwaysRunningBehaviours(SmartPlayerEntity owner) {
+        return java.util.List.of(new dev.shuterok.smartplayers.ai.NpcProjectileEvasionBehaviour());
+    }
+
+    @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.15D, false));
+        this.goalSelector.addGoal(1, new dev.shuterok.smartplayers.ai.NpcTacticalMeleeAttackGoal(this, 1.15D, false));
         // Autonomous movement is scheduled by LiveNpcBrain so it cannot fight task navigation.
         this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 12.0F));
         this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
 
         this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
-        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Monster.class, true));
     }
 
     @Override
     public void tick() {
         super.tick();
+        // Some custom entity categories do not receive Mob's normal server AI callback.
+        // SmartBrainLib marks its own per-entity tick from the CORE reflex; only provide
+        // a fallback brain tick when the automatic Mob mixin did not run it this tick.
+        if (!this.level().isClientSide() && this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && this.getBrain() instanceof net.tslat.smartbrainlib.api.internal.SmartBrain<?> smartBrain) {
+            // SmartPlayerEntity uses MobCategory.MISC. Tick SBL sensors directly as a
+            // fallback; ExtendedSensor's own scan-rate guard prevents duplicate scans
+            // when the library's regular Mob brain tick already ran.
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            net.tslat.smartbrainlib.api.internal.SmartBrain rawBrain = smartBrain;
+            for (Object sensor : rawBrain.getSensors()) {
+                ((net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor)sensor).tick(serverLevel, this);
+            }
+            if (this.lastSmartBrainTick != serverLevel.getGameTime()) {
+                dev.shuterok.smartplayers.ai.NpcProjectileEvasionBehaviour.runReflex(this);
+            }
+        }
         // Vanilla look goals run inside super.tick(). Reassert the active work target
         // afterwards so nearby players/random idle looks cannot make a working NPC
         // appear to abandon its resource or construction destination.
@@ -108,6 +153,11 @@ public class SmartPlayerEntity extends PathfinderMob {
         this.setCustomName(Component.literal(name));
         this.setCustomNameVisible(true);
         this.setPersistenceRequired();
+    }
+
+    /** Marks that SmartBrainLib's CORE behaviour has ticked this NPC for the given server tick. */
+    public void markSmartBrainTick(long tick) {
+        this.lastSmartBrainTick = tick;
     }
 
     public boolean isSmartPlayersEquipmentInitialized() {
@@ -242,6 +292,24 @@ public class SmartPlayerEntity extends PathfinderMob {
         BlockPos next = goal == null ? null : goal.immutable();
         if (pathfindingGoal == null ? next != null : !pathfindingGoal.equals(next)) {
             pathfindingGoal = next;
+            setNavigationWatchTarget(next);
+            resetNavigationWork();
+        }
+    }
+
+    /**
+     * Final work goals may span hundreds of blocks, while navigation executes one
+     * reachable segment at a time. Watch the active segment so a legitimate detour
+     * does not look stuck merely because it temporarily moves away from the final goal.
+     */
+    public BlockPos getNavigationWatchTarget() {
+        return navigationWatchTarget == null ? pathfindingGoal : navigationWatchTarget;
+    }
+
+    public void setNavigationWatchTarget(BlockPos target) {
+        BlockPos next = target == null ? null : target.immutable();
+        if (navigationWatchTarget == null ? next != null : !navigationWatchTarget.equals(next)) {
+            navigationWatchTarget = next;
             resetNavigationProgress();
             resetNavigationWork();
         }
@@ -259,6 +327,15 @@ public class SmartPlayerEntity extends PathfinderMob {
     public void resetNavigationWork() {
         navigationWorkTarget = null;
         navigationWorkTicks = 0;
+    }
+
+    /** Retains the latest concrete route failure across later scouting/task messages. */
+    public String getLastNavigationFailure() {
+        return lastNavigationFailure;
+    }
+
+    public void setLastNavigationFailure(String reason) {
+        lastNavigationFailure = reason == null ? "" : reason;
     }
 
     public boolean canPickUpLoot() {

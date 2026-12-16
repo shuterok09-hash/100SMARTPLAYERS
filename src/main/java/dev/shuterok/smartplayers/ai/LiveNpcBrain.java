@@ -55,8 +55,16 @@ import net.minecraft.world.level.pathfinder.Path;
 public final class LiveNpcBrain {
     private static final int SEARCH_RADIUS = 12;
     private static final int CHOP_TICKS = 6;
+    private static final int TREE_SEARCH_VERTICAL_RADIUS = 48;
+    private static final int TREE_MAX_TRUNK_HEIGHT = 32;
+    private static final int TREE_MAX_STUMP_GAP = 32;
+    private static final int ORE_SEARCH_VERTICAL_RADIUS = 64;
     private static final long HUNGER_INTERVAL = 1200L;
+    private static final String HEALING_FOOD_NEXT_TICK = "healing_food_next_tick";
+    private static final long FOOD_EAT_COOLDOWN_TICKS = 32L;
     private static final String NETHER_DEBRIS_TARGET_KEY = "nether_ancient_debris_target";
+    private static final String COMBAT_TARGET_REVIEW_NEXT_TICK = "combat_target_review_next_tick";
+    private static final long COMBAT_TARGET_REVIEW_INTERVAL = 20L;
 
     private LiveNpcBrain() {
     }
@@ -72,6 +80,7 @@ public final class LiveNpcBrain {
         profile.y = npc.blockPosition().getY();
         profile.z = npc.blockPosition().getZ();
         profile.dimensionId = level.dimension().identifier().toString();
+        NpcTreeHarvestSession.ensureDimension(level, profile);
         profile.biomeId = level.getBiome(npc.blockPosition()).unwrapKey()
                 .map(key -> key.identifier().toString()).orElse(profile.biomeId);
         profile.health = Math.max(0, Math.min(20, Math.round(npc.getHealth())));
@@ -79,32 +88,62 @@ public final class LiveNpcBrain {
         NpcLootCollection.materializePendingDrops(level, npc.blockPosition(), profile, data);
         if (!npc.isSmartPlayersEquipmentInitialized()) restoreEquipment(npc, profile);
         long now = level.getGameTime();
+        // The SmartBrainLib core reflex runs every server tick; do not overwrite its
+        // projectile-dodge path with the ten-tick strategic/task planner.
+        if (NpcCombatTactics.isProjectileEvasionActive(profile, now)) return;
         NpcStrategicPlanner.refresh(profile, now);
-        craftFood(profile);
-        craftTools(profile);
+        LivingEntity currentTarget = npc.getTarget();
+        boolean targetAlreadyEngaged = currentTarget != null && currentTarget.isAlive()
+                && !currentTarget.isRemoved() && currentTarget.level() == level;
+        // Do not run crafting jobs while an active target owns the NPC. Combat loadout
+        // changes are allowed, but ordinary food/tool/armor crafting waits until after
+        // the fight so inventories and reserved project materials remain stable.
+        if (!targetAlreadyEngaged) craftFood(profile);
+        if (isCombatOpponent(currentTarget)) {
+            NpcToolCrafting.prepareCombatWeapon(profile);
+        } else if (!targetAlreadyEngaged) {
+            craftTools(profile);
+        }
         equipTool(npc, profile);
-        NpcArmorCrafting.craftBestArmor(profile);
+        if (!targetAlreadyEngaged) NpcArmorCrafting.craftBestArmor(profile);
         NpcStrategicPlanner.refresh(profile, now);
         equipArmor(npc, profile);
         npc.setSmartPlayersEquipmentInitialized(true);
         boolean atHomeDimension = NpcDimensionPolicy.sameDimension(profile.homeDimensionId,
                 level.dimension().identifier().toString());
-        if (atHomeDimension) {
-            NpcFarming.plantNearby(level, npc.blockPosition(), profile);
-            NpcFarming.createFarmPlot(level, profile);
-        }
-        if (atHomeDimension && "farmer".equals(profile.profession)) {
-            BlockPos farmCenter = NpcFarming.farmCenter(profile);
-            if (farmCenter != null) NpcFarming.gatherSeedsFromGrass(level, farmCenter, profile);
-            NpcFarming.workFarm(level, profile);
-        }
+        // Hunger is a survival reflex and is intentionally maintained even during combat.
         maintainHunger(level, npc, profile);
-        NpcNetherExpedition.preparePortalMaterials(level, npc, profile);
-        NpcNetherExpedition.maintainPiglinBarter(level, npc, profile, now);
-        LivingEntity currentTarget = npc.getTarget();
         if (NpcNetherExpedition.protectsPiglins(profile) && currentTarget instanceof Piglin) {
             npc.setTarget(null);
             npc.getNavigation().stop();
+            currentTarget = null;
+        }
+        // Manual hunting and revenge targets are not always owned by a TargetGoal.
+        // Explicitly release removed/dead entities or they can keep the live brain in
+        // its combat branch forever after the victim has already died.
+        if (currentTarget != null && (!currentTarget.isAlive() || currentTarget.isRemoved()
+                || currentTarget.level() != level)) {
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            NpcCombatShield.stopBlocking(npc);
+            NpcCombatShield.clearCombatSchedule(profile);
+            NpcCombatTactics.clearRangedPosition(profile);
+            NpcCombatTactics.clearEmergencyRetreat(profile);
+            NpcCombatTaskWatchdog.reset(profile);
+            profile.lastAction = "released a defeated or unloaded target";
+            data.changed();
+            currentTarget = null;
+        }
+        // A neutral player is only a valid opponent after a direct attack or an
+        // established hostile relation. HurtByTargetGoal alone must not start PvP.
+        if (currentTarget instanceof ServerPlayer player
+                && !NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())
+                && npc.getLastHurtByMob() != player) {
+            npc.setTarget(null);
+            npc.getNavigation().stop();
+            NpcCombatTaskWatchdog.reset(profile);
+            profile.lastAction = "ignored a player with no hostile relationship";
+            data.changed();
             currentTarget = null;
         }
         if (currentTarget != null && NpcCombatTaskWatchdog.isRejected(
@@ -112,6 +151,10 @@ public final class LiveNpcBrain {
             npc.setTarget(null);
             npc.getNavigation().stop();
             currentTarget = null;
+        }
+        if (currentTarget != null && isCombatOpponent(currentTarget)
+                && reviewCombatTarget(level, npc, profile, data, currentTarget, now)) {
+            currentTarget = npc.getTarget();
         }
         if (currentTarget == null) acquireHostileTarget(level, npc, profile, data);
         currentTarget = npc.getTarget();
@@ -125,33 +168,74 @@ public final class LiveNpcBrain {
             currentTarget = null;
         }
         if (currentTarget != null) {
+            if (isCombatOpponent(currentTarget)) {
+                NpcToolCrafting.prepareCombatWeapon(profile);
+                equipTool(npc, profile);
+            }
             NpcTaskPlanner.activate(profile, "combat", now);
             boolean combatProgress = NpcCombatTaskWatchdog.observe(profile,
                     currentTarget.getUUID().toString(), currentTarget.getHealth(),
                     npc.distanceToSqr(currentTarget), now);
             if (NpcCombatTaskWatchdog.timedOut(profile, now, 1_200L)) {
+                String abandonedName = currentTarget.getName().getString();
                 NpcCombatTaskWatchdog.reject(profile, currentTarget.getUUID().toString(), now + 1_200L);
                 npc.setTarget(null);
                 npc.getNavigation().stop();
+                NpcCombatShield.stopBlocking(npc);
+                NpcCombatShield.clearCombatSchedule(profile);
+                NpcCombatTactics.clearRangedPosition(profile);
+                NpcCombatTactics.clearEmergencyRetreat(profile);
+                NpcCombatEnvironmentTactics.clear(profile);
                 NpcTaskPlanner.fail(profile, now);
-                profile.lastAction = "abandoned unreachable combat target " + currentTarget.getName().getString();
+                profile.lastAction = "abandoned unreachable combat target " + abandonedName;
                 data.changed();
+                // Do not continue to aim/block/attack the stale local target variable.
+                // The normal planner resumes on the next staggered brain tick.
+                return;
             } else if (combatProgress) {
                 NpcTaskPlanner.renew(profile, now, 1_200L);
             }
-            if (npc.getTarget() == currentTarget
-                    && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now)) {
+            if (NpcCombatShield.maintain(npc, profile, currentTarget, now)) data.changed();
+            boolean retreating = npc.getTarget() == currentTarget
+                    && NpcCombatTactics.maintainEmergencyRetreat(
+                            level, npc, profile, currentTarget, now);
+            if (retreating) {
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+                data.changed();
+                return;
+            }
+            boolean fired = npc.getTarget() == currentTarget
+                    && NpcRangedCombat.tryFire(level, npc, profile, currentTarget, now);
+            boolean environmentRepositioning = NpcCombatEnvironmentTactics.maintainPosition(
+                    level, npc, profile, currentTarget, now);
+            boolean rangedRepositioning = !environmentRepositioning && currentTarget instanceof Enemy
+                    && NpcCombatTactics.maintainRangedSpacing(level, npc, profile, currentTarget, now);
+            if (environmentRepositioning || rangedRepositioning) {
+                data.changed();
+            } else if (fired) {
                 npc.getNavigation().stop();
                 data.changed();
             }
+            if (!(currentTarget instanceof Enemy)) NpcCombatTactics.clearRangedPosition(profile);
             return;
         }
+        NpcCombatShield.stopBlocking(npc);
+        if (NpcCombatShield.clearCombatSchedule(profile)) data.changed();
+        NpcCombatEnvironmentTactics.clear(profile);
+        NpcCombatTactics.clearRangedPosition(profile);
+        NpcCombatTactics.clearEmergencyRetreat(profile);
         NpcCombatTaskWatchdog.reset(profile);
+
         if (obeyPlayerCommand(level, npc, profile)) {
+            // Explicit player orders take ownership before background jobs. A stay/follow/
+            // guard command must not be preceded by farming, portal preparation or barter.
+            NpcTreeHarvestSession.clear(profile);
+            npc.setTargetLog(null);
             NpcTaskPlanner.activate(profile, "command", now);
             NpcTaskPlanner.renew(profile, now, 1_200L);
             return;
         }
+
         if (NpcPathfindingEngine.mayCollectItemsNow(profile)
                 && handleGroundPickup(level, npc, profile, data)) {
             NpcTaskPlanner.activate(profile, "pickup", now);
@@ -167,7 +251,11 @@ public final class LiveNpcBrain {
         boolean needsStarterHome = atHomeDimension && !profile.homeBuilt && !profile.virtualHomePending
                 && now >= profile.nextHomeBuildAttempt
                 && NpcHouseBuilder.nextAffordableTier(profile) == 1;
+        boolean needsPortalMaterials = NpcNetherExpedition.needsPortalMaterialWork(level, profile, now);
         boolean needsFurnishing = atHomeDimension && NpcHomeFurnishing.canProgress(profile);
+        BlockPos farmWork = atHomeDimension ? NpcFarming.workPosition(profile) : null;
+        boolean needsFarmWork = farmWork != null && level.hasChunkAt(farmWork)
+                && NpcFarming.workDue(level, profile);
         boolean needsHouseUpgrade = atHomeDimension && profile.homeFurnished && !profile.virtualHomePending
                 && NpcHouseBuilder.nextAffordableTier(profile) > 0;
         boolean needsFacility = atHomeDimension && profile.homeBuilt && profile.homeFurnished
@@ -190,14 +278,18 @@ public final class LiveNpcBrain {
                 && level.hasChunkAt(stableWork) && NpcStableManager.canWork(level, profile);
         boolean inventoryHasRoom = profile.hasInventorySpace();
         String selectedTask = NpcTaskPlanner.select(profile, now,
-                new NpcTaskPlanner.Candidate("food", needsFood ? (profile.hunger <= 20 ? 160 : 92) : -1),
+                new NpcTaskPlanner.Candidate("food", needsFood
+                        ? (profile.hunger <= 20 || (profile.hunger <= 35 && profile.totalFood() == 0) ? 160 : 92)
+                        : -1),
                 new NpcTaskPlanner.Candidate("nether_expedition",
                         NpcNetherExpedition.needsExecution(level, profile) ? 138 : -1),
+                new NpcTaskPlanner.Candidate("portal_materials", needsPortalMaterials ? 48 : -1),
                 new NpcTaskPlanner.Candidate("construction",
                         atHomeDimension && (NpcHouseBuilder.isConstructing(profile)
                                 || NpcSettlementBuilder.isConstructing(profile)) ? 100 : -1),
                 new NpcTaskPlanner.Candidate("starter_home", needsStarterHome ? 94 : -1),
                 new NpcTaskPlanner.Candidate("home_furnishing", needsFurnishing ? 74 : -1),
+                new NpcTaskPlanner.Candidate("farm_work", needsFarmWork ? 68 : -1),
                 new NpcTaskPlanner.Candidate("house_upgrade", needsHouseUpgrade ? 56 : -1),
                 new NpcTaskPlanner.Candidate("smelting", needsSmelting ? 72 : -1),
                 new NpcTaskPlanner.Candidate("strategic_progression",
@@ -215,6 +307,18 @@ public final class LiveNpcBrain {
             NpcNetherExpedition.tickLive(level, npc, profile, now);
             data.changed();
             NpcTaskPlanner.renew(profile, now, 1_200L);
+            return;
+        }
+
+        if ("portal_materials".equals(selectedTask) && needsPortalMaterials) {
+            if (NpcNetherExpedition.preparePortalMaterials(level, npc, profile)) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
+                // A failed local attempt backs off; normal gathering can then find
+                // obsidian/flint or a safer region instead of spinning on portal prep.
+                NpcTaskPlanner.fail(profile, now);
+            }
             return;
         }
 
@@ -278,6 +382,38 @@ public final class LiveNpcBrain {
                     }
                 }
             }
+        }
+
+        if ("farm_work".equals(selectedTask) && needsFarmWork) {
+            double distance = npc.distanceToSqr(
+                    farmWork.getX() + 0.5D, farmWork.getY(), farmWork.getZ() + 0.5D);
+            if (distance > 4.0D) {
+                moveToPositionIfNeeded(npc, farmWork, 1.0D);
+                if (npc.isNavigationStuck(farmWork, now)) {
+                    npc.getNavigation().stop();
+                    npc.resetNavigationProgress();
+                    NpcTaskPlanner.fail(profile, now);
+                    profile.lastAction = "could not reach the farmstead work point";
+                } else {
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                }
+                return;
+            }
+
+            npc.getNavigation().stop();
+            npc.resetNavigationProgress();
+            boolean worked = NpcFarming.workFarm(level, profile);
+            if (!worked) worked = NpcFarming.plantNearby(level, NpcFarming.farmCenter(profile), profile);
+            if (!worked) worked = NpcFarming.gatherSeedsFromGrass(
+                    level, NpcFarming.farmCenter(profile), profile);
+            if (!worked) worked = NpcFarming.createFarmPlot(level, profile);
+            if (worked) {
+                NpcTaskPlanner.complete(profile);
+                data.changed();
+            } else {
+                NpcTaskPlanner.fail(profile, now);
+            }
+            return;
         }
 
         if ("house_upgrade".equals(selectedTask) && profile.homeFurnished && !profile.virtualHomePending
@@ -459,21 +595,53 @@ public final class LiveNpcBrain {
 
         // Do not break natural blocks when the persistent inventory has no room for drops.
         if (!inventoryHasRoom) {
+            NpcTreeHarvestSession.clear(profile);
             npc.setTargetLog(null);
             wanderNearby(level, npc, profile);
             return;
         }
 
-        // Professions are preferences, not job locks: every NPC keeps gathering and surviving.
+        // Professions are preferences, not job locks. A captured tree-log component,
+        // however, remains one work order until all of its connected logs are removed.
         BlockPos target = npc.getTargetLog();
+        if (profile.treeHarvestActive) {
+            BlockPos queued = NpcTreeHarvestSession.peek(level, profile);
+            if (queued == null) {
+                if (NpcTreeHarvestSession.remaining(profile) == 0) {
+                    NpcTreeHarvestSession.clear(profile);
+                    NpcTaskPlanner.complete(profile);
+                    target = null;
+                } else {
+                    // The next remaining log is in an unloaded chunk. Do not generate it;
+                    // retain the saved work order and resume when it is naturally loaded.
+                    npc.setTargetLog(null);
+                    npc.setNextResourceSearch(now + 20L);
+                    return;
+                }
+            } else if (target == null || !NpcTreeHarvestSession.isCurrent(profile, target)) {
+                npc.setTargetLog(queued);
+                target = queued;
+            }
+        }
+
         if (target != null && (!level.hasChunkAt(target)
                 || !isTargetResource(level, npc, target, profile))) {
-            npc.setTargetLog(null);
-            // A phase change can make the old resource obsolete (for example, once the
-            // wooden pickaxe is crafted). Search for the next dependency immediately;
-            // retaining the previous 100-tick scan cooldown leaves the NPC idle.
-            npc.setNextResourceSearch(level.getGameTime());
-            target = null;
+            if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, target)) {
+                BlockPos nextTreeLog = NpcTreeHarvestSession.advance(level, profile, target);
+                npc.setTargetLog(nextTreeLog);
+                target = nextTreeLog;
+                if (target == null && profile.treeHarvestActive) {
+                    npc.setNextResourceSearch(now + 20L);
+                    return;
+                }
+                if (!profile.treeHarvestActive) NpcTaskPlanner.complete(profile);
+            } else {
+                npc.setTargetLog(null);
+                // A phase change can make the old resource obsolete. Search for the
+                // next dependency immediately rather than idling through the old cooldown.
+                npc.setNextResourceSearch(level.getGameTime());
+                target = null;
+            }
         }
 
         if (target == null && level.getGameTime() >= npc.getNextResourceSearch()) {
@@ -571,11 +739,34 @@ public final class LiveNpcBrain {
             }
             if (target == null && !"strategic_progression".equals(selectedTask))
                 target = findNearestLog(level, npc, npc.blockPosition());
+
+            // Capture the complete connected natural-log component once. This keeps
+            // the tree as one objective even if its first log satisfies an immediate
+            // recipe and the strategic planner would otherwise switch tasks.
+            if (target != null && !profile.treeHarvestActive
+                    && level.getBlockState(target).is(BlockTags.LOGS)
+                    && NpcTreeHarvestSession.begin(level, npc, profile, target)) {
+                BlockPos firstTreeLog = NpcTreeHarvestSession.peek(level, profile);
+                if (firstTreeLog != null) target = firstTreeLog;
+            }
             npc.setNextResourceSearch(level.getGameTime() + 100L);
             npc.setTargetLog(target);
         }
 
         if (target == null) {
+            if ("resource_gather".equals(selectedTask)
+                    || "strategic_progression".equals(selectedTask)) {
+                // A resource task with no reachable local target must not own the
+                // NPC for its full watchdog timeout while it wanders in place.
+                // Back off this specific objective so exploration or another useful
+                // task can take over and discover a different resource region.
+                NpcTaskPlanner.fail(profile, now);
+                profile.lastAction = "no reachable local resource; releasing the mining task to scout elsewhere";
+                npc.setTargetLog(null);
+                npc.getNavigation().stop();
+                data.changed();
+                return;
+            }
             wanderNearby(level, npc, profile);
             return;
         }
@@ -583,16 +774,39 @@ public final class LiveNpcBrain {
         NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
                 level, npc, profile, target, 1.0D);
         if (route == NpcPathfindingEngine.NavigationResult.BLOCKED) {
+            npc.setLastNavigationFailure(profile.lastAction);
             npc.rejectTargetLog(target, now + 200L);
             npc.getNavigation().stop();
             npc.resetNavigationProgress();
             npc.setTargetLog(null);
-            // Reject only this resource, not the entire gathering objective. The next
-            // brain tick immediately searches another tree/ore node instead of idling
-            // through the task planner's exponential failure cooldown.
-            npc.setNextResourceSearch(now + 1L);
-            profile.lastAction = "resource is unreachable; skipping it and searching for another";
-            NpcTaskPlanner.renew(profile, now, 1_200L);
+            String routeFailure = profile.lastAction != null
+                    && profile.lastAction.startsWith("navigation blocked:")
+                    ? profile.lastAction : "navigation engine returned BLOCKED";
+            if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, target)) {
+                // A blocked branch/log must not abandon the rest of the same tree.
+                BlockPos nextTreeLog = NpcTreeHarvestSession.advance(level, profile, target);
+                if (nextTreeLog != null) {
+                    npc.setTargetLog(nextTreeLog);
+                    profile.lastAction = "skipped an unreachable tree log and continued felling; "
+                            + routeFailure;
+                    npc.setNextResourceSearch(now + 1L);
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                } else if (profile.treeHarvestActive && NpcTreeHarvestSession.remaining(profile) > 0) {
+                    // The remaining part of the tree is in an unloaded chunk.
+                    profile.lastAction = "paused tree felling until its remaining logs are loaded";
+                    npc.setNextResourceSearch(now + 20L);
+                    NpcTaskPlanner.renew(profile, now, 1_200L);
+                } else {
+                    NpcTreeHarvestSession.clear(profile);
+                    profile.lastAction = "finished the reachable part of a tree after skipping a blocked log";
+                    NpcTaskPlanner.complete(profile);
+                }
+            } else {
+                // Reject only this resource, not the entire gathering objective.
+                npc.setNextResourceSearch(now + 1L);
+                profile.lastAction = "resource is unreachable; searching for another; " + routeFailure;
+                NpcTaskPlanner.renew(profile, now, 1_200L);
+            }
             data.changed();
             return;
         }
@@ -619,24 +833,70 @@ public final class LiveNpcBrain {
             NpcLootCollection.collectOrDrop(level, target, profile,
                     NpcLootTable.dropsForBlock(blockId, dropRandom));
             NpcExperienceProgression.grantForBlock(profile, blockId, dropRandom);
-            NpcTaskPlanner.complete(profile);
             data.addNpcCoins(profile.uuid, NpcLootTable.coinReward(blockId));
-            profile.lastAction = descentBlock
-                    ? "cleared a real Nether block for the safe ancient-debris staircase"
-                    : "gathered " + blockId;
+            boolean continuingTree = false;
+            if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, target)) {
+                BlockPos nextTreeLog = NpcTreeHarvestSession.advance(level, profile, target);
+                if (nextTreeLog != null) {
+                    npc.setTargetLog(nextTreeLog);
+                    profile.lastAction = "felled " + blockId + "; continuing through the remaining tree logs";
+                    NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                    continuingTree = true;
+                } else if (profile.treeHarvestActive && NpcTreeHarvestSession.remaining(profile) > 0) {
+                    // Keep the committed session across unloaded chunk boundaries.
+                    profile.lastAction = "felled " + blockId + "; waiting for the remaining tree logs to load";
+                    npc.setTargetLog(null);
+                    npc.setNextResourceSearch(level.getGameTime() + 20L);
+                    NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                    damageTool(npc, profile);
+                    craftTools(profile);
+                    equipTool(npc, profile);
+                    data.changed();
+                    return;
+                } else {
+                    NpcTreeHarvestSession.clear(profile);
+                    profile.lastAction = "finished felling the whole reachable tree";
+                    NpcTaskPlanner.complete(profile);
+                }
+            } else {
+                NpcTaskPlanner.complete(profile);
+                profile.lastAction = descentBlock
+                        ? "cleared a real Nether block for the safe ancient-debris staircase"
+                        : "gathered " + blockId;
+            }
             if ("minecraft:ancient_debris".equals(blockId)) clearCachedAncientDebrisTarget(profile);
             damageTool(npc, profile);
             craftTools(profile);
             equipTool(npc, profile);
             if (descentBlock) npc.setNextResourceSearch(level.getGameTime() + 1L);
+            if (!continuingTree) npc.setTargetLog(null);
             data.changed();
         } else {
             npc.rejectTargetLog(target, level.getGameTime() + 200L);
-            profile.lastAction = "could not harvest " + blockId + "; searching for another resource";
+            if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, target)) {
+                BlockPos nextTreeLog = NpcTreeHarvestSession.advance(level, profile, target);
+                npc.setTargetLog(nextTreeLog);
+                if (nextTreeLog != null) {
+                    profile.lastAction = "skipped a log that could not be broken and continued felling";
+                    NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                } else if (profile.treeHarvestActive && NpcTreeHarvestSession.remaining(profile) > 0) {
+                    profile.lastAction = "paused tree felling until the remaining logs are loaded";
+                    NpcTaskPlanner.renew(profile, level.getGameTime(), 1_200L);
+                    npc.setNextResourceSearch(level.getGameTime() + 20L);
+                } else {
+                    NpcTreeHarvestSession.clear(profile);
+                    NpcTaskPlanner.complete(profile);
+                    profile.lastAction = "finished the accessible tree logs after a failed block break";
+                }
+            } else {
+                profile.lastAction = "could not harvest " + blockId + "; searching for another resource";
+            }
         }
-        npc.setTargetLog(null);
-        // Mining is a completed subtask, not a reason to idle for the old search interval.
-        npc.setNextResourceSearch(level.getGameTime() + 1L);
+        // One log is only a completed unit inside a tree session, not a completed task.
+        if (!profile.treeHarvestActive) {
+            npc.setTargetLog(null);
+            npc.setNextResourceSearch(level.getGameTime() + 1L);
+        }
     }
 
 
@@ -736,6 +996,18 @@ public final class LiveNpcBrain {
     private static boolean acquireHostileTarget(ServerLevel level, SmartPlayerEntity npc,
                                                   NpcProfile profile, SmartPlayersSavedData data) {
         if (NpcWatchtowerDefense.acquireThreat(level, npc, profile)) return true;
+
+        // Self-defence and hostile factions outrank opportunistic hunting. The old
+        // first-match loops could make an NPC attack a harmless nearby animal while
+        // a real hostile was already closing in.
+        LivingEntity selectedHostile = selectBestCombatTarget(level, npc, profile, data, null);
+        if (selectedHostile != null) {
+            npc.setTarget(selectedHostile);
+            profile.lastAction = "engaging " + selectedHostile.getName().getString()
+                    + " after evaluating nearby threats";
+            return true;
+        }
+
         if (NpcRecipeCrafting.needsLeather(profile)) {
             for (Animal animal : level.getEntitiesOfClass(Animal.class,
                     npc.getBoundingBox().inflate(18.0D),
@@ -749,6 +1021,7 @@ public final class LiveNpcBrain {
                 return true;
             }
         }
+
         int foodReserve = "hunter".equals(profile.profession) ? 8 : 2;
         boolean shouldHunt = profile.totalFood() < foodReserve
                 && ("hunter".equals(profile.profession) || profile.hunger <= 65);
@@ -763,23 +1036,98 @@ public final class LiveNpcBrain {
                 return true;
             }
         }
+        return false;
+    }
 
-        // Nether-only acquisition for hostile Enemy classes outside Monster (Hoglins,
-        // Ghasts and other flying/brain-driven threats). The Overworld keeps the proven
-        // Monster target goal and the generic scan never selects ordinary Piglins.
-        if (NpcDimensionPolicy.isNether(level.dimension().identifier().toString())) {
-        for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(32.0D),
-                candidate -> candidate != npc && candidate.isAlive()
-                        && candidate instanceof Enemy
-                        && !(candidate instanceof Monster)
+    private static boolean reviewCombatTarget(ServerLevel level, SmartPlayerEntity npc,
+                                              NpcProfile profile, SmartPlayersSavedData data,
+                                              LivingEntity currentTarget, long now) {
+        if (level == null || npc == null || profile == null || data == null || currentTarget == null) return false;
+        if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
+        long nextReview = profile.taskCooldowns.getOrDefault(COMBAT_TARGET_REVIEW_NEXT_TICK, 0L);
+        if (now < nextReview) return false;
+        profile.taskCooldowns.put(COMBAT_TARGET_REVIEW_NEXT_TICK, now + COMBAT_TARGET_REVIEW_INTERVAL);
+
+        java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates =
+                collectCombatCandidates(level, npc, profile, data, currentTarget);
+        NpcCombatTargetScorer.Candidate<LivingEntity> best =
+                NpcCombatTargetScorer.selectBest(profile, candidates);
+        if (best == null) {
+            // The current opponent may have become neutral, or may have joined somebody
+            // else's fight. Do not keep chasing a target that is no longer ours to fight.
+            NpcCombatTargetScorer.Candidate<LivingEntity> incumbent =
+                    candidateForCombatTarget(level, npc, profile, data, currentTarget, currentTarget);
+            if (incumbent == null || (incumbent.engagedElsewhere() && !incumbent.attackingNpc())) {
+                npc.setTarget(null);
+                npc.getNavigation().stop();
+                NpcCombatTaskWatchdog.reset(profile);
+                NpcCombatTactics.clearRangedPosition(profile);
+                NpcCombatTactics.clearEmergencyRetreat(profile);
+                profile.lastAction = incumbent == null
+                        ? "disengaged after combat relationship changed"
+                        : "stopped pursuing a hostile already engaged elsewhere";
+                data.changed();
+                return true;
+            }
+            return false;
+        }
+
+        NpcCombatTargetScorer.Candidate<LivingEntity> incumbent = candidates.stream()
+                .filter(candidate -> candidate.target() == currentTarget)
+                .findFirst().orElse(null);
+        if (best.target() == currentTarget
+                || !NpcCombatTargetScorer.shouldSwitch(profile, incumbent, best)) return false;
+
+        npc.setTarget(best.target());
+        npc.getNavigation().stop();
+        NpcCombatTaskWatchdog.reset(profile);
+        NpcCombatTactics.clearRangedPosition(profile);
+        NpcCombatTactics.clearEmergencyRetreat(profile);
+        profile.lastAction = "switched combat focus to " + best.target().getName().getString()
+                + " after evaluating multiple threats";
+        data.changed();
+        return true;
+    }
+
+    private static LivingEntity selectBestCombatTarget(ServerLevel level, SmartPlayerEntity npc,
+                                                        NpcProfile profile, SmartPlayersSavedData data,
+                                                        LivingEntity currentTarget) {
+        java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates =
+                collectCombatCandidates(level, npc, profile, data, currentTarget);
+        NpcCombatTargetScorer.Candidate<LivingEntity> best = currentTarget == null
+                ? NpcCombatTargetScorer.selectBestImmediateThreat(profile, candidates)
+                : NpcCombatTargetScorer.selectBest(profile, candidates);
+        return best == null ? null : best.target();
+    }
+
+    /** Candidate view for server-side combat diagnostics and GameTests. */
+    public static java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> previewCombatCandidatesForTesting(
+            ServerLevel level, SmartPlayerEntity npc, NpcProfile profile,
+            SmartPlayersSavedData data, LivingEntity currentTarget) {
+        return java.util.List.copyOf(collectCombatCandidates(level, npc, profile, data, currentTarget));
+    }
+
+    /** Preview used by the live-world GameTest; follows the same candidate and scoring path as acquisition. */
+    public static LivingEntity previewBestCombatTargetForTesting(ServerLevel level, SmartPlayerEntity npc,
+                                                                   NpcProfile profile,
+                                                                   SmartPlayersSavedData data,
+                                                                   LivingEntity currentTarget) {
+        return selectBestCombatTarget(level, npc, profile, data, currentTarget);
+    }
+
+    private static java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> collectCombatCandidates(
+            ServerLevel level, SmartPlayerEntity npc, NpcProfile profile, SmartPlayersSavedData data,
+            LivingEntity currentTarget) {
+        java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates = new java.util.ArrayList<>();
+
+        // Keep the broad phase local. A 32-block scan also sees unrelated nearby
+        // server activity and can pull an NPC away from a personal objective.
+        for (Mob hostile : level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(16.0D),
+                candidate -> candidate != npc && candidate.isAlive() && candidate instanceof Enemy
                         && !(candidate instanceof Piglin)
-                        && (candidate.getTarget() == null || candidate.getTarget() == npc)
                         && !NpcCombatTaskWatchdog.isRejected(profile,
                                 candidate.getUUID().toString(), level.getGameTime()))) {
-            npc.setTarget(hostile);
-            profile.lastAction = "engaging hostile " + hostile.getName().getString();
-            return true;
-        }
+            addCombatCandidate(level, npc, profile, data, hostile, currentTarget, candidates);
         }
 
         for (SmartPlayerEntity other : level.getEntitiesOfClass(SmartPlayerEntity.class,
@@ -787,26 +1135,78 @@ public final class LiveNpcBrain {
                 candidate -> candidate != npc && candidate.isAlive()
                         && !NpcCombatTaskWatchdog.isRejected(profile,
                                 candidate.getUUID().toString(), level.getGameTime()))) {
-            NpcProfile otherProfile = data.profile(other.getUUID().toString());
-            if (otherProfile != null && NpcClanEngine.isHostileToNpc(data, profile, otherProfile)) {
-                npc.setTarget(other);
-                profile.lastAction = "fighting " + otherProfile.name;
-                return true;
-            }
+            addCombatCandidate(level, npc, profile, data, other, currentTarget, candidates);
         }
 
         for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class,
-                npc.getBoundingBox().inflate(14.0D), candidate -> !NpcCombatTaskWatchdog.isRejected(
-                        profile, candidate.getUUID().toString(), level.getGameTime()))) {
-            if (NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())) {
-                npc.setTarget(player);
-                profile.lastAction = "fighting " + player.getName().getString();
-                return true;
-            }
+                npc.getBoundingBox().inflate(16.0D),
+                candidate -> !NpcCombatTaskWatchdog.isRejected(profile,
+                        candidate.getUUID().toString(), level.getGameTime()))) {
+            addCombatCandidate(level, npc, profile, data, player, currentTarget, candidates);
         }
-        return false;
+
+        // Preserve a current target that moved just outside the broad-phase radius;
+        // it still competes with nearby attackers instead of being forgotten abruptly.
+        if (currentTarget != null && currentTarget.isAlive() && currentTarget.level() == level
+                && candidates.stream().noneMatch(candidate -> candidate.target() == currentTarget)) {
+            addCombatCandidate(level, npc, profile, data, currentTarget, currentTarget, candidates);
+        }
+        return candidates;
     }
 
+    private static void addCombatCandidate(ServerLevel level, SmartPlayerEntity npc,
+                                           NpcProfile profile, SmartPlayersSavedData data,
+                                           LivingEntity target, LivingEntity currentTarget,
+                                           java.util.List<NpcCombatTargetScorer.Candidate<LivingEntity>> candidates) {
+        NpcCombatTargetScorer.Candidate<LivingEntity> candidate =
+                candidateForCombatTarget(level, npc, profile, data, target, currentTarget);
+        if (candidate != null) candidates.add(candidate);
+    }
+
+    private static NpcCombatTargetScorer.Candidate<LivingEntity> candidateForCombatTarget(
+            ServerLevel level, SmartPlayerEntity npc, NpcProfile profile, SmartPlayersSavedData data,
+            LivingEntity target, LivingEntity currentTarget) {
+        if (target == null || !target.isAlive() || target.level() != level || target == npc) return null;
+
+        NpcCombatTargetScorer.TargetKind kind;
+        if (target instanceof Enemy && !(target instanceof Piglin)) {
+            kind = NpcCombatTargetScorer.TargetKind.HOSTILE_MOB;
+        } else if (target instanceof SmartPlayerEntity other) {
+            NpcProfile otherProfile = data.profile(other.getUUID().toString());
+            boolean directAttacker = npc.getLastHurtByMob() == other || other.getTarget() == npc;
+            if (otherProfile == null || (!NpcClanEngine.isHostileToNpc(data, profile, otherProfile)
+                    && !directAttacker)) return null;
+            kind = NpcCombatTargetScorer.TargetKind.HOSTILE_NPC;
+        } else if (target instanceof ServerPlayer player) {
+            boolean directAttacker = npc.getLastHurtByMob() == player;
+            if (!NpcClanEngine.isHostileToPlayer(data, profile, player.getUUID())
+                    && !directAttacker) return null;
+            kind = NpcCombatTargetScorer.TargetKind.HOSTILE_PLAYER;
+        } else {
+            return null;
+        }
+
+        Mob targetMob = target instanceof Mob mob ? mob : null;
+        boolean attackingNpc = (targetMob != null && targetMob.getTarget() == npc)
+                || npc.getLastHurtByMob() == target;
+        boolean engagedElsewhere = targetMob != null && targetMob.getTarget() != null
+                && targetMob.getTarget() != npc;
+        double maxHealth = Math.max(1.0D, target.getMaxHealth());
+        double healthFraction = Math.max(0.0D, Math.min(1.0D, target.getHealth() / maxHealth));
+        double distanceSquared = npc.distanceToSqr(target);
+        String entityPath = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath();
+        int threatRating = NpcCombatTargetScorer.threatRating(
+                entityPath, distanceSquared, attackingNpc);
+        return new NpcCombatTargetScorer.Candidate<>(target.getUUID().toString(), target, kind,
+                distanceSquared, healthFraction, npc.hasLineOfSight(target),
+                attackingNpc, engagedElsewhere, target == currentTarget, threatRating);
+    }
+
+
+    private static boolean isCombatOpponent(LivingEntity target) {
+        return target instanceof Enemy || target instanceof SmartPlayerEntity
+                || target instanceof ServerPlayer;
+    }
 
     private static boolean isHuntable(Animal animal) {
         String id = BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).getPath();
@@ -820,9 +1220,21 @@ public final class LiveNpcBrain {
         NpcSurvivalNeeds.advanceHunger(profile, now);
 
         String eaten = NpcSurvivalNeeds.consumeFood(profile);
+        boolean healingMeal = false;
+        if (eaten.isBlank() && npc.getHealth() <= npc.getMaxHealth() - 4.0F) {
+            if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
+            long nextHealingMeal = profile.taskCooldowns.getOrDefault(HEALING_FOOD_NEXT_TICK, 0L);
+            if (now >= nextHealingMeal) {
+                eaten = NpcSurvivalNeeds.consumeFoodForHealing(profile);
+                healingMeal = !eaten.isBlank();
+            }
+        }
         if (!eaten.isBlank()) {
             npc.heal(NpcSurvivalNeeds.HEALTH_PER_MEAL);
-            profile.lastAction = "ate " + eaten;
+            if (profile.taskCooldowns == null) profile.taskCooldowns = new java.util.HashMap<>();
+            profile.taskCooldowns.put(HEALING_FOOD_NEXT_TICK, now + FOOD_EAT_COOLDOWN_TICKS);
+            profile.lastAction = healingMeal
+                    ? "ate " + eaten + " to recover health" : "ate " + eaten;
         }
 
         int starvationDamage = NpcSurvivalNeeds.advanceStarvation(profile, now);
@@ -888,8 +1300,12 @@ public final class LiveNpcBrain {
         if (!(npc.level() instanceof ServerLevel level)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = data.profile(npc.getUUID().toString());
-        if (profile == null || profile.equippedTool == null
-                || !profile.equippedTool.endsWith("_sword")) return;
+        if (profile == null) return;
+        NpcCombatAttackTiming.recordMeleeHit(profile, level.getGameTime());
+        if (profile.equippedTool == null || !profile.equippedTool.endsWith("_sword")) {
+            data.changed();
+            return;
+        }
         damageTool(npc, profile);
         craftTools(profile);
         equipTool(npc, profile);
@@ -909,7 +1325,10 @@ public final class LiveNpcBrain {
         if (!(npc.level() instanceof ServerLevel level)) return;
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
         NpcProfile profile = data.profile(npc.getUUID().toString());
-        if (profile == null) return;
+        // LivingDamageEvent.Post may be delivered after LivingDeathEvent. Never let
+        // the still-equipped corpse write its old armor back into the freshly detached
+        // profile/death-drop snapshot after the NPC has transitioned to dead.
+        if (profile == null || !profile.alive || npc.isDeadOrDying()) return;
         if (!npc.isSmartPlayersEquipmentInitialized()) {
             restoreEquipment(npc, profile);
             data.changed();
@@ -919,6 +1338,7 @@ public final class LiveNpcBrain {
         syncArmorSlot(npc, profile, EquipmentSlot.CHEST, "chestplate");
         syncArmorSlot(npc, profile, EquipmentSlot.LEGS, "leggings");
         syncArmorSlot(npc, profile, EquipmentSlot.FEET, "boots");
+        NpcCombatShield.syncEquipment(npc, profile);
         data.changed();
     }
 
@@ -980,10 +1400,16 @@ public final class LiveNpcBrain {
     private static boolean isTargetResource(ServerLevel level, SmartPlayerEntity npc,
                                              BlockPos position, NpcProfile profile) {
         BlockState state = level.getBlockState(position);
+        if (profile.treeHarvestActive && NpcTreeHarvestSession.isCurrent(profile, position)) {
+            return state.is(BlockTags.LOGS)
+                    && !SmartPlayersSavedData.get(level.getServer()).isPlayerPlacedBlock(
+                            level.dimension().identifier().toString(), position);
+        }
         if (isNetherDescentBlockTarget(level, npc, position, profile)) return true;
         if (NpcRecipeCrafting.needsSugarCane(profile) && state.is(Blocks.SUGAR_CANE)) return true;
         String resourcePath = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-        if (NpcStrategicPlanner.needsWoodForPickaxe(profile) && state.is(BlockTags.LOGS)) return true;
+        if (NpcStrategicPlanner.needsWoodForPickaxe(profile) && state.is(BlockTags.LOGS)
+                && isHarvestableTreeLog(level, npc, position)) return true;
         if (NpcStrategicPlanner.needsIronOre(level, profile)
                 && NpcToolCrafting.canMineIronOre(profile.equippedTool)
                 && resourcePath.contains("iron_ore")) return true;
@@ -1020,7 +1446,7 @@ public final class LiveNpcBrain {
             if (NpcNetherExpedition.needsFlint(profile) && state.is(Blocks.GRAVEL)) return true;
             return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
         }
-        return state.is(BlockTags.LOGS)
+        return state.is(BlockTags.LOGS) && isHarvestableTreeLog(level, npc, position)
                 && (!NpcStrategicPlanner.hasIronArmorGoal(profile)
                     || NpcStrategicPlanner.needsWoodForPickaxe(profile));
     }
@@ -1040,14 +1466,19 @@ public final class LiveNpcBrain {
         boolean strategicIronSearch = NpcStrategicPlanner.needsIronOre(level, profile);
         boolean strategicCoalSearch = needsFuel && !strategicIronSearch;
         boolean enchantingDiamondSearch = NpcRecipeCrafting.needsDiamonds(profile);
-        boolean verticalResourceSearch = needsFuel || strategicIronSearch || enchantingDiamondSearch;
+        boolean professionMinerSearch = "miner".equals(profile.profession)
+                && NpcToolCrafting.isPickaxe(profile.equippedTool);
+        boolean verticalResourceSearch = needsFuel || strategicIronSearch
+                || enchantingDiamondSearch || professionMinerSearch;
         int searchRadius = verticalResourceSearch ? 8 : SEARCH_RADIUS;
         // Diamond/iron ore and furnace fuel may be far below a surface NPC. Scan only
         // already-loaded vertical columns, and require a horizontal mining face.
         int minY = verticalResourceSearch
-                ? Math.max(level.getMinY() + 1, origin.getY() - 128)
+                ? Math.max(level.getMinY() + 1, origin.getY() - ORE_SEARCH_VERTICAL_RADIUS)
                 : Math.max(level.getMinY() + 1, origin.getY() - 8);
-        int maxY = Math.min(level.getMaxY() - 1, origin.getY() + 3);
+        int maxY = verticalResourceSearch
+                ? Math.min(level.getMaxY() - 1, origin.getY() + ORE_SEARCH_VERTICAL_RADIUS)
+                : Math.min(level.getMaxY() - 1, origin.getY() + 3);
 
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -1078,7 +1509,11 @@ public final class LiveNpcBrain {
                             continue;
                         }
                     }
-                    if (verticalResourceSearch && !hasHorizontalMiningFace(level, candidate)) continue;
+                    SmartPlayersSavedData worldData = SmartPlayersSavedData.get(level.getServer());
+                    if (worldData.isPlayerPlacedBlock(level.dimension().identifier().toString(), candidate)
+                            || isNearKnownNpcStructure(worldData, level.dimension().identifier().toString(), candidate)
+                            || hasNearbyBuiltStructure(level, worldData, candidate, candidate)) continue;
+                    if (verticalResourceSearch && !hasMiningFace(level, candidate)) continue;
                     if ("ancient_debris".equals(path) && heldToolTier < 4) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
@@ -1102,20 +1537,38 @@ public final class LiveNpcBrain {
         return false;
     }
 
+    /** Read-only GameTest hook for verifying vertical stone discovery. */
+    public static BlockPos previewNearestStoneForTesting(ServerLevel level, SmartPlayerEntity npc) {
+        return level == null || npc == null ? null
+                : findNearestStone(level, npc, npc.blockPosition());
+    }
+
+    /** Read-only GameTest hook for verifying vertical ore discovery for a miner. */
+    public static BlockPos previewNearestOreForTesting(ServerLevel level, SmartPlayerEntity npc,
+                                                        NpcProfile profile) {
+        return level == null || npc == null || profile == null ? null
+                : findNearestOre(level, npc, npc.blockPosition(), profile);
+    }
+
     private static BlockPos findNearestStone(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        String dimension = level.dimension().identifier().toString();
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
-                if (!NpcDimensionPolicy.withinTravelBounds(
-                        level.dimension().identifier().toString(), x, z)
+                if (!NpcDimensionPolicy.withinTravelBounds(dimension, x, z)
                         || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
-                for (int dy = -8; dy <= 0; dy++) {
+                for (int dy = -32; dy <= 32; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(Blocks.STONE)
-                            || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
+                            || npc.isRejectedTargetLog(candidate, level.getGameTime())
+                            || data.isPlayerPlacedBlock(dimension, candidate)
+                            || isNearKnownNpcStructure(data, dimension, candidate)
+                            || isBuiltStructureMarker(level.getBlockState(candidate))
+                            || !hasMiningFace(level, candidate)) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
@@ -1495,6 +1948,12 @@ public final class LiveNpcBrain {
         return best;
     }
 
+    /** Read-only GameTest hook for verifying the same live tree scan used by the brain. */
+    public static BlockPos previewNearestLogForTesting(ServerLevel level, SmartPlayerEntity npc) {
+        if (level == null || npc == null) return null;
+        return findNearestLog(level, npc, npc.blockPosition());
+    }
+
     private static BlockPos findNearestLog(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -1506,21 +1965,20 @@ public final class LiveNpcBrain {
                         level.dimension().identifier().toString(), x, z)) continue;
                 if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
 
-                for (int dy = -3; dy <= 8; dy++) {
+                // Search a real 3-D volume around the NPC. The old -3..+8 window
+                // silently ignored trees on hills, below caves and tall canopies.
+                for (int dy = -TREE_SEARCH_VERTICAL_RADIUS; dy <= TREE_SEARCH_VERTICAL_RADIUS; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
-                    if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
-                    // Work from the lowest connected trunk block instead of chasing leaves or the crown.
-                    BlockPos trunk = candidate;
-                    for (int depth = 0; depth < 64; depth++) {
-                        BlockPos below = trunk.below();
-                        if (!level.hasChunkAt(below) || !level.getBlockState(below).is(BlockTags.LOGS)) break;
-                        trunk = below;
-                    }
-                    if (npc.isRejectedTargetLog(trunk, level.getGameTime())) continue;
-                    double distance = trunk.distToCenterSqr(origin.getX() + 0.5D,
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                    BlockPos below = candidate.below();
+                    if (level.hasChunkAt(below) && level.getBlockState(below).is(BlockTags.LOGS)) continue;
+                    if (npc.isRejectedTargetLog(candidate, level.getGameTime())
+                            || !isHarvestableTreeLog(level, npc, candidate)) continue;
+                    double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
-                        best = trunk;
+                        best = candidate;
                         bestDistance = distance;
                     }
                 }
@@ -1529,6 +1987,187 @@ public final class LiveNpcBrain {
         return best;
     }
 
+    /**
+     * Accept a natural tree trunk, not every arbitrary log-shaped building block.
+     * The short air gap below the lowest remaining log is intentional: it lets an NPC
+     * keep harvesting a tree from the bottom upward after its first log was removed.
+     */
+    static boolean isHarvestableTreeLog(ServerLevel level, SmartPlayerEntity npc,
+                                         BlockPos position) {
+        if (level == null || position == null || !level.hasChunkAt(position)
+                || !level.getBlockState(position).is(BlockTags.LOGS)) return false;
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        String dimension = level.dimension().identifier().toString();
+        if (data.isPlayerPlacedBlock(dimension, position)) return false;
+
+        BlockPos root = position;
+        for (int depth = 0; depth < TREE_MAX_TRUNK_HEIGHT; depth++) {
+            BlockPos below = root.below();
+            if (!level.hasChunkAt(below) || !level.getBlockState(below).is(BlockTags.LOGS)) break;
+            root = below;
+        }
+
+        BlockPos ground = root.below();
+        int stumpGap = 0;
+        while (stumpGap <= TREE_MAX_STUMP_GAP && level.hasChunkAt(ground)
+                && level.getBlockState(ground).isAir()) {
+            ground = ground.below();
+            stumpGap++;
+        }
+        if (stumpGap > TREE_MAX_STUMP_GAP || !level.hasChunkAt(ground)
+                || !isNaturalTreeSoil(level.getBlockState(ground))) return false;
+
+        BlockPos top = root;
+        for (int height = 0; height < TREE_MAX_TRUNK_HEIGHT; height++) {
+            BlockPos above = top.above();
+            if (!level.hasChunkAt(above) || !level.getBlockState(above).is(BlockTags.LOGS)) break;
+            top = above;
+        }
+        if (!hasNaturalTreeCanopy(level, data, top)) return false;
+        if (isNearKnownNpcStructure(data, dimension, root)
+                || hasNearbyBuiltStructure(level, data, root, top)) return false;
+        return true;
+    }
+
+    /**
+     * A captured tree may have branches touching a house even when the trunk root itself
+     * is outside the structure radius. Apply the same structure-protection rules to every
+     * queued log component, not only to the initial target.
+     */
+    static boolean isProtectedTreeHarvestLog(ServerLevel level, BlockPos position) {
+        if (level == null || position == null || !level.hasChunkAt(position)) return true;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        String dimension = level.dimension().identifier().toString();
+        return data.isPlayerPlacedBlock(dimension, position)
+                || isNearKnownNpcStructure(data, dimension, position)
+                || hasNearbyBuiltStructure(level, data, position, position);
+    }
+
+    private static boolean isNaturalTreeSoil(BlockState state) {
+        return state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT)
+                || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
+                || state.is(Blocks.PODZOL) || state.is(Blocks.MYCELIUM)
+                || state.is(Blocks.MOSS_BLOCK) || state.is(Blocks.MUD)
+                || state.is(Blocks.CRIMSON_NYLIUM) || state.is(Blocks.WARPED_NYLIUM)
+                || state.is(Blocks.SOUL_SOIL);
+    }
+
+    private static boolean hasNaturalTreeCanopy(ServerLevel level, SmartPlayersSavedData data,
+                                                BlockPos top) {
+        String dimension = level.dimension().identifier().toString();
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                for (int dy = -2; dy <= 8; dy++) {
+                    BlockPos foliage = top.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(foliage)
+                            || data.isPlayerPlacedBlock(dimension, foliage)) continue;
+                    BlockState foliageState = level.getBlockState(foliage);
+                    if (foliageState.is(BlockTags.LEAVES)
+                            || foliageState.is(Blocks.NETHER_WART_BLOCK)
+                            || foliageState.is(Blocks.WARPED_WART_BLOCK)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isNearKnownNpcStructure(SmartPlayersSavedData data,
+                                                   String dimension, BlockPos position) {
+        for (NpcProfile owner : data.profiles.values()) {
+            if (owner == null) continue;
+            String ownerDimension = owner.homeDimensionId;
+            if (ownerDimension == null || ownerDimension.isBlank()) ownerDimension = owner.dimensionId;
+            if (ownerDimension != null && !ownerDimension.isBlank()
+                    && !ownerDimension.equals(dimension)) continue;
+
+            if (owner.homeBuilt && isInsideStructureArea(position,
+                    owner.homeX, owner.homeY, owner.homeZ, 8, 24)) return true;
+
+            if (NpcConstructionManager.active(owner)) {
+                BlockPos construction = NpcConstructionManager.site(owner);
+                if (construction != null && isInsideStructureArea(position,
+                        construction.getX(), construction.getY(), construction.getZ(), 8, 24)) return true;
+            }
+
+            if (owner.structureSites == null) continue;
+            for (String encoded : owner.structureSites.values()) {
+                if (encoded == null || !(encoded.startsWith("built|")
+                        || encoded.startsWith("pending|"))) continue;
+                String[] parts = encoded.split("\\|", -1);
+                if (parts.length != 4) continue;
+                try {
+                    int x = Integer.parseInt(parts[1]);
+                    int y = Integer.parseInt(parts[2]);
+                    int z = Integer.parseInt(parts[3]);
+                    if (isInsideStructureArea(position, x, y, z, 8, 20)) return true;
+                } catch (NumberFormatException ignored) {
+                    // Ignore legacy/corrupt markers; they are not safe structure coordinates.
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isInsideStructureArea(BlockPos position, int centerX, int centerY,
+                                                 int centerZ, int horizontalRadius, int verticalRadius) {
+        return Math.abs((long) position.getX() - centerX) <= horizontalRadius
+                && Math.abs((long) position.getZ() - centerZ) <= horizontalRadius
+                && Math.abs((long) position.getY() - centerY) <= verticalRadius;
+    }
+
+    /**
+     * Conservative local structure recognition protects untracked village houses too.
+     * Player-placed blocks, plank walls/floors, doors, beds and furniture all make a
+     * nearby log a building component rather than a tree resource.
+     */
+    private static boolean hasNearbyBuiltStructure(ServerLevel level, SmartPlayersSavedData data,
+                                                   BlockPos root, BlockPos top) {
+        String dimension = level.dimension().identifier().toString();
+        int minY = Math.max(level.getMinY() + 1, root.getY() - 1);
+        int maxY = Math.min(level.getMaxY() - 1, Math.min(top.getY() + 3, root.getY() + 8));
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos nearby = new BlockPos(root.getX() + dx, y, root.getZ() + dz);
+                    if (!level.hasChunkAt(nearby)) continue;
+                    if (data.isPlayerPlacedBlock(dimension, nearby)
+                            || isBuiltStructureMarker(level.getBlockState(nearby))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBuiltStructureMarker(BlockState state) {
+        if (state.is(BlockTags.PLANKS)) return true;
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return path.endsWith("_door") || path.endsWith("_trapdoor")
+                || path.endsWith("_stairs") || path.endsWith("_slab")
+                || path.endsWith("_fence") || path.endsWith("_wall")
+                || path.endsWith("_bed") || "glass".equals(path) || "glass_pane".equals(path)
+                || "crafting_table".equals(path) || "chest".equals(path) || "barrel".equals(path)
+                || "furnace".equals(path) || "smoker".equals(path)
+                || "blast_furnace".equals(path) || "lantern".equals(path);
+    }
+
+    private static boolean hasMiningFace(ServerLevel level, BlockPos target) {
+        if (hasHorizontalMiningFace(level, target)) return true;
+        BlockPos above = target.above();
+        if (level.hasChunkAt(above) && level.hasChunkAt(above.above())
+                && level.getBlockState(above).isAir()
+                && level.getBlockState(above.above()).isAir()) return true;
+
+        // A miner can also work an exposed block one step above or below a side approach.
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            for (int dy = -1; dy <= 1; dy++) {
+                BlockPos feet = target.relative(direction).offset(0, dy, 0);
+                if (!level.hasChunkAt(feet) || !level.hasChunkAt(feet.above())) continue;
+                if (level.getBlockState(feet).isAir() && level.getBlockState(feet.above()).isAir()) return true;
+            }
+        }
+        return false;
+    }
     private static boolean isAdjacentApproach(BlockPos approach, BlockPos target) {
         return approach != null && target != null && approach.getY() == target.getY()
                 && Math.abs(approach.getX() - target.getX())

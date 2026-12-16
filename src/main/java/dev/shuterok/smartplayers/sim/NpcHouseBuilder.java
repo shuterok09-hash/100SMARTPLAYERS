@@ -88,6 +88,7 @@ public final class NpcHouseBuilder {
         int previousTier = effectiveTier(profile);
         int nextTier = previousTier + 1;
         if (nextTier > MAX_TIER || !hasMaterials(profile, nextTier)) return false;
+        profile.homeArchitecture = resolveArchitecture(profile, previousTier == 0);
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
                 ? chooseWoodStyle(profile) : profile.homeStyle;
         String stoneStyle = chooseStoneStyle(profile);
@@ -151,7 +152,7 @@ public final class NpcHouseBuilder {
         int centerX = previousTier == 0 ? current.getX() : profile.homeX;
         int centerZ = previousTier == 0 ? current.getZ() : profile.homeZ;
         int minRadius = previousTier == 0 ? 0
-                : footprintRadius(previousTier) + footprintRadius(nextTier) + 2;
+                : footprintRadius(previousTier) + footprintRadius(nextTier) + 4;
         BlockPos site = findSite(level, centerX, current.getY(), centerZ,
                 nextTier, minRadius, minRadius + MAX_SITE_RADIUS, profile.uuid);
         if (site == null) {
@@ -160,8 +161,16 @@ public final class NpcHouseBuilder {
             return false;
         }
 
+        String siteBiome = profile.biomeId;
+        if (previousTier == 0) {
+            siteBiome = level.getBiome(site).unwrapKey()
+                    .map(key -> key.identifier().toString()).orElse(profile.biomeId);
+            profile.homeArchitecture = NpcHouseArchitecture.forBiome(siteBiome).id();
+        } else {
+            profile.homeArchitecture = resolveArchitecture(profile, false);
+        }
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
-                ? chooseWoodStyle(profile) : profile.homeStyle;
+                ? chooseWoodStyle(profile, siteBiome) : profile.homeStyle;
         String stoneStyle = nextTier >= 2 ? chooseStoneStyle(profile)
                 : (profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
                     ? chooseStoneStyle(profile) : profile.homeStoneStyle);
@@ -188,8 +197,11 @@ public final class NpcHouseBuilder {
             profile.lastAction = "virtual house site is blocked; waiting for a clear area";
             return false;
         }
+        if (profile.homeArchitecture == null || profile.homeArchitecture.isBlank()) {
+            profile.homeArchitecture = NpcHouseArchitecture.forBiome(profile.biomeId).id();
+        }
         String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
-                ? "oak" : profile.homeStyle;
+                ? chooseWoodStyle(profile) : profile.homeStyle;
         String stoneStyle = profile.homeStoneStyle == null || profile.homeStoneStyle.isBlank()
                 ? "cobblestone" : profile.homeStoneStyle;
         boolean useGlass = takeOptionalWindows(profile, tier);
@@ -216,7 +228,7 @@ public final class NpcHouseBuilder {
 
     private static BlockPos virtualSite(NpcProfile profile, int previousTier, int nextTier) {
         if (previousTier <= 0) return new BlockPos(profile.x, profile.y - 1, profile.z);
-        int distance = footprintRadius(previousTier) + footprintRadius(nextTier) + 3;
+        int distance = footprintRadius(previousTier) + footprintRadius(nextTier) + 4;
         int direction = Math.floorMod((profile.uuid == null ? 0 : profile.uuid.hashCode()) + nextTier, 4);
         int dx = direction == 0 ? distance : direction == 2 ? -distance : 0;
         int dz = direction == 1 ? distance : direction == 3 ? -distance : 0;
@@ -228,7 +240,7 @@ public final class NpcHouseBuilder {
     private static BlockPos findSite(ServerLevel level, int centerX, int referenceY, int centerZ,
                                      int tier, int minRadius, int maxRadius, String stableId) {
         int radius = footprintRadius(tier);
-        int extent = radius + (tier >= 2 ? 1 : 0);
+        int extent = radius + 1;
         int rotation = Math.floorMod(stableId == null ? 0 : stableId.hashCode(), 4);
         List<int[]> offsets = new ArrayList<>();
         for (int ring = Math.max(0, minRadius); ring <= maxRadius; ring++) {
@@ -263,7 +275,7 @@ public final class NpcHouseBuilder {
 
     private static BlockPos flatClearSite(ServerLevel level, int centerX, int referenceY,
                                           int centerZ, int radius, int tier) {
-        int extent = radius + (tier >= 2 ? 1 : 0);
+        int extent = radius + 1;
         int minY = Integer.MAX_VALUE;
         int maxY = Integer.MIN_VALUE;
         for (int dx = -extent; dx <= extent; dx++) {
@@ -374,7 +386,8 @@ public final class NpcHouseBuilder {
             BlockPos porch = base.offset(0, 0, radius + 1);
             for (int dx = -1; dx <= 1; dx++) {
                 level.setBlock(porch.offset(dx, 0, 0), foundation, 3);
-                level.setBlock(porch.offset(dx, 1, 0), log.defaultBlockState(), 3);
+                // Leave the central approach in front of the door unobstructed.
+                if (dx != 0) level.setBlock(porch.offset(dx, 1, 0), log.defaultBlockState(), 3);
             }
             level.setBlock(porch.offset(0, 2, 0), planks.defaultBlockState(), 3);
         }
@@ -382,10 +395,10 @@ public final class NpcHouseBuilder {
         if (tier >= 3) {
             // A compact chimney and corner buttresses make stone tiers visually distinct.
             int back = -radius + 1;
-            for (int dy = height + 1; dy <= height + 3; dy++) {
+            int chimneyBaseY = NpcRoofGeometry.roofY(radius, height, back) + 1;
+            for (int dy = chimneyBaseY; dy < chimneyBaseY + 3; dy++) {
                 level.setBlock(base.offset(radius - 1, dy, back), stoneState, 3);
             }
-            level.setBlock(base.offset(radius - 1, height + 3, back), stoneState, 3);
         }
 
         if (tier == 4) {
@@ -401,22 +414,14 @@ public final class NpcHouseBuilder {
 
     private static void placeRoof(ServerLevel level, BlockPos base, int radius, int wallHeight,
                                   Block stairs, Block planks, int tier) {
-        for (int inset = 0; inset <= radius; inset++) {
-            int z = radius - inset;
-            int y = wallHeight + 1 + inset;
-            for (int x = -radius + inset; x <= radius - inset; x++) {
-                Direction front = Direction.SOUTH;
-                Direction back = Direction.NORTH;
-                BlockState frontStair = stairs.defaultBlockState().setValue(StairBlock.FACING, front);
-                BlockState backStair = stairs.defaultBlockState().setValue(StairBlock.FACING, back);
-                level.setBlock(base.offset(x, y, z), frontStair, 3);
-                level.setBlock(base.offset(x, y, -z), backStair, 3);
-            }
-        }
-        if (tier >= 2) {
-            for (int x = -radius + 1; x <= radius - 1; x++) {
-                level.setBlock(base.offset(x, wallHeight + radius + 1, 0), planks.defaultBlockState(), 3);
-            }
+        BlockState gable = planks.defaultBlockState();
+        for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.gable(radius, wallHeight)) {
+            BlockState state = switch (cell.part()) {
+                case GABLE_WALL, RIDGE, FLAT_DECK, PARAPET -> gable;
+                case NORTH_SLOPE, SOUTH_SLOPE -> stairs.defaultBlockState()
+                        .setValue(StairBlock.FACING, NpcRoofGeometry.stairFacing(cell.part()));
+            };
+            level.setBlock(base.offset(cell.x(), cell.y(), cell.z()), state, 3);
         }
     }
 
@@ -539,7 +544,28 @@ public final class NpcHouseBuilder {
                 + profile.countItem("minecraft:deepslate");
     }
 
+    private static String resolveArchitecture(NpcProfile profile, boolean newHome) {
+        if (profile.homeArchitecture != null && !profile.homeArchitecture.isBlank()) {
+            return NpcHouseArchitecture.byId(profile.homeArchitecture).id();
+        }
+        // Pre-architecture saves already contain the classic gabled cottage.
+        if (!newHome && (profile.homeBuilt || effectiveTier(profile) > 0)) {
+            return NpcHouseArchitecture.byId("temperate_cottage").id();
+        }
+        return NpcHouseArchitecture.forBiome(profile.biomeId).id();
+    }
+
     private static String chooseWoodStyle(NpcProfile profile) {
+        return chooseWoodStyle(profile, profile.biomeId);
+    }
+
+    private static String chooseWoodStyle(NpcProfile profile, String biomeId) {
+        String biomeLog = NpcBiomeResources.logForBiome(biomeId);
+        if (!biomeLog.isBlank() && profile.countItem(biomeLog) > 0) {
+            String path = biomeLog.substring(biomeLog.indexOf(':') + 1);
+            String suffix = path.endsWith("_log") ? "_log" : "_stem";
+            return path.substring(0, path.length() - suffix.length());
+        }
         return profile.itemIds().stream()
                 .filter(id -> id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_hyphae"))
                 .filter(id -> profile.countItem(id) > 0)

@@ -707,6 +707,21 @@ public final class SmartPlayersSavedData extends SavedData {
             if (profile.pendingDeathInventory == null) profile.pendingDeathInventory = new LinkedHashMap<>();
             if (profile.taskCooldowns == null) profile.taskCooldowns = new LinkedHashMap<>();
             if (profile.taskFailures == null) profile.taskFailures = new LinkedHashMap<>();
+            if (profile.treeHarvestDimensionId == null) profile.treeHarvestDimensionId = "";
+            profile.treeHarvestLastProgressTick = Math.max(0L, profile.treeHarvestLastProgressTick);
+            if (profile.treeHarvestQueue == null) profile.treeHarvestQueue = new ArrayList<>();
+            profile.treeHarvestQueue.removeIf(java.util.Objects::isNull);
+            while (profile.treeHarvestQueue.size() > 1_024) {
+                profile.treeHarvestQueue.removeLast();
+            }
+            if (profile.treeHarvestQueue.isEmpty()) {
+                profile.treeHarvestActive = false;
+                profile.treeHarvestRootX = 0;
+                profile.treeHarvestRootY = 0;
+                profile.treeHarvestRootZ = 0;
+                profile.treeHarvestDimensionId = "";
+                profile.treeHarvestLastProgressTick = 0L;
+            }
             if (profile.explorationVisitTicks == null) profile.explorationVisitTicks = new LinkedHashMap<>();
             profile.explorationVisitTicks.entrySet().removeIf(visit -> visit.getKey() == null
                     || visit.getKey().isBlank() || visit.getValue() == null || visit.getValue() < 0L);

@@ -124,6 +124,29 @@ public final class NpcFarming {
      * Works the built farm: mature crops are harvested into the real NPC inventory,
      * and harvested seed crops are replanted from the resulting seed/produce stock.
      */
+    /** Standing position immediately outside the farmstead entrance. */
+    public static BlockPos workPosition(NpcProfile profile) {
+        return NpcSettlementBuilder.facilityWorkPosition(profile, "farmstead");
+    }
+
+    /**
+     * Whether a real farm operation is due. This is used by the task planner so crops
+     * are not modified as an untracked side effect while the NPC is assigned to mining,
+     * building, crafting, or another personal objective.
+     */
+    public static boolean workDue(ServerLevel level, NpcProfile profile) {
+        if (level == null || profile == null || !"farmer".equals(profile.profession)
+                || NpcConstructionManager.active(profile) || !hasBuiltFarmstead(profile)) return false;
+        long now = level.getGameTime();
+        if (now - profile.lastFarmWorkTick >= FARM_WORK_INTERVAL) return true;
+        if (now - profile.lastPlantTick >= PLANT_INTERVAL && hasSeeds(profile)) return true;
+        if (now - profile.lastSeedGatherTick >= SEED_GATHER_INTERVAL
+                && !hasSeeds(profile) && profile.canAddItem("minecraft:wheat_seeds", 1)) return true;
+        return now - profile.lastFarmTick >= 100L
+                && profile.equippedTool != null && profile.equippedTool.endsWith("_hoe")
+                && hasSeeds(profile);
+    }
+
     public static boolean workFarm(ServerLevel level, NpcProfile profile) {
         if (level == null || profile == null || !"farmer".equals(profile.profession)
                 || NpcConstructionManager.active(profile)) return false;

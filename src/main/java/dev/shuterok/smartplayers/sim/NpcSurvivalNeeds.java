@@ -46,6 +46,25 @@ public final class NpcSurvivalNeeds {
                 .orElse("");
     }
 
+    /**
+     * Select a real meal for recovery even when the NPC is already well fed.
+     * Low-value emergency foods are skipped: this is deliberate healing, not starvation rescue.
+     */
+    public static String consumeFoodForHealing(NpcProfile profile) {
+        if (profile == null || profile.totalFood() <= 0) return "";
+        return profile.foodItemIds().stream()
+                .filter(NpcProfile::isFood)
+                .filter(itemId -> foodValue(itemId) >= 8)
+                .sorted(Comparator.comparingInt(NpcSurvivalNeeds::foodValue).reversed())
+                .filter(itemId -> profile.takeItem(itemId, 1))
+                .findFirst()
+                .map(itemId -> {
+                    eatFoodItem(profile, itemId);
+                    return itemId;
+                })
+                .orElse("");
+    }
+
     /** Eat a single physical or ground-stack item without needing an inventory slot. */
     public static boolean eatFoodItem(NpcProfile profile, String itemId) {
         if (profile == null || profile.hunger > 65 || !NpcProfile.isFood(itemId)) return false;

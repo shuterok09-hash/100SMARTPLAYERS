@@ -79,6 +79,17 @@ public final class NpcProfile {
     public long activeTaskSince;
     public long activeTaskDeadline;
     public int taskSwitches;
+    /** A multi-block tree harvest is one committed job, not a series of unrelated log tasks. */
+    public boolean treeHarvestActive;
+    public int treeHarvestRootX;
+    public int treeHarvestRootY;
+    public int treeHarvestRootZ;
+    /** Dimension that owns the persisted tree-log queue; prevents coordinate reuse after dimension travel. */
+    public String treeHarvestDimensionId = "";
+    /** Last real progress tick; a stale queued tree must not monopolize the brain forever. */
+    public long treeHarvestLastProgressTick;
+    /** Remaining naturally connected tree-log positions, stored as BlockPos packed longs. */
+    public List<Long> treeHarvestQueue = new ArrayList<>();
     /** Last live combat target and health snapshot for the combat-progress watchdog. */
     public String combatTargetId = "";
     public float combatTargetHealth = -1.0F;
@@ -141,6 +152,10 @@ public final class NpcProfile {
     public String homeStyle = "";
     /** Saved stone palette: cobblestone, stone_bricks or deepslate_bricks. */
     public String homeStoneStyle = "";
+    /** Biome-selected architectural blueprint; persisted so upgrades keep the same silhouette. */
+    public String homeArchitecture = "";
+    /** Architecture snapshot for the current resumable block-by-block build. */
+    public String constructionArchitecture = "";
     /** True after the home contains its bed, storage, crafting station, furnace and light. */
     public boolean homeFurnished;
     /** Wear on the NPC's inventory-held shears; the shears item itself remains in inventory. */

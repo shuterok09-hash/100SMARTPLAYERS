@@ -4,8 +4,10 @@ import dev.shuterok.smartplayers.data.NpcProfile;
 import dev.shuterok.smartplayers.data.SmartPlayersSavedData;
 import dev.shuterok.smartplayers.entity.SmartPlayerEntity;
 import dev.shuterok.smartplayers.sim.NpcConstructionManager;
+import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Blocks;
@@ -68,13 +70,21 @@ public final class NpcPathfindingEngine {
     private record SupportMaterial(String itemId, BlockState state) {
     }
 
-    private static final int SEARCH_HORIZONTAL = 12;
-    private static final int SEARCH_VERTICAL = 5;
-    private static final int MAX_EXPANSIONS = 1_440;
+    // Larger local repair radius plus route segmentation make long journeys recoverable
+    // without asking Minecraft to load terrain that is not already naturally loaded.
+    private static final int SEARCH_HORIZONTAL = 16;
+    private static final int SEARCH_VERTICAL = 7;
+    private static final int MAX_EXPANSIONS = 4_096;
     private static final int MAX_SEARCHES_PER_SERVER_TICK = 12;
+    private static final int MAX_WAYPOINT_SEARCHES_PER_SERVER_TICK = 6;
     private static final int NAVIGATION_BREAK_WORK_TICKS = 3;
     private static long budgetTick = Long.MIN_VALUE;
     private static int searchesThisTick;
+    private static long waypointBudgetTick = Long.MIN_VALUE;
+    private static int waypointSearchesThisTick;
+
+    private record Waypoint(BlockPos position) {
+    }
 
     private static List<SupportMaterial> supportMaterials() {
         // Do not touch the Blocks registry from a class initializer: JUnit loads policy
@@ -140,9 +150,9 @@ public final class NpcPathfindingEngine {
     }
 
     /**
-     * Local route recovery for houses, workstations, guard points and follow commands.
-     * Far-away travel is still delegated to vanilla navigation; local block actions are
-     * used only when the target is close enough for a bounded search.
+     * Route planning for houses, workstations, guard points and follow commands.
+     * Nearby goals use local A* recovery; distant goals use bounded, reachable waypoint
+     * segments so a long trip can continue as naturally loaded terrain becomes available.
      */
     public static NavigationResult navigateToPosition(ServerLevel level, SmartPlayerEntity npc,
                                                        NpcProfile profile, BlockPos target, double speed) {
@@ -156,25 +166,67 @@ public final class NpcPathfindingEngine {
         double distance = npc.distanceToSqr(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
         if (distance <= 2.25D) {
             npc.getNavigation().stop();
+            npc.setNavigationWatchTarget(target);
             return NavigationResult.ARRIVED;
         }
 
         if (Math.abs(target.getX() - npc.blockPosition().getX()) > SEARCH_HORIZONTAL
                 || Math.abs(target.getZ() - npc.blockPosition().getZ()) > SEARCH_HORIZONTAL
                 || Math.abs(target.getY() - npc.blockPosition().getY()) > SEARCH_VERTICAL) {
-            Path existing = npc.getNavigation().getPath();
-            if (existing != null && !npc.getNavigation().isDone()) {
-                // A long-range vanilla path that keeps moving but never approaches its
-                // destination must be abandoned, not blindly re-issued forever.
-                if (npc.isNavigationStuck(target, level.getGameTime())) {
+            Path active = npc.getNavigation().getPath();
+            if (active != null && !npc.getNavigation().isDone()) {
+                // Watch the current segment, not the final objective. A legitimate detour
+                // can temporarily increase distance to the final objective.
+                BlockPos segmentGoal = npc.getNavigationWatchTarget();
+                if (npc.isNavigationStuck(segmentGoal == null ? target : segmentGoal,
+                        level.getGameTime())) {
                     npc.getNavigation().stop();
-                    return NavigationResult.BLOCKED;
+                    npc.resetNavigationProgress();
+                } else {
+                    return NavigationResult.MOVING;
                 }
-                return NavigationResult.MOVING;
             }
-            boolean started = npc.getNavigation().moveTo(
-                    target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, speed);
-            return started ? NavigationResult.MOVING : NavigationResult.DEFERRED;
+
+            // Finish the current segment before selecting another. Each segment is
+            // executed by our bounded local A*, not by a single long vanilla path.
+            BlockPos segmentGoal = npc.getNavigationWatchTarget();
+            if (segmentGoal != null && !segmentGoal.equals(target)) {
+                double segmentDistance = npc.distanceToSqr(
+                        segmentGoal.getX() + 0.5D, segmentGoal.getY(), segmentGoal.getZ() + 0.5D);
+                if (segmentDistance <= 2.25D) {
+                    npc.getNavigation().stop();
+                    npc.setNavigationWatchTarget(target);
+                } else {
+                    return navigate(level, npc, profile, segmentGoal, null,
+                            GoalMode.POSITION, speed, true);
+                }
+            }
+
+            long now = level.getGameTime();
+            if (!takeWaypointBudget(now)) return NavigationResult.DEFERRED;
+
+            // Prefer a complete vanilla route when the final destination is already loaded.
+            if (level.hasChunkAt(target)) {
+                Path direct = npc.getNavigation().createPath(target, 0);
+                if (direct != null && direct.canReach()) {
+                    npc.setNavigationWatchTarget(target);
+                    if (npc.getNavigation().moveTo(direct, speed)) {
+                        return NavigationResult.MOVING;
+                    }
+                }
+            }
+
+            // Pick a safe, loaded intermediate destination, then let local A* execute
+            // the route one reachable step at a time. This also handles narrow caves,
+            // terrain detours and cases where vanilla cannot construct a long Path.
+            Waypoint waypoint = findForwardWaypoint(level, npc, target);
+            if (waypoint == null) {
+                return level.hasChunkAt(target)
+                        ? NavigationResult.BLOCKED : NavigationResult.DEFERRED;
+            }
+            npc.setNavigationWatchTarget(waypoint.position());
+            return navigate(level, npc, profile, waypoint.position(), null,
+                    GoalMode.POSITION, speed, true);
         }
         return navigate(level, npc, profile, target, null, GoalMode.POSITION, speed);
     }
@@ -182,8 +234,16 @@ public final class NpcPathfindingEngine {
     private static NavigationResult navigate(ServerLevel level, SmartPlayerEntity npc,
                                               NpcProfile profile, BlockPos target,
                                               Vec3 entityPosition, GoalMode mode, double speed) {
+        return navigate(level, npc, profile, target, entityPosition, mode, speed, false);
+    }
+
+    private static NavigationResult navigate(ServerLevel level, SmartPlayerEntity npc,
+                                              NpcProfile profile, BlockPos target,
+                                              Vec3 entityPosition, GoalMode mode, double speed,
+                                              boolean preserveFinalGoal) {
         long now = level.getGameTime();
-        if (!target.equals(npc.getPathfindingGoal())) {
+        npc.setNavigationWatchTarget(target);
+        if (!preserveFinalGoal && !target.equals(npc.getPathfindingGoal())) {
             npc.getNavigation().stop();
             npc.resetNavigationProgress();
             npc.resetNavigationWork();
@@ -195,6 +255,8 @@ public final class NpcPathfindingEngine {
         // navigation reports its short path as done. Otherwise a failed moveTo can
         // cause the same first step to be planned and issued forever without a watchdog.
         if (npc.isNavigationStuck(target, now)) {
+            profile.lastAction = "navigation blocked: no progress toward " + target
+                    + " from " + npc.blockPosition() + " for 60 ticks";
             npc.getNavigation().stop();
             npc.resetNavigationWork();
             return NavigationResult.BLOCKED;
@@ -205,12 +267,17 @@ public final class NpcPathfindingEngine {
 
         if (!takeSearchBudget(now)) return NavigationResult.DEFERRED;
         RouteStep next = findFirstStep(level, npc, profile, target, entityPosition, mode);
-        if (next == null) return NavigationResult.BLOCKED;
+        if (next == null) {
+            profile.lastAction = "navigation blocked: local A* found no step from "
+                    + npc.blockPosition() + " to " + target + " (" + mode + ")";
+            return NavigationResult.BLOCKED;
+        }
 
         if (next.action() == Action.BREAK) {
             BlockPos obstacle = next.blockTarget();
             if (obstacle == null || !level.hasChunkAt(obstacle)
                     || !canBreakForNavigation(level, obstacle)) {
+                profile.lastAction = "navigation blocked: unsafe or unloaded break target " + obstacle;
                 npc.resetNavigationWork();
                 return NavigationResult.BLOCKED;
             }
@@ -223,7 +290,10 @@ public final class NpcPathfindingEngine {
             }
             boolean removed = level.destroyBlock(obstacle, true);
             npc.resetNavigationWork();
-            if (!removed) return NavigationResult.BLOCKED;
+            if (!removed) {
+                profile.lastAction = "navigation blocked: Minecraft refused to clear natural obstacle " + obstacle;
+                return NavigationResult.BLOCKED;
+            }
             profile.lastAction = "cleared a safe natural obstacle to recover its route";
             SmartPlayersSavedData.get(level.getServer()).changed();
             return NavigationResult.MOVING;
@@ -232,6 +302,7 @@ public final class NpcPathfindingEngine {
         if (next.action() == Action.PLACE) {
             if (next.blockTarget() == null
                     || !placeSupportBlock(level, npc, profile, next.blockTarget())) {
+                profile.lastAction = "navigation blocked: could not place route support at " + next.blockTarget();
                 return NavigationResult.BLOCKED;
             }
             return NavigationResult.MOVING;
@@ -239,10 +310,28 @@ public final class NpcPathfindingEngine {
 
         npc.resetNavigationWork();
         BlockPos destination = next.destination();
-        if (destination == null || !level.hasChunkAt(destination)) return NavigationResult.BLOCKED;
-        boolean started = npc.getNavigation().moveTo(destination.getX() + 0.5D,
-                destination.getY(), destination.getZ() + 0.5D, speed);
+        if (destination == null || !level.hasChunkAt(destination)) {
+            profile.lastAction = "navigation blocked: local step is null or unloaded (" + destination + ")";
+            return NavigationResult.BLOCKED;
+        }
+        // Reuse the exact reachable Path checked for this A* step. The coordinate
+        // overload rebuilds a second Path and can reject a valid adjacent step even
+        // when createPath(destination) has already returned a reachable two-node route.
+        Path localPath = npc.getNavigation().createPath(destination, 0);
+        if (localPath == null || !localPath.canReach()) {
+            profile.lastAction = "navigation blocked: vanilla PathNavigation could not build a reachable Path "
+                    + "for local A* step " + destination + " from " + npc.blockPosition()
+                    + "; candidatePath=" + (localPath == null ? "null"
+                            : "nodes=" + localPath.getNodeCount() + ",reachable=" + localPath.canReach());
+            return NavigationResult.BLOCKED;
+        }
+        boolean started = npc.getNavigation().moveTo(localPath, speed);
         if (!started) {
+            profile.lastAction = "navigation blocked: vanilla PathNavigation rejected checked Path "
+                    + "for local A* step " + destination + " from " + npc.blockPosition()
+                    + "; nodes=" + localPath.getNodeCount()
+                    + ",reachable=" + localPath.canReach()
+                    + ",nextNode=" + localPath.getNextNodeIndex();
             npc.getNavigation().stop();
             return NavigationResult.BLOCKED;
         }
@@ -257,6 +346,76 @@ public final class NpcPathfindingEngine {
         if (searchesThisTick >= MAX_SEARCHES_PER_SERVER_TICK) return false;
         searchesThisTick++;
         return true;
+    }
+
+    private static boolean takeWaypointBudget(long now) {
+        if (waypointBudgetTick != now) {
+            waypointBudgetTick = now;
+            waypointSearchesThisTick = 0;
+        }
+        if (waypointSearchesThisTick >= MAX_WAYPOINT_SEARCHES_PER_SERVER_TICK) return false;
+        waypointSearchesThisTick++;
+        return true;
+    }
+
+    /**
+     * Finds a reachable forward segment using loaded terrain only. Candidate waypoints
+     * must reduce distance to the final objective; the pathfinder never requests chunks.
+     */
+    private static Waypoint findForwardWaypoint(ServerLevel level, SmartPlayerEntity npc,
+                                                 BlockPos target) {
+        BlockPos origin = npc.blockPosition();
+        double dx = target.getX() - origin.getX();
+        double dz = target.getZ() - origin.getZ();
+        double horizontalLength = Math.sqrt(dx * dx + dz * dz);
+        if (horizontalLength < 1.0D) return null;
+
+        double dirX = dx / horizontalLength;
+        double dirZ = dz / horizontalLength;
+        double currentDistance = Math.sqrt(npc.position().distanceToSqr(
+                target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D));
+        double bestScore = Double.NEGATIVE_INFINITY;
+        Waypoint best = null;
+        int[] radii = {8, SEARCH_HORIZONTAL - 2};
+        int[] lateralOffsets = {-8, -4, 0, 4, 8};
+
+        for (int radius : radii) {
+            if (radius >= horizontalLength || radius <= 0) continue;
+            double centerX = origin.getX() + dirX * radius;
+            double centerZ = origin.getZ() + dirZ * radius;
+            for (int lateral : lateralOffsets) {
+                int x = (int) Math.round(centerX - dirZ * lateral);
+                int z = (int) Math.round(centerZ + dirX * lateral);
+                if (!NpcDimensionPolicy.withinTravelBounds(
+                        level.dimension().identifier().toString(), x, z)) continue;
+
+                BlockPos sameHeight = new BlockPos(x, origin.getY(), z);
+                if (!level.hasChunkAt(sameHeight)) continue;
+
+                BlockPos[] candidates = {
+                        sameHeight,
+                        new BlockPos(x, level.getHeight(
+                                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                x, z), z)
+                };
+                for (BlockPos candidate : candidates) {
+                    if (!isStandable(level, candidate)
+                            || !level.getWorldBorder().isWithinBounds(candidate)) continue;
+                    double candidateDistance = Math.sqrt(npc.position().distanceToSqr(
+                            candidate.getX() + 0.5D, candidate.getY(), candidate.getZ() + 0.5D));
+                    double progress = currentDistance - candidateDistance;
+                    if (progress < 2.0D) continue;
+
+                    double verticalCost = Math.abs(candidate.getY() - origin.getY()) * 1.8D;
+                    double score = progress * 5.0D - verticalCost - Math.abs(lateral) * 0.35D;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = new Waypoint(candidate.immutable());
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     private static RouteStep findFirstStep(ServerLevel level, SmartPlayerEntity npc,
@@ -321,20 +480,21 @@ public final class NpcPathfindingEngine {
     private static Set<BlockPos> buildGoals(ServerLevel level, BlockPos target,
                                              Vec3 entityPosition, GoalMode mode) {
         Set<BlockPos> goals = new HashSet<>();
+        boolean treeLog = mode == GoalMode.BLOCK && level.getBlockState(target).is(BlockTags.LOGS);
+        int verticalRadius = mode == GoalMode.BLOCK ? 4 : 2;
         for (int dx = -3; dx <= 3; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
+            for (int dy = -verticalRadius; dy <= verticalRadius; dy++) {
                 for (int dz = -3; dz <= 3; dz++) {
                     BlockPos candidate = target.offset(dx, dy, dz);
                     if (!level.hasChunkAt(candidate)) continue;
                     boolean acceptable;
                     if (mode == GoalMode.BLOCK) {
-                        // A harvesting goal must be an actual side approach (or a position
-                        // on top of the block), not merely somewhere within 2.5 blocks.
-                        // The final feet/head cells may be natural leaves/overgrowth: A*
-                        // can reach them by clearing those cells before standing there.
+                        // Logs can be felled from safe ground several blocks below the
+                        // crown. Never stand on the target log itself: it will disappear
+                        // during the work action and remove the NPC's own support.
                         boolean sideApproach = Math.abs(dx) + Math.abs(dz) == 1
-                                && Math.abs(dy) <= 1;
-                        boolean topApproach = dx == 0 && dz == 0 && dy == 1;
+                                && Math.abs(dy) <= 4;
+                        boolean topApproach = !treeLog && dx == 0 && dz == 0 && dy == 1;
                         acceptable = (sideApproach || topApproach)
                                 && canBecomeStandable(level, candidate, target);
                     } else {
@@ -360,8 +520,9 @@ public final class NpcPathfindingEngine {
         int dx = feet.getX() - target.getX();
         int dy = feet.getY() - target.getY();
         int dz = feet.getZ() - target.getZ();
-        boolean sideApproach = Math.abs(dx) + Math.abs(dz) == 1 && Math.abs(dy) <= 1;
-        boolean topApproach = dx == 0 && dz == 0 && dy == 1;
+        boolean treeLog = level.getBlockState(target).is(BlockTags.LOGS);
+        boolean sideApproach = Math.abs(dx) + Math.abs(dz) == 1 && Math.abs(dy) <= 4;
+        boolean topApproach = !treeLog && dx == 0 && dz == 0 && dy == 1;
         return (sideApproach || topApproach) && canBecomeStandable(level, feet, target);
     }
 
@@ -534,6 +695,66 @@ public final class NpcPathfindingEngine {
                                              NpcProfile profile, BlockPos target) {
         if (level == null || npc == null || profile == null || target == null) return null;
         return findFirstStep(level, npc, profile, target, null, GoalMode.BLOCK);
+    }
+
+    /** Test-facing preview of one loaded-terrain segment toward an unloaded distant goal. */
+    public static BlockPos previewForwardWaypointForTesting(ServerLevel level,
+                                                              SmartPlayerEntity npc,
+                                                              BlockPos target) {
+        if (level == null || npc == null || target == null) return null;
+        Waypoint waypoint = findForwardWaypoint(level, npc, target);
+        return waypoint == null ? null : waypoint.position();
+    }
+
+    /** Exposes candidate rejection reasons for the real-server navigation GameTest. */
+    public static String diagnoseForwardWaypointsForTesting(ServerLevel level,
+                                                              SmartPlayerEntity npc,
+                                                              BlockPos target) {
+        if (level == null || npc == null || target == null) return "null input";
+        BlockPos origin = npc.blockPosition();
+        double dx = target.getX() - origin.getX();
+        double dz = target.getZ() - origin.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        double currentDistance = Math.sqrt(npc.position().distanceToSqr(
+                target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D));
+        StringBuilder out = new StringBuilder("origin=").append(origin)
+                .append(" dimension=").append(level.dimension().identifier())
+                .append(" length=").append(length)
+                .append(" currentDistance=").append(currentDistance);
+        if (length < 1.0D) return out.append(" too-short").toString();
+        double dirX = dx / length, dirZ = dz / length;
+        for (int radius : new int[]{8, SEARCH_HORIZONTAL - 2}) {
+            if (radius >= length || radius <= 0) continue;
+            for (int lateral : new int[]{-8, -4, 0, 4, 8}) {
+                int x = (int) Math.round(origin.getX() + dirX * radius - dirZ * lateral);
+                int z = (int) Math.round(origin.getZ() + dirZ * radius + dirX * lateral);
+                BlockPos candidate = new BlockPos(x, origin.getY(), z);
+                double candidateDistance = Math.sqrt(npc.position().distanceToSqr(
+                        x + 0.5D, candidate.getY(), z + 0.5D));
+                out.append(" [r=").append(radius).append(",l=").append(lateral)
+                        .append(",p=").append(candidate)
+                        .append(",bounds=").append(NpcDimensionPolicy.withinTravelBounds(
+                                level.dimension().identifier().toString(), x, z))
+                        .append(",loaded=").append(level.hasChunkAt(candidate))
+                        .append(",standable=").append(isStandable(level, candidate))
+                        .append(",border=").append(level.getWorldBorder().isWithinBounds(candidate))
+                        .append(",progress=").append(currentDistance - candidateDistance)
+                        .append(",feet=").append(level.getBlockState(candidate))
+                        .append(",head=").append(level.getBlockState(candidate.above()))
+                        .append(",floor=").append(level.getBlockState(candidate.below()))
+                        .append("]");
+            }
+        }
+        return out.toString();
+    }
+
+    /** Test-facing preview of the first local-A* step toward a position goal. */
+    public static RouteStep previewPositionStepForTesting(ServerLevel level,
+                                                           SmartPlayerEntity npc,
+                                                           NpcProfile profile,
+                                                           BlockPos target) {
+        if (level == null || npc == null || profile == null || target == null) return null;
+        return findFirstStep(level, npc, profile, target, null, GoalMode.POSITION);
     }
 
     /** Test-facing wrapper for the same safe placement operation used by route execution. */

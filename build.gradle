@@ -14,10 +14,14 @@ base {
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 repositories {
+    maven { url = "https://api.modrinth.com/maven" }
     mavenCentral()
 }
 
 dependencies {
+    // SmartBrainLib provides server-side sensors and behaviour scheduling for combat AI.
+    implementation "maven.modrinth:PuyPazRT:p5EJGKsb"
+
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

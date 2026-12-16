@@ -4,14 +4,21 @@ import com.mojang.serialization.JsonOps;
 import dev.shuterok.smartplayers.SmartPlayersMod;
 import dev.shuterok.smartplayers.ai.LiveNpcBrain;
 import dev.shuterok.smartplayers.ai.NpcStrategicPlanner;
+import dev.shuterok.smartplayers.ai.NpcGoalScorer;
+import dev.shuterok.smartplayers.ai.NpcTreeHarvestSession;
 import dev.shuterok.smartplayers.ai.NpcPathfindingEngine;
 import dev.shuterok.smartplayers.event.CommonEvents;
 import dev.shuterok.smartplayers.ai.NpcCombatEngagement;
 import dev.shuterok.smartplayers.ai.NpcRangedCombat;
+import dev.shuterok.smartplayers.ai.NpcCombatTactics;
+import dev.shuterok.smartplayers.ai.NpcCombatTargetScorer;
+import dev.shuterok.smartplayers.ai.NpcCombatShield;
 import dev.shuterok.smartplayers.sim.NpcHouseBuilder;
+import dev.shuterok.smartplayers.sim.NpcHouseArchitecture;
 import dev.shuterok.smartplayers.sim.NpcHomeFurnishing;
 import dev.shuterok.smartplayers.sim.NpcShearingTask;
 import dev.shuterok.smartplayers.sim.NpcRespawnManager;
+import dev.shuterok.smartplayers.sim.NpcSurvivalNeeds;
 import dev.shuterok.smartplayers.sim.NpcDimensionPolicy;
 import dev.shuterok.smartplayers.sim.NpcNetherExpedition;
 import dev.shuterok.smartplayers.market.NpcMarketplace;
@@ -62,6 +69,7 @@ import net.minecraft.world.entity.monster.Ghast;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -99,8 +107,17 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_RETALIATION =
             TEST_FUNCTIONS.register("npc_combat_retaliation", () -> ModGameTests::verifyCombatRetaliation);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_TARGET_SELECTION =
+            TEST_FUNCTIONS.register("npc_combat_multi_threat_target_selection",
+                    () -> ModGameTests::verifyCombatMultiThreatTargetSelection);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RANGED_COMBAT =
             TEST_FUNCTIONS.register("npc_ranged_combat", () -> ModGameTests::verifyRangedCombat);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RANGED_TACTICS =
+            TEST_FUNCTIONS.register("npc_ranged_combat_flanking", () -> ModGameTests::verifyRangedCombatFlanking);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PROJECTILE_EVASION =
+            TEST_FUNCTIONS.register("npc_smartbrainlib_projectile_evasion", () -> ModGameTests::verifySmartBrainProjectileEvasion);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_EXPERIENCE =
             TEST_FUNCTIONS.register("npc_combat_experience", () -> ModGameTests::verifyCombatExperience);
@@ -116,6 +133,30 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SIMULATION_SOAK =
             TEST_FUNCTIONS.register("npc_100_profile_survival_soak", () -> ModGameTests::verifySimulationSoak);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_SURVIVAL =
+            TEST_FUNCTIONS.register("npc_live_starvation_and_food_rescue",
+                    () -> ModGameTests::verifyLiveStarvationAndFoodRescue);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_BACKGROUND_EXCLUSION =
+            TEST_FUNCTIONS.register("npc_combat_excludes_background_jobs",
+                    () -> ModGameTests::verifyCombatExcludesBackgroundJobs);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NPC_PVP_RELATIONS =
+            TEST_FUNCTIONS.register("npc_pvp_respects_clans_and_retaliates",
+                    () -> ModGameTests::verifyNpcPvpRelations);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RESOURCE_TASK_RELEASE =
+            TEST_FUNCTIONS.register("npc_releases_empty_resource_tasks",
+                    () -> ModGameTests::verifyEmptyResourceTaskRelease);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SHIELD_COUNTER_WINDOW =
+            TEST_FUNCTIONS.register("npc_shield_counterattack_windows",
+                    () -> ModGameTests::verifyShieldCounterWindows);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_DEATH_COMPONENTS =
+            TEST_FUNCTIONS.register("npc_live_death_preserves_equipment_components",
+                    () -> ModGameTests::verifyLiveDeathPreservesEquipmentComponents);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DEATH_RESPAWN =
             TEST_FUNCTIONS.register("npc_death_respawn_recovery", () -> ModGameTests::verifyDeathRespawnRecovery);
@@ -141,6 +182,22 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_SCAFFOLD =
             TEST_FUNCTIONS.register("npc_navigation_places_real_scaffold",
                     () -> ModGameTests::verifyNavigationPlacesRealScaffold);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_LONG_RANGE =
+            TEST_FUNCTIONS.register("npc_navigation_reachable_waypoint",
+                    () -> ModGameTests::verifyLongRangeWaypointSelection);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_TREE_ROUTE =
+            TEST_FUNCTIONS.register("npc_live_tree_route_and_harvest",
+                    () -> ModGameTests::verifyLiveTreeRouteAndHarvest);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> TREE_SESSION_SAFETY =
+            TEST_FUNCTIONS.register("npc_tree_harvest_session_safety",
+                    () -> ModGameTests::verifyTreeHarvestSessionSafety);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> VERTICAL_RESOURCE_PROTECTION =
+            TEST_FUNCTIONS.register("npc_vertical_resource_search_and_house_protection",
+                    () -> ModGameTests::verifyVerticalResourceSearchAndTreeProtection);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FULL_INVENTORY_LOOT_OVERFLOW =
             TEST_FUNCTIONS.register("npc_full_inventory_loot_overflow", () -> ModGameTests::verifyLootOverflow);
@@ -174,6 +231,10 @@ public final class ModGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> HOUSE_BUILDER =
             TEST_FUNCTIONS.register("npc_house_builder", () -> ModGameTests::verifyHouseBuilder);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BIOME_HOUSE_ARCHITECTURE =
+            TEST_FUNCTIONS.register("npc_biome_house_architecture",
+                    () -> ModGameTests::verifyBiomeHouseArchitecture);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIVE_STARTER_HOME =
             TEST_FUNCTIONS.register("npc_live_starter_home_progression",
@@ -227,11 +288,25 @@ public final class ModGameTests {
         registerTest(event, "world_population", POPULATION, data);
         registerTest(event, "npc_entity_spawn", ENTITY, data);
         registerTest(event, "npc_combat_retaliation", COMBAT_RETALIATION, data);
+        registerTest(event, "npc_combat_multi_threat_target_selection", COMBAT_TARGET_SELECTION, data);
         registerTest(event, "npc_ranged_combat", RANGED_COMBAT, data);
+        registerTest(event, "npc_ranged_combat_flanking", RANGED_TACTICS, data);
+        registerTest(event, "npc_smartbrainlib_projectile_evasion", PROJECTILE_EVASION, data);
         registerTest(event, "npc_combat_experience", COMBAT_EXPERIENCE, data);
         registerTest(event, "command_registration", COMMANDS, data);
         registerTest(event, "saved_data_round_trip", PERSISTENCE, data);
         registerTest(event, "simulation_ticks", TICK, data);
+
+        TestData<Holder<TestEnvironmentDefinition<?>>> liveSurvivalData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
+        );
+        registerTest(event, "npc_live_starvation_and_food_rescue", LIVE_SURVIVAL, liveSurvivalData);
+        registerTest(event, "npc_combat_excludes_background_jobs", COMBAT_BACKGROUND_EXCLUSION, data);
+        registerTest(event, "npc_pvp_respects_clans_and_retaliates", NPC_PVP_RELATIONS, data);
+        registerTest(event, "npc_releases_empty_resource_tasks", RESOURCE_TASK_RELEASE, data);
+        registerTest(event, "npc_shield_counterattack_windows", SHIELD_COUNTER_WINDOW, data);
+
+        registerTest(event, "npc_live_death_preserves_equipment_components", LIVE_DEATH_COMPONENTS, data);
 
         TestData<Holder<TestEnvironmentDefinition<?>>> simulationSoakData = new TestData<>(
                 environment, Identifier.withDefaultNamespace("empty"), 12_500, 0, true
@@ -250,13 +325,23 @@ public final class ModGameTests {
         TestData<Holder<TestEnvironmentDefinition<?>>> netherBarterData = new TestData<>(
                 environment, Identifier.withDefaultNamespace("empty"), 400, 0, true
         );
+        TestData<Holder<TestEnvironmentDefinition<?>>> liveTreeRouteData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 4_000, 0, true
+        );
         registerTest(event, "npc_death_respawn_recovery", DEATH_RESPAWN, deathRespawnData);
         registerTest(event, "npc_ground_item_pickup", GROUND_PICKUP, data);
         registerTest(event, "npc_strategic_resource_retarget", STRATEGIC_RETARGET, data);
-        registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, data);
+        TestData<Holder<TestEnvironmentDefinition<?>>> navigationObstacleData = new TestData<>(
+                environment, Identifier.withDefaultNamespace("empty"), 500, 0, true
+        );
+        registerTest(event, "npc_navigation_clears_natural_obstacle", NAVIGATION_OBSTACLE, navigationObstacleData);
         registerTest(event, "npc_navigation_requires_approach_progress", NAVIGATION_PROGRESS, data);
         registerTest(event, "npc_navigation_remembers_rejected_resources", NAVIGATION_REJECTION_MEMORY, data);
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
+        registerTest(event, "npc_navigation_reachable_waypoint", NAVIGATION_LONG_RANGE, data);
+        registerTest(event, "npc_live_tree_route_and_harvest", LIVE_TREE_ROUTE, liveTreeRouteData);
+        registerTest(event, "npc_tree_harvest_session_safety", TREE_SESSION_SAFETY, data);
+        registerTest(event, "npc_vertical_resource_search_and_house_protection", VERTICAL_RESOURCE_PROTECTION, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
         registerTest(event, "npc_enchanting_material_crafting", NPC_ENCHANTING_MATERIALS, equipmentData);
@@ -268,6 +353,7 @@ public final class ModGameTests {
         registerTest(event, "npc_nether_safe_debris_descent", NETHER_DEBRIS_DESCENT, data);
         registerTest(event, "npc_rich_itemstack_inventory", RICH_INVENTORY, data);
         registerTest(event, "npc_house_builder", HOUSE_BUILDER, data);
+        registerTest(event, "npc_biome_house_architecture", BIOME_HOUSE_ARCHITECTURE, data);
         registerTest(event, "npc_live_starter_home_progression", LIVE_STARTER_HOME, data);
         registerTest(event, "npc_home_furnishing", HOME_FURNISHING, data);
         registerTest(event, "npc_shearing_for_bedding", NPC_SHEARING, data);
@@ -419,6 +505,7 @@ public final class ModGameTests {
         require(data.npcClansSeeded, "initial NPC clans were not seeded");
 
         Set<String> names = new HashSet<>();
+        Set<Integer> starterGroups = new HashSet<>();
         for (var entry : data.profiles.entrySet()) {
             NpcProfile profile = entry.getValue();
             if (profile != null && "true".equals(profile.structureSites.get("gametest_fixture"))) continue;
@@ -434,8 +521,39 @@ public final class ModGameTests {
                             && profile.z <= NpcSimulation.MAX_TRAVEL_COORD,
                     "NPC Z coordinate outside world area: " + profile.z);
             require(profile.groupId >= -1, "invalid starter-group ID");
+            if (profile.groupId >= 0) starterGroups.add(profile.groupId);
             UUID.fromString(profile.uuid);
         }
+        // Starter groups are small social circles, not one 100-NPC faction.
+        // Clans are tracked separately and never turn the whole server into one team.
+        require(starterGroups.size() >= 4,
+                "100 independent NPCs were collapsed into too few starter groups: " + starterGroups);
+        long largestStarterGroup = data.profiles.values().stream()
+                .filter(profile -> profile != null
+                        && !"true".equals(profile.structureSites.get("gametest_fixture"))
+                        && profile.groupId >= 0)
+                .collect(java.util.stream.Collectors.groupingBy(
+                        profile -> profile.groupId, java.util.stream.Collectors.counting()))
+                .values().stream().mapToLong(Long::longValue).max().orElse(0L);
+        require(largestStarterGroup <= 5L,
+                "an initial social group exceeded its intended 2-5 NPC size: largest="
+                        + largestStarterGroup + ", groups=" + starterGroups.size());
+
+        long npcClanCount = data.clans.values().stream().filter(clan -> clan.npcFounded).count();
+        long largestNpcClan = data.clans.values().stream().filter(clan -> clan.npcFounded)
+                .mapToLong(clan -> clan.npcMembers == null ? 0L : clan.npcMembers.size())
+                .max().orElse(0L);
+        long totalNpcClanMembers = data.clans.values().stream().filter(clan -> clan.npcFounded)
+                .mapToLong(clan -> clan.npcMembers == null ? 0L : clan.npcMembers.size()).sum();
+        // NPC-founded clans start as several small communities, never as a server-wide faction.
+        require(npcClanCount >= 4L,
+                "initial population has too few independent NPC clans: " + npcClanCount);
+        require(largestNpcClan <= 8L,
+                "an initial NPC clan exceeded its intended 4-8 member size: largest="
+                        + largestNpcClan + ", clans=" + npcClanCount);
+        require(totalNpcClanMembers <= 64L && totalNpcClanMembers < NpcSimulation.NPC_COUNT,
+                "initial clan membership absorbed almost the entire NPC population: members="
+                        + totalNpcClanMembers + ", total=" + NpcSimulation.NPC_COUNT);
 
         WorldBorder border = server.overworld().getWorldBorder();
         require(Math.abs(border.getSize() - WorldBoundaryWalls.WORLD_SIZE) < 0.01D,
@@ -451,6 +569,146 @@ public final class ModGameTests {
             }
         }
         helper.succeed();
+    }
+
+    private static void verifyCombatMultiThreatTargetSelection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(1440, 65, -1440);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        java.util.List<net.minecraft.world.entity.Entity> fixtures = new java.util.ArrayList<>();
+        String profileId;
+
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+                level.getChunkAt(new ChunkPos(cx, cz).getWorldPosition());
+            }
+        }
+        for (int dx = -3; dx <= 14; dx++) {
+            for (int dz = -3; dz <= 7; dz++) {
+                level.setBlock(origin.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 1, dz), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for multi-threat target selection test");
+        profileId = npc.getUUID().toString();
+        npc.initializeProfile("ThreatPickerTest", -1);
+        npc.setNoAi(true);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected multi-threat target selection NPC");
+        fixtures.add(npc);
+
+        net.minecraft.world.entity.monster.Monster nearbyIdle =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(nearbyIdle != null, "nearby idle hostile could not be created");
+        nearbyIdle.setNoAi(true);
+        nearbyIdle.setPersistenceRequired();
+        nearbyIdle.snapTo(origin.getX() + 3.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(nearbyIdle), "server rejected nearby idle hostile");
+        fixtures.add(nearbyIdle);
+
+        net.minecraft.world.entity.monster.Monster busyTarget =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(busyTarget != null, "already-engaged hostile could not be created");
+        busyTarget.setNoAi(true);
+        busyTarget.setPersistenceRequired();
+        busyTarget.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 3.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(busyTarget), "server rejected already-engaged hostile");
+        fixtures.add(busyTarget);
+
+        net.minecraft.world.entity.Mob victim = (net.minecraft.world.entity.Mob) BuiltInRegistries.ENTITY_TYPE
+                .getValue(Identifier.parse("minecraft:cow"))
+                .create(level, EntitySpawnReason.EVENT);
+        require(victim != null, "victim for busy hostile could not be created");
+        victim.setNoAi(true);
+        victim.setPersistenceRequired();
+        victim.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 5.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(victim), "server rejected busy hostile's victim");
+        fixtures.add(victim);
+        busyTarget.setTarget(victim);
+
+        net.minecraft.world.entity.monster.Monster activeAttacker =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:skeleton"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(activeAttacker != null, "active hostile attacker could not be created");
+        activeAttacker.setNoAi(true);
+        activeAttacker.setPersistenceRequired();
+        activeAttacker.snapTo(origin.getX() + 6.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(activeAttacker), "server rejected active hostile attacker");
+        fixtures.add(activeAttacker);
+        activeAttacker.setTarget(npc);
+
+        NpcProfile profile = new NpcProfile(profileId, "ThreatPickerTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+
+        require(activeAttacker.getTarget() == npc,
+                "test fixture did not establish the direct attacker relationship");
+        require(busyTarget.getTarget() == victim,
+                "test fixture did not establish the already-engaged hostile relationship");
+        require(activeAttacker.doHurtTarget(level, npc),
+                "active attacker could not deliver a real direct hit to the NPC");
+        require(npc.getLastHurtByMob() == activeAttacker,
+                "real hostile damage did not register the attacker on the NPC");
+
+        // EntitySectionStorage exposes freshly added entities to radius queries on the
+        // next world tick. Run the selector after that registration boundary.
+        helper.runAfterDelay(1, () -> {
+            try {
+                java.util.List<NpcCombatTargetScorer.Candidate<net.minecraft.world.entity.LivingEntity>> candidates =
+                        LiveNpcBrain.previewCombatCandidatesForTesting(level, npc, profile, data, null);
+                var activeCandidate = candidates.stream()
+                        .filter(candidate -> candidate.target() == activeAttacker)
+                        .findFirst().orElse(null);
+                require(activeCandidate != null && activeCandidate.attackingNpc(),
+                        "combat scan did not classify the mob that just hit the NPC; candidates="
+                                + candidates + ", attackerTarget=" + activeAttacker.getTarget()
+                                + ", lastHurtBy=" + npc.getLastHurtByMob()
+                                + ", mobs=" + level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
+                                        npc.getBoundingBox().inflate(16.0D), net.minecraft.world.entity.Mob::isAlive).size());
+
+                net.minecraft.world.entity.LivingEntity selectedWithoutIncumbent =
+                        LiveNpcBrain.previewBestCombatTargetForTesting(level, npc, profile, data, null);
+                require(selectedWithoutIncumbent == activeAttacker,
+                        "NPC chose a nearby idle mob instead of the farther enemy already attacking it; selected="
+                                + (selectedWithoutIncumbent == null ? "none"
+                                        : selectedWithoutIncumbent.getName().getString())
+                                + ", candidates=" + candidates);
+
+                npc.setTarget(nearbyIdle);
+                net.minecraft.world.entity.LivingEntity selectedWithIncumbent =
+                        LiveNpcBrain.previewBestCombatTargetForTesting(level, npc, profile, data, nearbyIdle);
+                require(selectedWithIncumbent == activeAttacker,
+                        "direct attacker did not override the NPC's low-urgency incumbent target");
+                require(selectedWithIncumbent != busyTarget,
+                        "NPC stole a hostile mob already fighting another entity");
+                helper.succeed();
+            } finally {
+                for (net.minecraft.world.entity.Entity fixture : fixtures) {
+                    if (fixture.isAlive()) fixture.discard();
+                }
+                data.profiles.remove(profile.uuid);
+                data.changed();
+                for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                    for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                        level.setChunkForced(cx, cz, false);
+                    }
+                }
+            }
+        });
     }
 
     private static void verifyCombatRetaliation(GameTestHelper helper) {
@@ -574,6 +832,168 @@ public final class ModGameTests {
         });
     }
 
+    private static void verifySmartBrainProjectileEvasion(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(420, 65, -420);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+                level.getChunkAt(new ChunkPos(cx, cz).getWorldPosition());
+            }
+        }
+        for (int dx = -8; dx <= 22; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                level.setBlock(origin.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(origin.offset(dx, 1, dz), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        String npcId = UUID.randomUUID().toString();
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for SmartBrainLib projectile-evasion test");
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("ProjectileEvasionTest", -1);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(npc.getBrain() instanceof net.tslat.smartbrainlib.api.internal.SmartBrain,
+                "SmartPlayerEntity did not receive a SmartBrainLib brain");
+        net.tslat.smartbrainlib.api.internal.SmartBrain<?> smartBrain =
+                (net.tslat.smartbrainlib.api.internal.SmartBrain<?>)npc.getBrain();
+        require(smartBrain.getSensors().sensorTypes().contains(
+                        net.tslat.smartbrainlib.registry.SBLSensors.INCOMING_PROJECTILES.get()),
+                "SmartBrainLib brain does not contain its incoming-projectile sensor");
+        require(level.addFreshEntity(npc), "server rejected projectile-evasion NPC");
+
+        net.minecraft.world.entity.monster.Monster shooter =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:skeleton"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(shooter != null, "skeleton shooter could not be created for projectile-evasion test");
+        shooter.setNoAi(true);
+        shooter.setPersistenceRequired();
+        shooter.snapTo(origin.getX() + 20.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(shooter), "server rejected projectile-evasion shooter");
+
+        Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
+        arrow.setPos(origin.getX() + 14.5D, origin.getY() + 1.35D, origin.getZ() + 0.5D);
+        arrow.setOwner(shooter);
+        arrow.setNoGravity(true);
+        arrow.setDeltaMovement(-1.0D, 0.0D, 0.0D);
+        require(level.addFreshEntity(arrow), "server rejected incoming test projectile");
+
+        NpcProfile profile = new NpcProfile(npcId, "ProjectileEvasionTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.hunger = 100;
+        profile.health = 20;
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+        float startingHealth = npc.getHealth();
+        helper.runAfterDelay(1, () -> pollSmartBrainProjectileEvasion(
+                helper, level, npc, shooter, arrow, profile, startingHealth,
+                minChunkX, maxChunkX, minChunkZ, maxChunkZ, 35));
+    }
+
+    private static void pollSmartBrainProjectileEvasion(GameTestHelper helper, ServerLevel level,
+                                                        SmartPlayerEntity npc,
+                                                        net.minecraft.world.entity.monster.Monster shooter,
+                                                        Arrow arrow, NpcProfile profile, float startingHealth,
+                                                        int minChunkX, int maxChunkX,
+                                                        int minChunkZ, int maxChunkZ,
+                                                        int ticksRemaining) {
+        try {
+            // GameTest's distant fixture chunks do not always tick custom MISC entities;
+            // drive the registered SBL brain explicitly so this tests its sensor/behaviour,
+            // not the test world's entity-ticking ticket implementation.
+            @SuppressWarnings("unchecked")
+            net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity> smartBrain =
+                    (net.tslat.smartbrainlib.api.internal.SmartBrain<SmartPlayerEntity>)npc.getBrain();
+            for (Object sensor : smartBrain.getSensors()) {
+                ((net.tslat.smartbrainlib.api.core.sensor.ExtendedSensor)sensor).tick(level, npc);
+            }
+            dev.shuterok.smartplayers.ai.NpcProjectileEvasionBehaviour.runReflex(npc);
+
+            if (profile.lastAction != null && profile.lastAction.startsWith("dodging incoming projectile")) {
+                BlockPos dodge = npc.getPathfindingGoal();
+                require(dodge != null, "SBL detected the projectile but the NPC did not choose an evasive route");
+                require(Math.abs(dodge.getZ() - npc.blockPosition().getZ()) >= 1,
+                        "NPC chose a route that did not move laterally away from the arrow line: " + dodge);
+                helper.runAfterDelay(16, () -> {
+                    try {
+                        require(npc.getHealth() >= startingHealth,
+                                "NPC took damage despite the projectile-evasion route: "
+                                        + npc.getHealth() + "/" + startingHealth);
+                        boolean reachedDodgePoint = npc.distanceToSqr(
+                                dodge.getX() + 0.5D, dodge.getY(), dodge.getZ() + 0.5D) <= 6.25D;
+                        double lateralDisplacement = Math.abs(npc.getZ() - (profile.z + 0.5D));
+                        boolean madeLateralProgress = lateralDisplacement >= 0.75D
+                                && dodge.equals(npc.getPathfindingGoal());
+                        boolean stillFollowingDodge = dodge.equals(npc.getPathfindingGoal())
+                                && npc.getNavigation().getPath() != null
+                                && !npc.getNavigation().isDone();
+                        require(reachedDodgePoint || madeLateralProgress || stillFollowingDodge,
+                                "NPC abandoned its evasive route before reaching safety: action="
+                                        + profile.lastAction + ", position=" + npc.position()
+                                        + ", lateralDisplacement=" + lateralDisplacement
+                                        + ", dodge=" + dodge + ", pathGoal=" + npc.getPathfindingGoal());
+                        npc.discard();
+                        shooter.discard();
+                        if (arrow.isAlive()) arrow.discard();
+                        SmartPlayersSavedData.get(level.getServer()).profiles.remove(profile.uuid);
+                        SmartPlayersSavedData.get(level.getServer()).changed();
+                        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                                level.setChunkForced(cx, cz, false);
+                            }
+                        }
+                        helper.succeed();
+                    } catch (RuntimeException exception) {
+                        npc.discard();
+                        shooter.discard();
+                        if (arrow.isAlive()) arrow.discard();
+                        SmartPlayersSavedData.get(level.getServer()).profiles.remove(profile.uuid);
+                        SmartPlayersSavedData.get(level.getServer()).changed();
+                        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                                level.setChunkForced(cx, cz, false);
+                            }
+                        }
+                        throw exception;
+                    }
+                });
+                return;
+            }
+            if (ticksRemaining <= 0) {
+                throw new IllegalStateException("SmartBrainLib did not trigger projectile evasion; action="
+                        + profile.lastAction + ", pathGoal=" + npc.getPathfindingGoal()
+                        + ", brain=" + npc.getBrain().getClass().getName()
+                        + ", incomingMemory=" + npc.getBrain().getMemory(
+                                net.tslat.smartbrainlib.registry.SBLMemoryTypes.INCOMING_PROJECTILES.get()).isPresent()
+                        + ", arrowAlive=" + arrow.isAlive());
+            }
+            helper.runAfterDelay(1, () -> pollSmartBrainProjectileEvasion(
+                    helper, level, npc, shooter, arrow, profile, startingHealth,
+                    minChunkX, maxChunkX, minChunkZ, maxChunkZ, ticksRemaining - 1));
+        } catch (RuntimeException exception) {
+            npc.discard();
+            shooter.discard();
+            if (arrow.isAlive()) arrow.discard();
+            SmartPlayersSavedData.get(level.getServer()).profiles.remove(profile.uuid);
+            SmartPlayersSavedData.get(level.getServer()).changed();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+            throw exception;
+        }
+    }
+
     private static void verifyCombatExperience(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
@@ -617,6 +1037,125 @@ public final class ModGameTests {
                 "accumulated mob kill XP did not advance the NPC to level one");
         npc.discard();
         helper.succeed();
+    }
+
+    private static void verifyRangedCombatFlanking(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        // Keep this larger pathfinding arena far from the ranged-projectile fixture
+        // at (700,700), so concurrent GameTests never force/unforce the same chunks.
+        BlockPos origin = new BlockPos(-700, 65, -700);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        for (int x = origin.getX() - 15; x <= origin.getX() + 15; x++) {
+            for (int z = origin.getZ() - 15; z <= origin.getZ() + 15; z++) {
+                level.setBlock(new BlockPos(x, origin.getY() - 1, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, origin.getY(), z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, origin.getY() + 1, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for ranged flanking test");
+        String npcId = UUID.randomUUID().toString();
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("FlankingArcherTest", -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+        require(level.addFreshEntity(npc), "server rejected ranged flanking NPC");
+
+        net.minecraft.world.entity.monster.Monster target =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(target != null && target instanceof net.minecraft.world.entity.monster.Enemy,
+                "hostile target could not be created for ranged flanking test");
+        target.setNoAi(true);
+        target.snapTo(origin.getX() + 6.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(target), "server rejected ranged flanking target");
+        npc.setTarget(target);
+
+        NpcProfile profile = new NpcProfile(npcId, "FlankingArcherTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.health = 20;
+        require(profile.addStack(new ItemStack(Items.BOW), level.registryAccess()) == 1,
+                "ranged flanking NPC could not store its real bow");
+        profile.addItem("minecraft:arrow", 8);
+        require(NpcRangedCombat.hasUsableBow(level, profile),
+                "ranged flanking NPC does not expose a valid personal bow and arrow loadout");
+
+        require(npc.hasLineOfSight(target), "ranged flanking fixture has no clear line of sight");
+        BlockPos candidate = NpcCombatTactics.previewRangedPosition(level, npc, profile, target);
+        require(candidate != null && level.hasChunkAt(candidate)
+                        && level.getWorldBorder().isWithinBounds(candidate),
+                "personal ranged tactic did not select a loaded in-bounds flank position: " + candidate);
+        double candidateRange = Math.sqrt(candidate.distToCenterSqr(
+                target.getX(), target.getY(), target.getZ()));
+        require(candidateRange >= 6.0D && candidateRange <= 17.0D,
+                "archer selected an unsafe or excessive firing distance: " + candidateRange
+                        + ", candidate=" + candidate);
+
+        helper.runAfterDelay(1, () -> pollRangedCombatFlanking(
+                helper, level, npc, target, profile, candidate, minChunkX, maxChunkX,
+                minChunkZ, maxChunkZ, 80));
+    }
+
+    private static void pollRangedCombatFlanking(GameTestHelper helper, ServerLevel level,
+                                                 SmartPlayerEntity npc,
+                                                 net.minecraft.world.entity.LivingEntity target,
+                                                 NpcProfile profile, BlockPos candidate,
+                                                 int minChunkX, int maxChunkX,
+                                                 int minChunkZ, int maxChunkZ,
+                                                 int ticksRemaining) {
+        try {
+            boolean repositioning = NpcCombatTactics.maintainRangedSpacing(
+                    level, npc, profile, target, level.getGameTime());
+            if (repositioning && candidate.equals(npc.getPathfindingGoal())) {
+                require(profile.lastAction.contains("flanking"),
+                        "NPC did not record its tactical reposition action: " + profile.lastAction);
+                require(NpcCombatTactics.maintainRangedSpacing(
+                                level, npc, profile, target, level.getGameTime() + 10L),
+                        "NPC abandoned its active flank before the reposition interval elapsed");
+                require(candidate.equals(npc.getPathfindingGoal()),
+                        "NPC changed its flank every brain tick instead of respecting the tactical cooldown");
+                npc.getNavigation().stop();
+                npc.discard();
+                target.discard();
+                for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                    for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                        level.setChunkForced(cx, cz, false);
+                    }
+                }
+                helper.succeed();
+                return;
+            }
+            if (ticksRemaining <= 0) {
+                throw new IllegalStateException("NPC did not start its reachable ranged flank route; "
+                        + "candidate=" + candidate + ", pathGoal=" + npc.getPathfindingGoal()
+                        + ", action=" + profile.lastAction + ", hasLineOfSight=" + npc.hasLineOfSight(target));
+            }
+            helper.runAfterDelay(1, () -> pollRangedCombatFlanking(
+                    helper, level, npc, target, profile, candidate, minChunkX, maxChunkX,
+                    minChunkZ, maxChunkZ, ticksRemaining - 1));
+        } catch (RuntimeException exception) {
+            npc.getNavigation().stop();
+            npc.discard();
+            target.discard();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+            throw exception;
+        }
     }
 
     private static void verifyRangedCombat(GameTestHelper helper) {
@@ -832,6 +1371,12 @@ public final class ModGameTests {
         require(npc != null, "could not create navigation-progress NPC");
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         BlockPos waypoint = origin.offset(10, 0, 0);
+        BlockPos finalGoal = origin.offset(80, 0, 0);
+        npc.setPathfindingGoal(finalGoal);
+        npc.setNavigationWatchTarget(waypoint);
+        require(finalGoal.equals(npc.getPathfindingGoal())
+                        && waypoint.equals(npc.getNavigationWatchTarget()),
+                "segment watchdog target overwrote the NPC's final objective");
 
         require(!npc.isNavigationStuck(waypoint, 0L),
                 "fresh navigation target was immediately considered stuck");
@@ -973,47 +1518,139 @@ public final class ModGameTests {
                         + ", targetAdjacentStandable=" + level.getBlockState(log.west())
                         + ", wall=" + level.getBlockState(origin.offset(2, 1, 1)));
 
-        for (int attempt = 0; attempt < 8
-                && (!level.getBlockState(lowerLeaves).isAir()
-                || !level.getBlockState(upperLeaves).isAir()); attempt++) {
-            NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
-        }
-        require(level.getBlockState(lowerLeaves).isAir()
-                        && level.getBlockState(upperLeaves).isAir(),
-                "NPC route recovery did not clear the corridor leaves; lower="
-                        + level.getBlockState(lowerLeaves) + ", upper="
-                        + level.getBlockState(upperLeaves));
+        helper.runAfterDelay(1, () -> pollNavigationCorridor(
+                helper, level, data, npc, profile, log, lowerLeaves, upperLeaves,
+                approachLowerLeaves, approachUpperLeaves, origin, 180));
+    }
 
-        // Simulate reaching the cleared intermediate cell. The next A* step must
-        // explicitly clear the foliage occupying the only final standing position.
-        npc.getNavigation().stop();
-        npc.snapTo(origin.getX() + 2.5D, floorY + 1.0D, origin.getZ() + 0.5D, 0.0F, 0.0F);
-        NpcPathfindingEngine.RouteStep finalApproach =
-                NpcPathfindingEngine.previewNextStep(level, npc, profile, log);
-        require(finalApproach != null && finalApproach.action() == NpcPathfindingEngine.Action.BREAK
-                        && (approachLowerLeaves.equals(finalApproach.blockTarget())
-                        || approachUpperLeaves.equals(finalApproach.blockTarget())),
-                "A* could not plan to clear foliage at the final tree approach; step=" + finalApproach
-                        + ", lower=" + level.getBlockState(approachLowerLeaves)
-                        + ", upper=" + level.getBlockState(approachUpperLeaves));
-
-        for (int attempt = 0; attempt < 8
-                && (!level.getBlockState(approachLowerLeaves).isAir()
-                || !level.getBlockState(approachUpperLeaves).isAir()); attempt++) {
-            NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
+    /**
+     * Executes one real navigation work slice per world tick. The old synchronous
+     * loop could spend all its calls in the shared per-tick A* budget and never
+     * advance the multi-tick leaf-breaking action.
+     */
+    private static void pollNavigationCorridor(GameTestHelper helper, ServerLevel level,
+                                               SmartPlayersSavedData data, SmartPlayerEntity npc,
+                                               NpcProfile profile, BlockPos log,
+                                               BlockPos lowerLeaves, BlockPos upperLeaves,
+                                               BlockPos approachLowerLeaves, BlockPos approachUpperLeaves,
+                                               BlockPos origin, int ticksRemaining) {
+        if (level.getBlockState(lowerLeaves).isAir() && level.getBlockState(upperLeaves).isAir()) {
+            npc.getNavigation().stop();
+            npc.snapTo(origin.getX() + 2.5D, origin.getY() + 1.0D,
+                    origin.getZ() + 0.5D, 0.0F, 0.0F);
+            NpcPathfindingEngine.RouteStep finalApproach =
+                    NpcPathfindingEngine.previewNextStep(level, npc, profile, log);
+            require(finalApproach != null && finalApproach.action() == NpcPathfindingEngine.Action.BREAK
+                            && (approachLowerLeaves.equals(finalApproach.blockTarget())
+                            || approachUpperLeaves.equals(finalApproach.blockTarget())),
+                    "A* could not plan to clear foliage at the final tree approach; step=" + finalApproach
+                            + ", lower=" + level.getBlockState(approachLowerLeaves)
+                            + ", upper=" + level.getBlockState(approachUpperLeaves));
+            helper.runAfterDelay(1, () -> pollNavigationFinalApproach(
+                    helper, level, data, npc, profile, log, approachLowerLeaves,
+                    approachUpperLeaves, origin, ticksRemaining));
+            return;
         }
-        require(level.getBlockState(approachLowerLeaves).isAir()
-                        && level.getBlockState(approachUpperLeaves).isAir(),
-                "NPC did not clear foliage at the final tree approach; lower="
-                        + level.getBlockState(approachLowerLeaves) + ", upper="
-                        + level.getBlockState(approachUpperLeaves));
-        require(level.getBlockState(log).is(Blocks.OAK_LOG),
-                "route recovery destroyed the actual resource target");
-        require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
-                "route recovery damaged a tracked player-built corridor wall");
+
+        if (ticksRemaining <= 0) {
+            throw new IllegalStateException("NPC route recovery timed out while clearing corridor leaves; lower="
+                    + level.getBlockState(lowerLeaves) + ", upper=" + level.getBlockState(upperLeaves)
+                    + ", lastAction=" + profile.lastAction);
+        }
+        NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
+        helper.runAfterDelay(1, () -> pollNavigationCorridor(
+                helper, level, data, npc, profile, log, lowerLeaves, upperLeaves,
+                approachLowerLeaves, approachUpperLeaves, origin, ticksRemaining - 1));
+    }
+
+    private static void pollNavigationFinalApproach(GameTestHelper helper, ServerLevel level,
+                                                    SmartPlayersSavedData data, SmartPlayerEntity npc,
+                                                    NpcProfile profile, BlockPos log,
+                                                    BlockPos approachLowerLeaves, BlockPos approachUpperLeaves,
+                                                    BlockPos origin, int ticksRemaining) {
+        if (level.getBlockState(approachLowerLeaves).isAir()
+                && level.getBlockState(approachUpperLeaves).isAir()) {
+            require(level.getBlockState(log).is(Blocks.OAK_LOG),
+                    "route recovery destroyed the actual resource target");
+            require(level.getBlockState(origin.offset(2, 1, 1)).is(Blocks.STONE),
+                    "route recovery damaged a tracked player-built corridor wall");
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            helper.succeed();
+            return;
+        }
+        if (ticksRemaining <= 0) {
+            throw new IllegalStateException("NPC route recovery timed out at the final tree approach; lower="
+                    + level.getBlockState(approachLowerLeaves) + ", upper="
+                    + level.getBlockState(approachUpperLeaves) + ", lastAction=" + profile.lastAction);
+        }
+        NpcPathfindingEngine.navigateToBlock(level, npc, profile, log, 1.0D);
+        helper.runAfterDelay(1, () -> pollNavigationFinalApproach(
+                helper, level, data, npc, profile, log, approachLowerLeaves,
+                approachUpperLeaves, origin, ticksRemaining - 1));
+    }
+
+    private static void verifyLongRangeWaypointSelection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+
+        // Keep the entire fixture and all candidate waypoints inside one already-loaded
+        // chunk. The final destination is deliberately far away and must remain unloaded.
+        BlockPos origin = new BlockPos(593, 65, 593);
+        level.getChunkAt(origin);
+        for (int x = 593; x <= 607; x++) {
+            for (int z = 593; z <= 597; z++) {
+                level.setBlock(new BlockPos(x, 64, z), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 65, z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 66, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create long-range navigation NPC");
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+        require(level.addFreshEntity(npc), "server rejected long-range navigation NPC");
+
+        BlockPos distantGoal = origin.offset(320, 0, 0);
+        require(!level.hasChunkAt(distantGoal),
+                "long-range test destination unexpectedly started in a loaded chunk");
+
+        BlockPos waypoint = NpcPathfindingEngine.previewForwardWaypointForTesting(
+                level, npc, distantGoal);
+        StringBuilder candidateDiagnostics = new StringBuilder();
+        for (int dx : new int[]{8, 14}) {
+            BlockPos candidate = origin.offset(dx, 0, 0);
+            var candidatePath = npc.getNavigation().createPath(candidate, 0);
+            candidateDiagnostics.append(" candidate=").append(candidate)
+                    .append(" loaded=").append(level.hasChunkAt(candidate))
+                    .append(" feet=").append(level.getBlockState(candidate))
+                    .append(" floor=").append(level.getBlockState(candidate.below()))
+                    .append(" border=").append(level.getWorldBorder().isWithinBounds(candidate))
+                    .append(" path=").append(candidatePath == null ? "null"
+                            : "nodes=" + candidatePath.getNodeCount() + ",reachable=" + candidatePath.canReach());
+        }
+        require(waypoint != null,
+                "planner did not find a reachable intermediate waypoint in loaded terrain;"
+                        + candidateDiagnostics + " "
+                        + NpcPathfindingEngine.diagnoseForwardWaypointsForTesting(
+                                level, npc, distantGoal));
+        NpcProfile profile = new NpcProfile("00000000-0000-0000-0000-000000000783",
+                "Waypoint Test", -1, origin.getX(), origin.getY(), origin.getZ());
+        NpcPathfindingEngine.RouteStep firstLocalStep =
+                NpcPathfindingEngine.previewPositionStepForTesting(level, npc, profile, waypoint);
+        require(firstLocalStep != null,
+                "local A* could not start a route to the selected waypoint; waypoint=" + waypoint
+                        + ", diagnostics=" + NpcPathfindingEngine.diagnoseForwardWaypointsForTesting(
+                                level, npc, distantGoal));
+        require(level.hasChunkAt(waypoint),
+                "planner selected a waypoint in an unloaded chunk");
+        require(Math.sqrt(waypoint.distSqr(origin)) < Math.sqrt(distantGoal.distSqr(origin)),
+                "intermediate waypoint did not move toward the final destination");
+        require(!level.hasChunkAt(distantGoal),
+                "waypoint planning force-loaded the final destination chunk");
+
         npc.discard();
-        data.profiles.remove(profile.uuid);
-        data.changed();
         helper.succeed();
     }
 
@@ -2229,21 +2866,259 @@ public final class ModGameTests {
         require(profile.homeTier == 1 && profile.homeBuilt && !profile.virtualHomePending,
                 "starter-hut progression was not committed to the profile");
         require(profile.totalLogs() == 0, "starter hut did not consume its material budget");
+        String woodStyle = profile.homeStyle == null || profile.homeStyle.isBlank()
+                ? "oak" : profile.homeStyle;
+        Block expectedPlanks = BuiltInRegistries.BLOCK.getValue(
+                Identifier.parse("minecraft:" + woodStyle + "_planks"));
+        Block expectedLog = BuiltInRegistries.BLOCK.getValue(Identifier.parse(
+                "minecraft:" + woodStyle + (woodStyle.equals("crimson") || woodStyle.equals("warped")
+                        ? "_stem" : "_log")));
+        Block expectedDoor = BuiltInRegistries.BLOCK.getValue(
+                Identifier.parse("minecraft:" + woodStyle + "_door"));
+        NpcHouseArchitecture.Style architecture = NpcHouseArchitecture.byId(profile.homeArchitecture);
         require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY,
-                        profile.homeZ)).is(Blocks.OAK_PLANKS),
-                "house interior floor was not placed");
+                        profile.homeZ)).is(expectedPlanks),
+                "house interior floor was not placed in its saved wood palette");
         require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 1,
-                        profile.homeZ + 2)).is(Blocks.OAK_DOOR),
-                "starter hut is missing its entrance door");
-        require(level.getBlockState(new BlockPos(profile.homeX, profile.homeY + 3,
-                        profile.homeZ + 2)).is(Blocks.OAK_STAIRS),
-                "starter hut is missing a pitched stair roof");
+                        profile.homeZ + 2)).is(expectedDoor),
+                "starter hut is missing its biome-palette entrance door: " + profile.homeStyle);
+
+        if (architecture.roof() == NpcHouseArchitecture.Roof.FLAT_PARAPET) {
+            Block roofMaterial = architecture.roofBlock().isBlank() ? expectedPlanks
+                    : BuiltInRegistries.BLOCK.getValue(Identifier.parse(architecture.roofBlock()));
+            Block parapetMaterial = BuiltInRegistries.BLOCK.getValue(
+                    Identifier.parse(architecture.accentBlock()));
+            for (int dx = -3; dx <= 3; dx++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    BlockState deck = level.getBlockState(
+                            new BlockPos(profile.homeX + dx, profile.homeY + 3, profile.homeZ + dz));
+                    require(deck.is(roofMaterial),
+                            "flat roof deck/eave has a hole or wrong block at x=" + dx + ", z=" + dz
+                                    + ", state=" + deck + ", architecture=" + architecture.id());
+                    boolean edge = Math.abs(dx) == 3 || Math.abs(dz) == 3;
+                    BlockState parapet = level.getBlockState(
+                            new BlockPos(profile.homeX + dx, profile.homeY + 4, profile.homeZ + dz));
+                    require(edge ? parapet.is(parapetMaterial) : parapet.isAir(),
+                            "flat roof parapet is incomplete or protrudes inside at x=" + dx
+                                    + ", z=" + dz + ", state=" + parapet);
+                }
+            }
+        } else {
+            // Check every roof cell and both triangular gable faces, not one sample block.
+            for (int roofZ = -2; roofZ <= 2; roofZ++) {
+                int roofY = profile.homeY + 3 + 2 - Math.abs(roofZ);
+                for (int roofX = -2; roofX <= 2; roofX++) {
+                    BlockState roofCell = level.getBlockState(
+                            new BlockPos(profile.homeX + roofX, roofY, profile.homeZ + roofZ));
+                    require(!roofCell.isAir(),
+                            "starter hut has a roof hole at local x=" + roofX
+                                    + ", z=" + roofZ + ", y=" + roofY);
+                    if (roofZ < 0) {
+                        require(roofCell.is(BuiltInRegistries.BLOCK.getValue(
+                                        Identifier.parse("minecraft:" + woodStyle + "_stairs")))
+                                        && roofCell.getValue(net.minecraft.world.level.block.StairBlock.FACING)
+                                                == net.minecraft.core.Direction.SOUTH,
+                                "north roof slope must face uphill toward the south ridge; state=" + roofCell);
+                    } else if (roofZ > 0) {
+                        require(roofCell.is(BuiltInRegistries.BLOCK.getValue(
+                                        Identifier.parse("minecraft:" + woodStyle + "_stairs")))
+                                        && roofCell.getValue(net.minecraft.world.level.block.StairBlock.FACING)
+                                                == net.minecraft.core.Direction.NORTH,
+                                "south roof slope must face uphill toward the north ridge; state=" + roofCell);
+                    } else {
+                        require(roofCell.is(expectedPlanks),
+                                "roof ridge must be a solid block of the saved timber palette");
+                    }
+                }
+            }
+            for (int endX : new int[]{-2, 2}) {
+                for (int roofZ = -2; roofZ <= 2; roofZ++) {
+                    int roofY = profile.homeY + 3 + 2 - Math.abs(roofZ);
+                    for (int roofYCheck = profile.homeY + 3; roofYCheck < roofY; roofYCheck++) {
+                        require(!level.getBlockState(new BlockPos(profile.homeX + endX,
+                                        roofYCheck, profile.homeZ + roofZ)).isAir(),
+                                "starter hut has an open gable at local x=" + endX
+                                        + ", z=" + roofZ + ", y=" + roofYCheck);
+                    }
+                }
+            }
+            BlockState eave = level.getBlockState(
+                    new BlockPos(profile.homeX + 3, profile.homeY + 3, profile.homeZ + 3));
+            require(eave.is(BuiltInRegistries.BLOCK.getValue(
+                            Identifier.parse("minecraft:" + woodStyle + "_stairs"))),
+                    "starter hut is missing its continuous corner roof overhang: " + eave);
+        }
         require(level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
-                        profile.homeZ)).is(Blocks.OAK_LOG)
+                        profile.homeZ)).is(expectedLog)
                         || level.getBlockState(new BlockPos(profile.homeX + 2, profile.homeY + 1,
-                                profile.homeZ)).is(Blocks.OAK_PLANKS),
+                                profile.homeZ)).is(expectedPlanks),
                 "starter hut is missing an exterior wall/corner support");
         helper.succeed();
+    }
+
+    /**
+     * Builds real biome-specific houses and a facility in a loaded NeoForge world.
+     * This guards against missing registry blocks, roof gaps, wrong stair directions,
+     * and accidentally blocked entrances in the actual placement pipeline.
+     */
+    private static void verifyBiomeHouseArchitecture(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos first = new BlockPos(-700, 64, 700);
+        String[][] cases = {
+                {"minecraft:plains", "oak", "1"},
+                {"minecraft:desert", "oak", "2"},
+                {"minecraft:badlands", "oak", "3"},
+                {"minecraft:old_growth_pine_taiga", "spruce", "2"},
+                {"minecraft:mangrove_swamp", "mangrove", "3"},
+                {"minecraft:cherry_grove", "cherry", "4"}
+        };
+
+        int minChunkX = (first.getX() - 10) >> 4;
+        int maxChunkX = (first.getX() + 14 * (cases.length - 1) + 10) >> 4;
+        int minChunkZ = (first.getZ() - 10) >> 4;
+        int maxChunkZ = (first.getZ() + 46) >> 4;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        level.getChunkAt(first);
+
+        try {
+            for (int index = 0; index < cases.length; index++) {
+                int centerX = first.getX() + index * 14;
+                BlockPos site = new BlockPos(centerX, first.getY(), first.getZ());
+                String biome = cases[index][0];
+                String wood = cases[index][1];
+                int tier = Integer.parseInt(cases[index][2]);
+                int radius = switch (tier) { case 1 -> 2; case 2 -> 3; case 3 -> 4; default -> 5; };
+                int wallHeight = switch (tier) { case 1, 2 -> 2; case 3 -> 3; default -> 4; };
+                prepareConstructionPlot(level, site, radius + 1, 18);
+
+                NpcHouseArchitecture.Style style = NpcHouseArchitecture.forBiome(biome);
+                NpcProfile profile = new NpcProfile(
+                        "00000000-0000-0000-0000-0000000008" + (10 + index),
+                        "Biome Builder " + index, -1, centerX, site.getY() + 1, site.getZ());
+                profile.homeArchitecture = style.id();
+
+                NpcConstructionManager.begin(profile, NpcConstructionManager.HOUSE,
+                        Integer.toString(tier), site, tier, wood, "cobblestone", true);
+                boolean completed = false;
+                for (int tick = 0; tick < 600 && !completed; tick++) {
+                    completed = NpcConstructionManager.advance(level, profile);
+                }
+                require(completed,
+                        "biome house did not finish: biome=" + biome + ", architecture=" + style.id()
+                                + ", phase=" + profile.constructionPhase
+                                + ", progress=" + profile.constructionProgress
+                                + ", action=" + profile.lastAction);
+
+                Block expectedDoor = BuiltInRegistries.BLOCK.getValue(
+                        Identifier.parse("minecraft:" + wood + "_door"));
+                require(level.getBlockState(site.offset(0, 1, radius)).is(expectedDoor)
+                                && level.getBlockState(site.offset(0, 2, radius)).is(expectedDoor),
+                        "biome house entrance is missing or incomplete: " + style.id()
+                                + ", expected=" + expectedDoor
+                                + ", actual=" + level.getBlockState(site.offset(0, 1, radius)));
+                if (tier >= 2) {
+                    require(level.getBlockState(site.offset(0, wallHeight + 1, radius + 1)).is(Blocks.OAK_PLANKS)
+                                    || level.getBlockState(site.offset(0, wallHeight + 1, radius + 1))
+                                            .is(BuiltInRegistries.BLOCK.getValue(Identifier.parse(
+                                                    "minecraft:" + wood + "_planks"))),
+                            "porch canopy is missing above the entrance: " + style.id());
+                    require(level.getBlockState(site.offset(0, 1, radius + 1)).isAir()
+                                    && level.getBlockState(site.offset(0, 2, radius + 1)).isAir(),
+                            "porch blocks the NPC's two-block-tall entrance path: " + style.id());
+                }
+
+                Block expectedWindow = BuiltInRegistries.BLOCK.getValue(
+                        Identifier.parse(style.windowPane()));
+                require(!expectedWindow.defaultBlockState().isAir()
+                                && level.getBlockState(site.offset(radius, 2, 0)).is(expectedWindow),
+                        "biome house is missing its themed glass window: " + style.id()
+                                + ", expected=" + style.windowPane()
+                                + ", actual=" + level.getBlockState(site.offset(radius, 2, 0)));
+
+                if (style.roof() == NpcHouseArchitecture.Roof.FLAT_PARAPET) {
+                    String roofId = style.roofBlock().isBlank()
+                            ? "minecraft:" + wood + "_planks" : style.roofBlock();
+                    Block expectedRoof = BuiltInRegistries.BLOCK.getValue(Identifier.parse(roofId));
+                    Block expectedAccent = BuiltInRegistries.BLOCK.getValue(Identifier.parse(style.accentBlock()));
+                    require(!expectedRoof.defaultBlockState().isAir()
+                                    && level.getBlockState(site.offset(0, wallHeight + 1, 0)).is(expectedRoof),
+                            "flat roof deck is missing its biome material: " + style.id()
+                                    + ", expected=" + roofId
+                                    + ", actual=" + level.getBlockState(site.offset(0, wallHeight + 1, 0)));
+                    require(!expectedAccent.defaultBlockState().isAir()
+                                    && level.getBlockState(site.offset(radius + 1, wallHeight + 2, 0)).is(expectedAccent),
+                            "flat roof parapet is incomplete: " + style.id());
+                    require(level.getBlockState(site.offset(radius + 1, wallHeight + 1, radius + 1))
+                                    .is(expectedRoof),
+                            "flat roof is missing its corner eave: " + style.id());
+                } else {
+                    Block expectedStairs = BuiltInRegistries.BLOCK.getValue(
+                            Identifier.parse("minecraft:" + wood + "_stairs"));
+                    int slopeZ = -2;
+                    int slopeY = wallHeight + 1 + radius - Math.abs(slopeZ);
+                    BlockState northSlope = level.getBlockState(site.offset(0, slopeY, slopeZ));
+                    require(!expectedStairs.defaultBlockState().isAir()
+                                    && northSlope.is(expectedStairs)
+                                    && northSlope.getValue(net.minecraft.world.level.block.StairBlock.FACING)
+                                            == net.minecraft.core.Direction.SOUTH,
+                            "pitched roof stair faces away from the ridge: " + style.id()
+                                    + ", tier=" + tier + ", state=" + northSlope);
+                    BlockState eave = level.getBlockState(site.offset(radius + 1, wallHeight + 1, radius + 1));
+                    require(eave.is(expectedStairs),
+                            "pitched roof is missing its continuous corner overhang: " + style.id()
+                                    + ", tier=" + tier + ", state=" + eave);
+                    require(!level.getBlockState(site.offset(radius, wallHeight + 1, 0)).isAir(),
+                            "pitched roof gable end is open: " + style.id());
+                }
+            }
+
+            // A profession building uses the same saved architectural palette as its home.
+            BlockPos facilitySite = first.offset(0, 0, 30);
+            prepareConstructionPlot(level, facilitySite, 5, 12);
+            NpcProfile facility = new NpcProfile(
+                    "00000000-0000-0000-0000-000000000899", "Desert Facility", -1,
+                    facilitySite.getX(), facilitySite.getY() + 1, facilitySite.getZ());
+            facility.homeBuilt = true;
+            facility.homeArchitecture = "desert_compound";
+            NpcConstructionManager.begin(facility, NpcConstructionManager.FACILITY,
+                    "warehouse", facilitySite, 0, "oak", "cobblestone", false);
+            boolean facilityCompleted = false;
+            for (int tick = 0; tick < 600 && !facilityCompleted; tick++) {
+                facilityCompleted = NpcConstructionManager.advance(level, facility);
+            }
+            require(facilityCompleted, "biome-styled warehouse did not complete");
+            require(level.getBlockState(facilitySite.offset(0, 4, 0)).is(Blocks.SANDSTONE),
+                    "facility ignored the home architecture and built a timber gable roof");
+            require(level.getBlockState(facilitySite.offset(-1, 1, -1)).is(Blocks.CHEST),
+                    "warehouse lost its real storage block while using the biome roof");
+
+            helper.succeed();
+        } finally {
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+        }
+    }
+
+    private static void prepareConstructionPlot(ServerLevel level, BlockPos site,
+                                                 int groundRadius, int clearHeight) {
+        for (int dx = -groundRadius; dx <= groundRadius; dx++) {
+            for (int dz = -groundRadius; dz <= groundRadius; dz++) {
+                BlockPos ground = site.offset(dx, 0, dz);
+                require(level.hasChunkAt(ground),
+                        "biome construction test plot is not naturally loaded: " + ground);
+                level.setBlock(ground, Blocks.STONE.defaultBlockState(), 3);
+                for (int dy = 1; dy <= clearHeight; dy++) {
+                    level.setBlock(site.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
     }
 
     private static void verifyHomeFurnishing(GameTestHelper helper) {
@@ -2778,9 +3653,19 @@ public final class ModGameTests {
         profile.homeTier = 3;
         profile.homeStyle = "spruce";
         profile.homeStoneStyle = "stone_bricks";
+        profile.homeArchitecture = "taiga_chalet";
+        profile.constructionArchitecture = "taiga_chalet";
         profile.homeX = 120;
         profile.homeY = 64;
         profile.homeZ = -80;
+        profile.treeHarvestActive = true;
+        profile.treeHarvestRootX = 12;
+        profile.treeHarvestRootY = 65;
+        profile.treeHarvestRootZ = -9;
+        profile.treeHarvestDimensionId = "minecraft:overworld";
+        profile.treeHarvestLastProgressTick = 2_500L;
+        profile.treeHarvestQueue.add(new BlockPos(12, 65, -9).asLong());
+        profile.treeHarvestQueue.add(new BlockPos(12, 66, -9).asLong());
         profile.structureSites.put("smithy", "built|130|64|-80");
         profile.activeTask = "resource_gather";
         profile.activeTaskSince = 2_500L;
@@ -2810,6 +3695,16 @@ public final class ModGameTests {
         require(restoredProfile.homeTier == 3 && restoredProfile.homeStyle.equals("spruce")
                         && restoredProfile.homeStoneStyle.equals("stone_bricks"),
                 "NPC house progression and material palettes were not persisted");
+        require("taiga_chalet".equals(restoredProfile.homeArchitecture)
+                        && "taiga_chalet".equals(restoredProfile.constructionArchitecture),
+                "saved home architecture or its in-progress construction snapshot was lost");
+        require(restoredProfile.treeHarvestActive
+                        && "minecraft:overworld".equals(restoredProfile.treeHarvestDimensionId)
+                        && restoredProfile.treeHarvestRootX == 12
+                        && restoredProfile.treeHarvestLastProgressTick == 2_500L
+                        && restoredProfile.treeHarvestQueue.size() == 2
+                        && restoredProfile.treeHarvestQueue.get(0) == new BlockPos(12, 65, -9).asLong(),
+                "whole-tree harvesting session was not preserved by JSON round-trip");
         require("built|130|64|-80".equals(restoredProfile.structureSites.get("smithy")),
                 "NPC settlement buildings were not preserved by JSON round-trip");
         require("resource_gather".equals(restoredProfile.activeTask)
@@ -2836,6 +3731,9 @@ public final class ModGameTests {
                         && restoredFromNbt.profile(profile.uuid).homeStyle.equals("spruce")
                         && restoredFromNbt.profile(profile.uuid).homeStoneStyle.equals("stone_bricks"),
                 "house tier or style was lost in the actual NBT codec round-trip");
+        require(restoredFromNbt.profile(profile.uuid).treeHarvestActive
+                        && restoredFromNbt.profile(profile.uuid).treeHarvestQueue.size() == 2,
+                "whole-tree harvesting session was lost in the actual NBT codec round-trip");
         require("built|130|64|-80".equals(
                         restoredFromNbt.profile(profile.uuid).structureSites.get("smithy")),
                 "facility build state was lost in the actual NBT codec round-trip");
@@ -2874,6 +3772,682 @@ public final class ModGameTests {
         });
     }
 
+
+    /**
+     * Exercises the real live-brain survival path for two independent NPCs:
+     * one takes starvation damage while another eats its own food and recovers.
+     */
+    private static void verifyLiveStarvationAndFoodRescue(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(900, 64, 900);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+
+        for (int x = 900; x <= 908; x++) {
+            for (int z = 900; z <= 904; z++) {
+                level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 65, z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 66, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        long initialTick = level.getGameTime();
+        SmartPlayerEntity starvingNpc = createSurvivalTestNpc(
+                level, data, new BlockPos(902, 65, 902), "Starving Test NPC");
+        SmartPlayerEntity fedNpc = createSurvivalTestNpc(
+                level, data, new BlockPos(906, 65, 902), "Fed Test NPC");
+        SmartPlayerEntity woundedNpc = createSurvivalTestNpc(
+                level, data, new BlockPos(908, 65, 902), "Wounded Test NPC");
+        require(starvingNpc != null && fedNpc != null && woundedNpc != null,
+                "could not create all live survival-test NPCs");
+
+        NpcProfile starving = data.profile(starvingNpc.getUUID().toString());
+        NpcProfile fed = data.profile(fedNpc.getUUID().toString());
+        NpcProfile wounded = data.profile(woundedNpc.getUUID().toString());
+        require(starving != null && fed != null && wounded != null
+                        && starving != fed && fed != wounded && starving != wounded,
+                "live survival-test entities did not resolve to separate profiles");
+        starving.homeBuilt = true;
+        starving.homeFurnished = true;
+        starving.hunger = 100;
+        starving.health = 10;
+        starvingNpc.setHealth(10.0F);
+        starving.foodClockInitialized = true;
+        starving.lastFoodTick = initialTick;
+
+        fed.homeBuilt = true;
+        fed.homeFurnished = true;
+        fed.hunger = 100;
+        // Start healthy so the separate tactical-healing behavior cannot consume
+        // this bread before the starvation-rescue assertion begins.
+        fed.health = 20;
+        // The entity's vanilla maximum is 24 while the persisted profile is capped at 20.
+        fedNpc.setHealth(24.0F);
+        fed.foodClockInitialized = true;
+        fed.lastFoodTick = initialTick;
+        fed.addItem("minecraft:bread", 1);
+
+        wounded.homeBuilt = true;
+        wounded.homeFurnished = true;
+        wounded.hunger = 100;
+        wounded.health = 20;
+        woundedNpc.setHealth(24.0F);
+        wounded.foodClockInitialized = true;
+        wounded.lastFoodTick = initialTick;
+        wounded.addItem("minecraft:cooked_beef", 2);
+
+        // Let the world clock pass the 200-tick starvation interval before seeding lastStarvationTick.
+        helper.runAfterDelay(210, () -> {
+            long now = level.getGameTime();
+            // Set the starvation deadline at the callback, immediately before running
+            // the authoritative brain, so an earlier automatic entity tick cannot
+            // consume the assertion's one-damage interval.
+            starving.hunger = 0;
+            starving.lastFoodTick = now;
+            starving.lastStarvationTick = now - NpcSurvivalNeeds.STARVATION_INTERVAL_TICKS;
+            fed.hunger = 0;
+            fed.health = 10;
+            fedNpc.setHealth(10.0F);
+            fed.lastFoodTick = now;
+            fed.lastStarvationTick = now - NpcSurvivalNeeds.STARVATION_INTERVAL_TICKS;
+
+            LiveNpcBrain.tick(starvingNpc);
+            LiveNpcBrain.tick(fedNpc);
+
+            // A well-fed but wounded NPC uses a personal meal, then waits 32 ticks
+            // before consuming another one. This is separate from starvation rescue.
+            wounded.hunger = 100;
+            wounded.health = 10;
+            woundedNpc.setHealth(10.0F);
+            wounded.lastFoodTick = now;
+            wounded.lastStarvationTick = now;
+            LiveNpcBrain.tick(woundedNpc);
+            require(woundedNpc.getHealth() == 12.0F
+                            && wounded.countItem("minecraft:cooked_beef") == 1
+                            && wounded.hunger == 100,
+                    "wounded satiated NPC did not use one personal meal to heal: health="
+                            + woundedNpc.getHealth() + ", hunger=" + wounded.hunger
+                            + ", inventory=" + wounded.inventory);
+            LiveNpcBrain.tick(woundedNpc);
+            require(woundedNpc.getHealth() == 12.0F
+                            && wounded.countItem("minecraft:cooked_beef") == 1,
+                    "wounded NPC ignored the healing-food cooldown and consumed too quickly");
+
+            require(starvingNpc.getHealth() < 10.0F && starving.health == starvingNpc.getHealth(),
+                    "live NPC did not receive and persist starvation damage: entityHealth="
+                            + starvingNpc.getHealth() + ", profileHealth=" + starving.health
+                            + ", hunger=" + starving.hunger
+                            + ", lastStarvationTick=" + starving.lastStarvationTick);
+            require(starving.hunger == 0,
+                    "starving NPC hunger unexpectedly increased without food");
+            require(fed.countItem("minecraft:bread") == 0 && fed.hunger > 0,
+                    "fed NPC failed to consume its own bread: hunger=" + fed.hunger
+                            + ", inventory=" + fed.inventory);
+            require(fedNpc.getHealth() > 10.0F && fed.health == fedNpc.getHealth(),
+                    "eating did not heal the live entity and sync profile health: entityHealth="
+                            + fedNpc.getHealth() + ", profileHealth=" + fed.health);
+            require(fed.lastStarvationTick < 0L,
+                    "eating did not reset the starvation clock for the fed NPC");
+            require(starving.countItem("minecraft:bread") == 0,
+                    "the starving NPC consumed another NPC's private food inventory");
+
+            helper.runAfterDelay(33, () -> {
+                try {
+                    LiveNpcBrain.tick(woundedNpc);
+                    require(woundedNpc.getHealth() == 14.0F
+                                    && wounded.countItem("minecraft:cooked_beef") == 0,
+                            "wounded NPC did not resume healing after its 32-tick cooldown: health="
+                                    + woundedNpc.getHealth() + ", inventory=" + wounded.inventory);
+                } finally {
+                    starvingNpc.discard();
+                    fedNpc.discard();
+                    woundedNpc.discard();
+                    data.profiles.remove(starving.uuid);
+                    data.profiles.remove(fed.uuid);
+                    data.profiles.remove(wounded.uuid);
+                    data.changed();
+                    for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                        for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                            level.setChunkForced(cx, cz, false);
+                        }
+                    }
+                }
+                helper.succeed();
+            });
+        });
+    }
+
+    /**
+     * Drives the real LivingDeathEvent path, not only SavedData.markNpcDead:
+     * equipped component-bearing weapons and armor must be dropped intact.
+     */
+    /**
+     * A live fight owns the NPC's active work cycle. Farming may resume immediately
+     * after the target is gone, but must not harvest/plant or mutate the farm inventory
+     * while the combat branch is running.
+     */
+    /**
+     * Exercises the live PvP acquisition pipeline with actual NPC entities and saved clan data:
+     * same-clan members must ignore each other, declared hostile clans must engage, and a
+     * neutral NPC that directly targets this NPC must trigger self-defence.
+     */
+    private static void verifyNpcPvpRelations(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        String leaderId = "00000000-0000-0000-0000-000000000861";
+        String allyId = "00000000-0000-0000-0000-000000000862";
+        String enemyId = "00000000-0000-0000-0000-000000000863";
+        String neutralAttackerId = "00000000-0000-0000-0000-000000000864";
+
+        NpcProfile leaderProfile = new NpcProfile(leaderId, "PVP Leader", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        NpcProfile allyProfile = new NpcProfile(allyId, "PVP Ally", -1,
+                base.getX() + 2, base.getY() + 1, base.getZ());
+        NpcProfile enemyProfile = new NpcProfile(enemyId, "Hostile Clan NPC", -1,
+                base.getX() + 5, base.getY() + 1, base.getZ());
+        NpcProfile attackerProfile = new NpcProfile(neutralAttackerId, "Direct Attacker NPC", -1,
+                base.getX() + 3, base.getY() + 1, base.getZ() + 4);
+        for (NpcProfile profile : List.of(leaderProfile, allyProfile, enemyProfile, attackerProfile)) {
+            profile.structureSites.put("gametest_fixture", "true");
+            profile.dimensionId = level.dimension().identifier().toString();
+            profile.homeDimensionId = level.dimension().identifier().toString();
+            profile.health = 20;
+            profile.hunger = 100;
+            data.profiles.put(profile.uuid, profile);
+        }
+
+        var clanA = data.createNpcClan("PVP Test A", leaderId,
+                base.getX(), base.getY(), base.getZ(), level.getGameTime());
+        require(clanA != null, "could not create the first NPC clan");
+        require(data.addNpcToClan(allyId, clanA.id), "could not add the ally to its clan");
+        var clanB = data.createNpcClan("PVP Test B", enemyId,
+                base.getX() + 5, base.getY(), base.getZ(), level.getGameTime());
+        require(clanB != null, "could not create the hostile NPC clan");
+        data.setClanRelation(clanA.id, clanB.id, -85);
+
+        SmartPlayerEntity leader = spawnPvpTestNpc(level, base.offset(0, 1, 0), leaderId, "PVP Leader");
+        SmartPlayerEntity ally = spawnPvpTestNpc(level, base.offset(2, 1, 0), allyId, "PVP Ally");
+        SmartPlayerEntity enemy = spawnPvpTestNpc(level, base.offset(5, 1, 0), enemyId, "Hostile Clan NPC");
+        SmartPlayerEntity directAttacker = null;
+
+        try {
+            // Keep the hostile faction outside the ally's scan for this first assertion;
+            // otherwise the ally would correctly acquire that separate enemy.
+            enemy.snapTo(base.getX() + 30.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
+            // Same-clan NPCs are not automatic targets even when standing within reach.
+            LiveNpcBrain.tick(ally);
+            require(ally.getTarget() == null,
+                    "an NPC selected its same-clan ally as a combat target");
+
+            // A declared war between clans is sufficient for autonomous NPC-vs-NPC PvP.
+            enemy.snapTo(base.getX() + 5.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
+            LiveNpcBrain.tick(leader);
+            require(leader.getTarget() == enemy,
+                    "an NPC failed to acquire a nearby member of a hostile clan; target="
+                            + leader.getTarget() + ", clanRelation="
+                            + data.clanRelation(clanA.id, clanB.id)
+                            + ", action=" + leaderProfile.lastAction);
+
+            // Personal self-defence also overrides neutral diplomacy when another NPC
+            // has explicitly begun targeting this individual.
+            leader.setTarget(null);
+            directAttacker = spawnPvpTestNpc(level, base.offset(3, 1, 4),
+                    neutralAttackerId, "Direct Attacker NPC");
+            directAttacker.setTarget(leader);
+            LiveNpcBrain.tick(leader);
+            require(leader.getTarget() == directAttacker,
+                    "an NPC did not retaliate against a neutral NPC that directly targeted it; target="
+                            + leader.getTarget() + ", action=" + leaderProfile.lastAction);
+
+            helper.succeed();
+        } finally {
+            leader.discard();
+            ally.discard();
+            enemy.discard();
+            if (directAttacker != null) directAttacker.discard();
+            for (String id : List.of(leaderId, allyId, enemyId, neutralAttackerId)) {
+                data.profiles.remove(id);
+            }
+            if (clanA != null) data.clans.remove(clanA.id);
+            if (clanB != null) data.clans.remove(clanB.id);
+            if (clanA != null && clanB != null) {
+                data.setClanRelation(clanA.id, clanB.id, 0);
+            }
+            data.changed();
+        }
+    }
+
+    private static SmartPlayerEntity spawnPvpTestNpc(ServerLevel level, BlockPos position,
+                                                       String id, String name) {
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create PVP test entity " + name);
+        npc.setUUID(UUID.fromString(id));
+        npc.initializeProfile(name, -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setNoAi(true);
+        npc.snapTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected PVP test entity " + name);
+        return npc;
+    }
+
+    /**
+     * A gather task with no resource in its local search area must fail quickly and
+     * allow exploration to take over, rather than wandering indefinitely as "gather".
+     */
+    private static void verifyEmptyResourceTaskRelease(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+            }
+        }
+
+        String id = "00000000-0000-0000-0000-000000000865";
+        NpcProfile profile = new NpcProfile(id, "Empty Resource Test", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.profession = "wanderer";
+        profile.health = 20;
+        profile.hunger = 100;
+        profile.activeTask = "resource_gather";
+        profile.activeTaskSince = level.getGameTime();
+        profile.activeTaskDeadline = level.getGameTime() + 1_200L;
+        data.profiles.put(id, profile);
+
+        SmartPlayerEntity npc = spawnPvpTestNpc(level, base.above(), id, "Empty Resource Test");
+        try {
+            LiveNpcBrain.tick(npc);
+            require("idle".equals(profile.activeTask),
+                    "resource-gather task stayed active despite finding no resource; task="
+                            + profile.activeTask + ", action=" + profile.lastAction
+                            + ", deadline=" + profile.activeTaskDeadline);
+            require(profile.taskCooldowns.getOrDefault("resource_gather", 0L) > level.getGameTime(),
+                    "empty resource task did not receive a retry cooldown");
+
+            LiveNpcBrain.tick(npc);
+            require(!"resource_gather".equals(profile.activeTask),
+                    "NPC immediately reselected an empty gather task instead of trying another goal");
+            helper.succeed();
+        } finally {
+            npc.discard();
+            data.profiles.remove(id);
+            data.changed();
+        }
+    }
+
+    private static void verifyShieldCounterWindows(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for shield counter-window test");
+        npc.initializeProfile("ShieldCounterTest", -1);
+        npc.setNoAi(true);
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND,
+                new net.minecraft.world.item.ItemStack(Items.SHIELD));
+        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected shield counter-window NPC");
+
+        net.minecraft.world.entity.monster.Monster zombie =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(zombie != null, "zombie could not be created for shield counter-window test");
+        zombie.setNoAi(true);
+        zombie.setPersistenceRequired();
+        zombie.snapTo(base.getX() + 2.5D, base.getY() + 1, base.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(zombie), "server rejected shield counter-window zombie");
+        zombie.setTarget(npc);
+        npc.setTarget(zombie);
+
+        NpcProfile profile = new NpcProfile(
+                npc.getUUID().toString(), "ShieldCounterTest", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        require(NpcCombatShield.maintain(npc, profile, zombie, 100L),
+                "NPC did not equip or activate its real off-hand shield");
+        require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
+                "NPC did not begin a real vanilla shield block");
+        long blockUntil = profile.taskCooldowns.getOrDefault("combat_shield_block_until", 0L);
+        require(blockUntil > 100L, "shield block window was not scheduled");
+
+        NpcCombatShield.maintain(npc, profile, zombie, blockUntil + 1L);
+        require(!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD),
+                "shield never lowered for a counterattack window");
+        long counterUntil = profile.taskCooldowns.getOrDefault("combat_shield_counter_until", 0L);
+        require(counterUntil > blockUntil,
+                "shield counterattack window was not scheduled after blocking");
+
+        NpcCombatShield.maintain(npc, profile, zombie, counterUntil - 1L);
+        require(!npc.isUsingItem() || !npc.getUseItem().is(Items.SHIELD),
+                "NPC raised its shield before the counterattack window ended");
+        NpcCombatShield.maintain(npc, profile, zombie, counterUntil + 1L);
+        require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
+                "NPC did not resume defensive blocking after the counterattack window");
+
+        npc.discard();
+        zombie.discard();
+        helper.succeed();
+    }
+
+    private static void verifyCombatExcludesBackgroundJobs(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos base = helper.absolutePos(BlockPos.ZERO).offset(8, 0, 8);
+        require(level.hasChunkAt(base), "combat/farm test area is not loaded");
+
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), 3);
+            }
+        }
+        BlockPos soil = base.offset(2, 0, 0);
+        BlockPos crop = soil.above();
+        level.setBlock(soil, Blocks.FARMLAND.defaultBlockState(), 3);
+        level.setBlock(crop, Blocks.WHEAT.defaultBlockState()
+                .setValue(CropBlock.AGE, 7), 3);
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "farmer NPC could not be created for combat exclusivity test");
+        String npcId = "00000000-0000-0000-0000-000000000851";
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("CombatFarmTest", -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setNoAi(true);
+        // The NPC starts at the real farm work point outside the farmstead entrance.
+        npc.snapTo(base.getX() + 0.5D, base.getY() + 1, base.getZ() + 5.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+
+        NpcProfile profile = new NpcProfile(npcId, "CombatFarmTest", -1,
+                base.getX(), base.getY() + 1, base.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "farmer";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeTier = 1;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeX = base.getX();
+        profile.homeY = base.getY();
+        profile.homeZ = base.getZ();
+        profile.structureSites.put("farmstead",
+                "built|" + base.getX() + "|" + base.getY() + "|" + base.getZ());
+        profile.equippedTool = "minecraft:iron_sword";
+        profile.health = 20;
+        profile.hunger = 100;
+        profile.lastFarmWorkTick = level.getGameTime() - 100L;
+        profile.addItem("minecraft:wheat_seeds", 8);
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+        require(level.addFreshEntity(npc), "server rejected combat/farm test NPC");
+
+        // Explicit stay is stronger than routine farm work and cancels any abandoned
+        // tree-harvest queue instead of allowing a background job to keep running.
+        profile.commandMode = "stay";
+        profile.treeHarvestActive = true;
+        profile.treeHarvestDimensionId = level.dimension().identifier().toString();
+        profile.treeHarvestQueue.add(base.offset(3, 1, 0).asLong());
+        LiveNpcBrain.tick(npc);
+        require(level.getBlockState(crop).getValue(CropBlock.AGE) == CropBlock.MAX_AGE
+                        && profile.countItem("minecraft:wheat") == 0,
+                "explicit stay command did not pre-empt background farm work");
+        require(!profile.treeHarvestActive && profile.treeHarvestQueue.isEmpty(),
+                "explicit stay command did not cancel the old tree-harvest work order");
+        profile.commandMode = "autonomous";
+
+        net.minecraft.world.entity.monster.Monster zombie =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(zombie != null, "combat/farm test zombie could not be created");
+        zombie.setNoAi(true);
+        zombie.setPersistenceRequired();
+        zombie.snapTo(base.getX() + 4.5D, base.getY() + 1, base.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(zombie), "server rejected combat/farm test zombie");
+        require(NpcCombatEngagement.engageUnclaimedEnemy(npc, zombie),
+                "NPC could not establish the combat target for background exclusion");
+        npc.setTarget(zombie);
+
+        LiveNpcBrain.tick(npc);
+        require(npc.getTarget() == zombie,
+                "NPC lost the live hostile target during its combat maintenance cycle");
+        require(level.getBlockState(crop).is(Blocks.WHEAT)
+                        && level.getBlockState(crop).getValue(CropBlock.AGE) == CropBlock.MAX_AGE,
+                "farmer harvested its crop while an enemy target owned the brain");
+        require(profile.countItem("minecraft:wheat") == 0,
+                "background farm job changed the inventory during combat");
+
+        zombie.discard();
+        npc.setTarget(null);
+        profile.lastFarmWorkTick = level.getGameTime() - 100L;
+        LiveNpcBrain.tick(npc);
+        BlockPos expectedFarmWork = NpcFarming.workPosition(profile);
+        require(NpcFarming.workDue(level, profile),
+                "farm work was not due after combat ended; lastFarmWorkTick="
+                        + profile.lastFarmWorkTick + ", now=" + level.getGameTime()
+                        + ", farmstead=" + profile.structureSites.get("farmstead"));
+        require(profile.countItem("minecraft:wheat") > 0,
+                "farm work did not resume after combat ended; activeTask=" + profile.activeTask
+                        + ", lastAction=" + profile.lastAction
+                        + ", farmWork=" + expectedFarmWork
+                        + ", distanceSquared=" + npc.distanceToSqr(
+                                expectedFarmWork.getX() + 0.5D, expectedFarmWork.getY(),
+                                expectedFarmWork.getZ() + 0.5D)
+                        + ", farmScore=" + NpcGoalScorer.score(profile, "farm_work", 68)
+                        + ", strategicScore=" + NpcGoalScorer.score(
+                                profile, "strategic_progression", 78));
+        require(level.getBlockState(crop).is(Blocks.WHEAT)
+                        && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
+                "farm did not replant after combat ended");
+
+        npc.discard();
+        data.profiles.remove(profile.uuid);
+        data.changed();
+        helper.succeed();
+    }
+
+    private static void verifyLiveDeathPreservesEquipmentComponents(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        // Keep this death/drop arena away from the ranged-combat fixture at (700,700).
+        BlockPos origin = new BlockPos(960, 64, 960);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        for (int x = origin.getX(); x <= origin.getX() + 4; x++) {
+            for (int z = origin.getZ(); z <= origin.getZ() + 4; z++) {
+                level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 65, z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 66, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos feet = origin.offset(2, 1, 2);
+        SmartPlayerEntity npc = createSurvivalTestNpc(
+                level, data, feet, "Death Component Test NPC");
+        require(npc != null, "could not create live death-component NPC");
+        NpcProfile profile = data.profile(npc.getUUID().toString());
+        require(profile != null, "live death-component NPC profile was not registered");
+
+        ItemStack blade = new ItemStack(Items.DIAMOND_SWORD);
+        blade.set(DataComponents.CUSTOM_NAME, Component.literal("Death Test Blade"));
+        blade.setDamageValue(17);
+        profile.equippedTool = "minecraft:diamond_sword";
+        profile.equippedToolDamage = 17;
+        profile.equippedToolData = dev.shuterok.smartplayers.data.NpcStoredStack
+                .encodeSingle(blade, level.registryAccess());
+        require(!profile.equippedToolData.isBlank(), "could not encode named, damaged death-test blade");
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, blade.copy());
+
+        ItemStack helmet = new ItemStack(Items.DIAMOND_HELMET);
+        helmet.set(DataComponents.CUSTOM_NAME, Component.literal("Death Test Helmet"));
+        helmet.setDamageValue(11);
+        profile.helmet = "minecraft:diamond_helmet";
+        profile.helmetDamage = 11;
+        profile.helmetData = dev.shuterok.smartplayers.data.NpcStoredStack
+                .encodeSingle(helmet, level.registryAccess());
+        require(!profile.helmetData.isBlank(), "could not encode named, damaged death-test helmet");
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, helmet.copy());
+        profile.addItem("minecraft:diamond", 2);
+        profile.health = 1;
+        npc.setHealth(1.0F);
+
+        require(npc.hurtServer(level, level.damageSources().generic(), 5.0F),
+                "lethal live damage was rejected by the NPC entity");
+        require(!profile.alive && profile.deaths == 1,
+                "real LivingDeathEvent did not transition the live NPC profile to dead: health="
+                        + npc.getHealth() + ", alive=" + profile.alive
+                        + ", deaths=" + profile.deaths + ", cause=" + profile.deathCause);
+
+        boolean needsDeferredMaterialization = profile.pendingDeathDrops;
+        if (needsDeferredMaterialization) {
+            require(profile.pendingDeathTool.equals("minecraft:diamond_sword")
+                            && !profile.pendingDeathToolData.isBlank()
+                            && profile.pendingDeathHelmet.equals("minecraft:diamond_helmet")
+                            && !profile.pendingDeathHelmetData.isBlank()
+                            && profile.pendingDeathInventory.getOrDefault("minecraft:diamond", 0) == 2,
+                    "rejected immediate death drops were not preserved in the old-life retry queue: "
+                            + "pendingDrops=" + profile.pendingDeathDrops
+                            + ", tool=" + profile.pendingDeathTool
+                            + ", toolDataBlank=" + profile.pendingDeathToolData.isBlank()
+                            + ", helmet=" + profile.pendingDeathHelmet
+                            + ", helmetDataBlank=" + profile.pendingDeathHelmetData.isBlank()
+                            + ", inventory=" + profile.pendingDeathInventory);
+        } else {
+            require(profile.pendingDeathTool.isBlank() && profile.pendingDeathHelmet.isBlank()
+                            && profile.pendingDeathInventory.isEmpty(),
+                    "immediate world drops succeeded but the dead profile retained a second copy");
+        }
+
+        // Depending on server lifecycle timing, the death callback can either insert
+        // ItemEntities immediately or preserve the drops for the standard next-tick retry.
+        // Both paths must produce the same exact world loot with no duplicates.
+        helper.runAfterDelay(1, () -> {
+            if (profile.pendingDeathDrops) {
+                NpcSimulation.materializePendingDeathLoot(level, data, profile);
+            }
+            require(!profile.pendingDeathDrops
+                            && profile.pendingDeathInventory.isEmpty()
+                            && profile.pendingDeathTool.isBlank()
+                            && profile.pendingDeathHelmet.isBlank(),
+                    "old-life death drop queue did not drain after entity removal: "
+                            + "inventory=" + profile.pendingDeathInventory
+                            + ", tool=" + profile.pendingDeathTool
+                            + ", helmet=" + profile.pendingDeathHelmet
+                            + ", pending=" + profile.pendingDeathDrops);
+
+            BlockPos deathPosition = new BlockPos(profile.deathX, profile.deathY, profile.deathZ);
+            net.minecraft.world.phys.AABB dropArea = new net.minecraft.world.phys.AABB(
+                    deathPosition.getX() - 2, level.getMinY(), deathPosition.getZ() - 2,
+                    deathPosition.getX() + 3, level.getMaxY(), deathPosition.getZ() + 3);
+            List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, dropArea,
+                    item -> item.isAlive() && !item.getItem().isEmpty());
+            ItemStack bladeDrop = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.DIAMOND_SWORD)).findFirst().orElse(ItemStack.EMPTY);
+            ItemStack helmetDrop = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.DIAMOND_HELMET)).findFirst().orElse(ItemStack.EMPTY);
+            int diamondCount = drops.stream().map(ItemEntity::getItem)
+                    .filter(stack -> stack.is(Items.DIAMOND)).mapToInt(ItemStack::getCount).sum();
+
+            require(!bladeDrop.isEmpty()
+                            && bladeDrop.getDamageValue() == 17
+                            && bladeDrop.has(DataComponents.CUSTOM_NAME)
+                            && "Death Test Blade".equals(
+                                    bladeDrop.get(DataComponents.CUSTOM_NAME).getString()),
+                    "deferred live death lost the equipped blade's custom name or durability: "
+                            + bladeDrop + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+            require(!helmetDrop.isEmpty()
+                            && helmetDrop.getDamageValue() == 11
+                            && helmetDrop.has(DataComponents.CUSTOM_NAME)
+                            && "Death Test Helmet".equals(
+                                    helmetDrop.get(DataComponents.CUSTOM_NAME).getString()),
+                    "deferred live death lost the equipped helmet's custom name or durability: "
+                            + helmetDrop + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+            require(diamondCount == 2,
+                    "live death inventory was lost or duplicated: diamonds=" + diamondCount
+                            + ", deferred=" + needsDeferredMaterialization
+                            + ", allDrops=" + drops.stream().map(ItemEntity::getItem).toList());
+            // A second pass must be a no-op, irrespective of whether the first pass
+            // used immediate drops or the persisted retry queue.
+            NpcSimulation.materializePendingDeathLoot(level, data, profile);
+            int diamondsAfterRetry = level.getEntitiesOfClass(ItemEntity.class, dropArea).stream()
+                    .filter(item -> item.getItem().is(Items.DIAMOND))
+                    .mapToInt(item -> item.getItem().getCount()).sum();
+            require(diamondsAfterRetry == 2,
+                    "retrying live death materialization duplicated or lost inventory: "
+                            + diamondsAfterRetry);
+            require(profile.equippedTool.isBlank() && profile.equippedToolData.isBlank()
+                            && profile.helmet.isBlank() && profile.helmetData.isBlank(),
+                    "old-life equipped components leaked into the new life");
+            require(!profile.pendingDeathDrops,
+                    "death loot queue remained pending after successful world materialization");
+
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+            helper.succeed();
+        });
+    }
+
+    private static SmartPlayerEntity createSurvivalTestNpc(ServerLevel level,
+                                                            SmartPlayersSavedData data,
+                                                            BlockPos feet, String name) {
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        if (npc == null) return null;
+        String id = UUID.randomUUID().toString();
+        npc.setUUID(UUID.fromString(id));
+        npc.initializeProfile(name, -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setNoAi(true);
+        npc.snapTo(feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+
+        NpcProfile profile = new NpcProfile(id, name, -1, feet.getX(), feet.getY(), feet.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "lumberjack";
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeDimensionId = profile.dimensionId;
+        profile.homeX = feet.getX();
+        profile.homeY = feet.getY() - 1;
+        profile.homeZ = feet.getZ();
+        data.profiles.put(profile.uuid, profile);
+        require(level.addFreshEntity(npc), "server rejected live survival-test NPC " + name);
+        return npc;
+    }
 
     /**
      * Full world-backed death recovery: death snapshot -> NBT save/load -> timed respawn ->
@@ -3125,6 +4699,463 @@ public final class ModGameTests {
                     "long-running save/load lost regional resource pools");
             helper.succeed();
         });
+    }
+
+
+    /**
+     * End-to-end live route regression. This deliberately runs real server ticks:
+     * entity physics and PathfinderMob navigation advance between brain decisions.
+     * The previous obstacle test only called the planner synchronously and teleported
+     * the NPC, so it could not catch a mob that never physically follows its route.
+     */
+    /**
+     * Regression coverage for resource discovery in all three dimensions and for
+     * protecting NPC homes and untracked village houses from the lumber search.
+     */
+    private static void verifyVerticalResourceSearchAndTreeProtection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(250, 96, 250);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+                level.getChunkAt(new ChunkPos(cx, cz).getWorldPosition());
+            }
+        }
+
+        String npcId = UUID.randomUUID().toString();
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create vertical-resource test NPC");
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("VerticalResourceTest", -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        NpcProfile profile = new NpcProfile(npcId, "VerticalResourceTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "lumberjack";
+        profile.homeBuilt = true;
+        profile.homeTier = 1;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.homeX = 245;
+        profile.homeY = 64;
+        profile.homeZ = 250;
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+
+        // The NPC's own wooden house: its log pillars must never be treated as trees.
+        BlockPos ownHomeLog = new BlockPos(245, 65, 250);
+        level.setBlock(ownHomeLog.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+        for (int dy = 0; dy < 5; dy++) {
+            level.setBlock(ownHomeLog.above(dy), Blocks.OAK_LOG.defaultBlockState(), 3);
+        }
+        for (int dy = 0; dy < 3; dy++) {
+            level.setBlock(ownHomeLog.offset(1, dy, 0), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(ownHomeLog.offset(dx, 5, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            }
+        }
+
+        // A village-style home has no player/NPC ownership marker, so structure shape
+        // (plank walls/floor near a log pillar) must also protect it.
+        BlockPos villageLog = new BlockPos(254, 65, 250);
+        level.setBlock(villageLog.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+        for (int dy = 0; dy < 5; dy++) {
+            level.setBlock(villageLog.above(dy), Blocks.OAK_LOG.defaultBlockState(), 3);
+        }
+        for (int dx = 1; dx <= 2; dx++) {
+            for (int dy = 0; dy <= 3; dy++) {
+                level.setBlock(villageLog.offset(dx, dy, 0), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+            }
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(villageLog.offset(dx, 5, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            }
+        }
+
+        // A genuine oak tree is lower than the NPC by over thirty blocks.
+        BlockPos lowTree = new BlockPos(262, 65, 250);
+        level.setBlock(lowTree.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+        for (int dy = 0; dy < 10; dy++) {
+            level.setBlock(lowTree.above(dy), Blocks.OAK_LOG.defaultBlockState(), 3);
+        }
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (Math.abs(dx) + Math.abs(dz) <= 3) {
+                    level.setBlock(lowTree.offset(dx, 10, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+                    level.setBlock(lowTree.offset(dx, 11, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+                }
+            }
+        }
+
+        try {
+            npc.snapTo(250.5D, 96.0D, 250.5D, 0.0F, 0.0F);
+            BlockPos selectedLowTree = LiveNpcBrain.previewNearestLogForTesting(level, npc);
+            require(lowTree.equals(selectedLowTree),
+                    "lumber scan must ignore the NPC's own house and a nearby village house, "
+                            + "then find the real tree below it; selected=" + selectedLowTree
+                            + ", ownHomeLog=" + level.getBlockState(ownHomeLog)
+                            + ", villageLog=" + level.getBlockState(villageLog));
+
+            // Starting a session from a middle trunk log must normalize back to the
+            // bottom and capture the entire vertical trunk, not just the upper half.
+            BlockPos upperTrunkLog = lowTree.above(5);
+            require(NpcTreeHarvestSession.begin(level, npc, profile, upperTrunkLog),
+                    "tree session did not start from a valid middle-trunk target");
+            require(profile.treeHarvestRootY == lowTree.getY()
+                            && NpcTreeHarvestSession.remaining(profile) == 10,
+                    "tree session failed to normalize to the trunk base and capture every log; rootY="
+                            + profile.treeHarvestRootY
+                            + ", queued=" + NpcTreeHarvestSession.remaining(profile));
+            NpcTreeHarvestSession.clear(profile);
+
+            // Removing the base log must not make the rest of the same tree invisible.
+            level.setBlock(lowTree, Blocks.AIR.defaultBlockState(), 3);
+            BlockPos nextLog = LiveNpcBrain.previewNearestLogForTesting(level, npc);
+            require(lowTree.above().equals(nextLog),
+                    "tree harvesting lost the remaining trunk after its first log was cut; next=" + nextLog);
+
+            // Once the natural tree is gone, neither house may be selected as replacement wood.
+            for (int dy = 1; dy < 10; dy++) {
+                level.setBlock(lowTree.above(dy), Blocks.AIR.defaultBlockState(), 3);
+            }
+            require(LiveNpcBrain.previewNearestLogForTesting(level, npc) == null,
+                    "lumber scan selected a house pillar after the nearby natural tree was exhausted");
+
+            // A second natural tree sits well above the NPC, proving the vertical scan is bidirectional.
+            BlockPos highTree = new BlockPos(250, 110, 262);
+            level.setBlock(highTree.below(), Blocks.DIRT.defaultBlockState(), 3);
+            for (int dy = 0; dy < 10; dy++) {
+                level.setBlock(highTree.above(dy), Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+            }
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    if (Math.abs(dx) + Math.abs(dz) <= 3) {
+                        level.setBlock(highTree.offset(dx, 10, dz), Blocks.SPRUCE_LEAVES.defaultBlockState(), 3);
+                        level.setBlock(highTree.offset(dx, 11, dz), Blocks.SPRUCE_LEAVES.defaultBlockState(), 3);
+                    }
+                }
+            }
+            npc.snapTo(250.5D, 80.0D, 262.5D, 0.0F, 0.0F);
+            BlockPos selectedHighTree = LiveNpcBrain.previewNearestLogForTesting(level, npc);
+            require(highTree.equals(selectedHighTree),
+                    "lumber scan did not find a natural tree above the NPC; selected=" + selectedHighTree);
+
+            profile.profession = "miner";
+            profile.equippedTool = "minecraft:iron_pickaxe";
+
+            // The same miner must see exposed ore far above and then far below its current Y.
+            BlockPos highOre = new BlockPos(255, 158, 262);
+            level.setBlock(highOre, Blocks.IRON_ORE.defaultBlockState(), 3);
+            npc.snapTo(250.5D, 100.0D, 262.5D, 0.0F, 0.0F);
+            require(highOre.equals(LiveNpcBrain.previewNearestOreForTesting(level, npc, profile)),
+                    "miner did not scan upward for exposed iron ore");
+            level.setBlock(highOre, Blocks.AIR.defaultBlockState(), 3);
+
+            BlockPos lowOre = new BlockPos(255, 40, 262);
+            level.setBlock(lowOre, Blocks.IRON_ORE.defaultBlockState(), 3);
+            require(lowOre.equals(LiveNpcBrain.previewNearestOreForTesting(level, npc, profile)),
+                    "miner did not scan downward for exposed iron ore");
+            level.setBlock(lowOre, Blocks.AIR.defaultBlockState(), 3);
+
+            // Stone gathering used to inspect only eight blocks below and none above.
+            BlockPos highStone = new BlockPos(255, 125, 262);
+            level.setBlock(highStone, Blocks.STONE.defaultBlockState(), 3);
+            require(highStone.equals(LiveNpcBrain.previewNearestStoneForTesting(level, npc)),
+                    "resource scan did not find mineable stone above the NPC");
+            level.setBlock(highStone, Blocks.AIR.defaultBlockState(), 3);
+
+            npc.snapTo(250.5D, 100.0D, 262.5D, 0.0F, 0.0F);
+            BlockPos lowStone = new BlockPos(255, 72, 262);
+            level.setBlock(lowStone, Blocks.STONE.defaultBlockState(), 3);
+            require(lowStone.equals(LiveNpcBrain.previewNearestStoneForTesting(level, npc)),
+                    "resource scan did not find mineable stone below the NPC");
+
+            helper.succeed();
+        } finally {
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+        }
+    }
+
+    private static void verifyLiveTreeRouteAndHarvest(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        BlockPos origin = new BlockPos(800, 64, 800);
+        int minChunkX = (origin.getX() >> 4) - 1;
+        int maxChunkX = (origin.getX() >> 4) + 1;
+        int minChunkZ = (origin.getZ() >> 4) - 1;
+        int maxChunkZ = (origin.getZ() >> 4) + 1;
+        // The GameTest marker itself is far outside the survival border. Keep this
+        // in-bounds test arena entity-ticking while the real navigation runs.
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                level.setChunkForced(cx, cz, true);
+            }
+        }
+        level.getChunkAt(origin);
+
+        // A broad flat, already-loaded arena with a natural foliage screen. The
+        // safety apron prevents long detours from taking the fixture off its platform.
+        for (int x = 790; x <= 825; x++) {
+            for (int z = 790; z <= 814; z++) {
+                level.setBlock(new BlockPos(x, 64, z), Blocks.BEDROCK.defaultBlockState(), 3);
+                for (int y = 65; y <= 72; y++) {
+                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+        // Two-block-high natural leaves force the NPC to plan a real detour or clear
+        // foliage; a path preview without actual movement is not sufficient.
+        for (int z = 803; z <= 805; z++) {
+            for (int y = 65; y <= 66; y++) {
+                level.setBlock(new BlockPos(805, y, z), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+            }
+        }
+
+        BlockPos trunk = new BlockPos(811, 65, 804);
+        // A real multi-block tree: 2x2 trunk, four courses tall, plus connected
+        // upper branch logs. The test must wait for every log, not just the first one.
+        level.setBlock(trunk.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+        java.util.List<BlockPos> treeLogs = new java.util.ArrayList<>();
+        for (int y = 65; y <= 69; y++) {
+            for (int dx = 0; dx <= 1; dx++) {
+                for (int dz = 0; dz <= 1; dz++) {
+                    BlockPos log = trunk.offset(dx, y - trunk.getY(), dz);
+                    level.setBlock(log, Blocks.OAK_LOG.defaultBlockState(), 3);
+                    treeLogs.add(log);
+                }
+            }
+        }
+        for (BlockPos branch : java.util.List.of(trunk.offset(2, 4, 1),
+                trunk.offset(2, 4, 2), trunk.offset(-1, 3, 0))) {
+            level.setBlock(branch, Blocks.OAK_LOG.defaultBlockState(), 3);
+            treeLogs.add(branch);
+        }
+        for (int dx = -2; dx <= 3; dx++) {
+            for (int dz = -2; dz <= 3; dz++) {
+                for (int dy = 0; dy <= 2; dy++) {
+                    BlockPos leaf = trunk.offset(dx, 5 + dy, dz);
+                    if (!treeLogs.contains(leaf)) {
+                        level.setBlock(leaf, Blocks.OAK_LEAVES.defaultBlockState(), 3);
+                    }
+                }
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create live tree-route NPC");
+        String npcId = "00000000-0000-0000-0000-000000000811";
+        npc.setUUID(UUID.fromString(npcId));
+        npc.initializeProfile("LiveTreeRouteTest", -1);
+        npc.setSmartPlayersEquipmentInitialized(true);
+        npc.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
+        npc.snapTo(802.5D, 65.0D, 804.5D, 0.0F, 0.0F);
+        npc.setOnGround(true);
+
+        NpcProfile profile = new NpcProfile(npcId, "LiveTreeRouteTest", -1, 802, 65, 804);
+        profile.structureSites.put("gametest_fixture", "true");
+        profile.profession = "lumberjack";
+        profile.equippedTool = "minecraft:iron_axe";
+        profile.homeBuilt = true;
+        profile.homeFurnished = true;
+        profile.homeDimensionId = level.dimension().identifier().toString();
+        profile.dimensionId = level.dimension().identifier().toString();
+        profile.strategicGoal = NpcStrategicPlanner.GOAL_IRON_ARMOR;
+        profile.hunger = 100;
+        profile.health = 20;
+        profile.addItem("minecraft:bread", 8);
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+        require(level.addFreshEntity(npc), "server rejected live tree-route NPC");
+
+        NpcStrategicPlanner.refresh(profile, level.getGameTime());
+        require(treeLogs.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_LOG)),
+                "multi-block tree fixture was not fully generated");
+        require(level.hasChunkAt(trunk) && level.getBlockState(trunk).is(Blocks.OAK_LOG),
+                "live tree fixture is not a loaded oak trunk: loaded=" + level.hasChunkAt(trunk)
+                        + ", state=" + level.getBlockState(trunk)
+                        + ", dimension=" + level.dimension().identifier());
+        require(NpcDimensionPolicy.withinTravelBounds(level.dimension().identifier().toString(),
+                        trunk.getX(), trunk.getZ()),
+                "live tree fixture lies outside NPC travel bounds");
+        require(NpcStrategicPlanner.needsWoodForPickaxe(profile),
+                "live test profile does not actually need wood: goal=" + profile.strategicGoal
+                        + ", missingIron=" + dev.shuterok.smartplayers.sim.NpcArmorCrafting.missingIronIngots(profile)
+                        + ", pickaxe1=" + dev.shuterok.smartplayers.sim.NpcToolCrafting.hasPickaxeAtTier(profile, 1)
+                        + ", pickaxe2=" + dev.shuterok.smartplayers.sim.NpcToolCrafting.hasPickaxeAtTier(profile, 2)
+                        + ", tool=" + profile.equippedTool);
+        BlockPos scannedTree = LiveNpcBrain.previewNearestLogForTesting(level, npc);
+        require(trunk.equals(scannedTree),
+                "live tree scan did not select the visible nearby trunk: scanned=" + scannedTree
+                        + ", expected=" + trunk + ", npc=" + npc.blockPosition()
+                        + ", dimension=" + level.dimension().identifier()
+                        + ", travelBounds=" + NpcDimensionPolicy.withinTravelBounds(
+                                level.dimension().identifier().toString(), trunk.getX(), trunk.getZ()));
+
+        NpcPathfindingEngine.RouteStep firstTreeStep =
+                NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk);
+        require(firstTreeStep != null,
+                "live A* could not produce its first physical tree-approach step: npc="
+                        + npc.blockPosition() + ", target=" + trunk
+                        + ", startFloor=" + level.getBlockState(npc.blockPosition().below())
+                        + ", targetFloor=" + level.getBlockState(trunk.below())
+                        + ", loaded=" + level.hasChunkAt(trunk)
+                        + ", diagnostics=" + NpcPathfindingEngine.diagnoseForwardWaypointsForTesting(
+                                level, npc, trunk));
+        var vanillaFirstPath = npc.getNavigation().createPath(firstTreeStep.destination(), 0);
+        require(vanillaFirstPath != null && vanillaFirstPath.canReach(),
+                "vanilla PathNavigation cannot execute the local A* first step: step=" + firstTreeStep
+                        + ", candidatePath=" + (vanillaFirstPath == null ? "null"
+                                : "nodes=" + vanillaFirstPath.getNodeCount()
+                                        + ",reachable=" + vanillaFirstPath.canReach())
+                        + ", npc=" + npc.blockPosition()
+                        + ", destinationState=" + level.getBlockState(firstTreeStep.destination())
+                        + ", destinationFloor=" + level.getBlockState(firstTreeStep.destination().below()));
+
+        double startDistance = npc.distanceToSqr(
+                trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
+        double[] closestDistance = {startDistance};
+        long startTick = level.getGameTime();
+        helper.runAfterDelay(10, () -> pollLiveTreeRoute(
+                helper, level, data, npc, profile, trunk, treeLogs, startTick, closestDistance));
+    }
+
+    private static void verifyTreeHarvestSessionSafety(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel();
+        BlockPos unloadedLog = new BlockPos(30_000, 70, 30_000);
+        require(!overworld.hasChunkAt(unloadedLog),
+                "tree-session timeout fixture unexpectedly has a loaded remote chunk");
+
+        NpcProfile stale = new NpcProfile(
+                "00000000-0000-0000-0000-000000000852", "Stale Tree Session", -1, 0, 64, 0);
+        stale.treeHarvestActive = true;
+        stale.treeHarvestRootX = unloadedLog.getX();
+        stale.treeHarvestRootY = unloadedLog.getY();
+        stale.treeHarvestRootZ = unloadedLog.getZ();
+        stale.treeHarvestDimensionId = overworld.dimension().identifier().toString();
+        stale.treeHarvestLastProgressTick = overworld.getGameTime() - 3_000L;
+        stale.treeHarvestQueue.add(unloadedLog.asLong());
+        require(NpcTreeHarvestSession.peek(overworld, stale) == null,
+                "stale tree session unexpectedly exposed an unloaded log");
+        require(!stale.treeHarvestActive && stale.treeHarvestQueue.isEmpty(),
+                "tree session did not release its objective after a prolonged unloaded wait");
+
+        ServerLevel nether = NpcDimensionPolicy.resolveLevel(
+                overworld.getServer(), NpcDimensionPolicy.NETHER);
+        require(nether != null, "Nether was unavailable for tree-session dimension test");
+        NpcProfile traveller = new NpcProfile(
+                "00000000-0000-0000-0000-000000000853", "Dimension Traveller", -1, 0, 64, 0);
+        traveller.treeHarvestActive = true;
+        traveller.treeHarvestDimensionId = NpcDimensionPolicy.OVERWORLD;
+        traveller.treeHarvestQueue.add(new BlockPos(0, 64, 0).asLong());
+        NpcTreeHarvestSession.ensureDimension(nether, traveller);
+        require(!traveller.treeHarvestActive && traveller.treeHarvestQueue.isEmpty(),
+                "tree harvest queue leaked into a different dimension");
+
+        helper.succeed();
+    }
+
+    private static void pollLiveTreeRoute(GameTestHelper helper, ServerLevel level,
+                                          SmartPlayersSavedData data, SmartPlayerEntity npc,
+                                          NpcProfile profile, BlockPos trunk,
+                                          java.util.List<BlockPos> treeLogs, long startTick,
+                                          double[] closestDistance) {
+        require(npc.isAlive() && !npc.isRemoved(),
+                "live tree-route NPC was removed before reaching its target; position=" + npc.position()
+                        + ", block=" + npc.blockPosition()
+                        + ", floorAtCurrentY64=" + level.getBlockState(
+                                new BlockPos(npc.blockPosition().getX(), 64, npc.blockPosition().getZ()))
+                        + ", floorBelow=" + level.getBlockState(npc.blockPosition().below())
+                        + ", activeTask=" + profile.activeTask
+                        + ", lastAction=" + profile.lastAction
+                        + ", treeActive=" + profile.treeHarvestActive
+                        + ", treeRemaining=" + NpcTreeHarvestSession.remaining(profile)
+                        + ", targetLog=" + npc.getTargetLog());
+        double distance = npc.distanceToSqr(
+                trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
+        closestDistance[0] = Math.min(closestDistance[0], distance);
+
+        boolean entireTreeCleared = treeLogs.stream()
+                .allMatch(log -> level.getBlockState(log).isAir());
+        if (entireTreeCleared) {
+            require(closestDistance[0] <= 3.0D,
+                    "tree was harvested without the NPC physically approaching it; closestDistanceSquared="
+                            + closestDistance[0]);
+            require(npc.position().distanceToSqr(802.5D, 65.0D, 804.5D) >= 9.0D,
+                    "NPC harvested the target without leaving its starting area");
+            int harvestedLogs = profile.countItem("minecraft:oak_log");
+            int processedPlanks = profile.countItem("minecraft:oak_planks");
+            require(harvestedLogs > 0 || processedPlanks >= 4,
+                    "NPC reached and broke the tree but did not retain its wood output; logs="
+                            + harvestedLogs + ", planks=" + processedPlanks
+                            + ", inventory=" + profile.inventory + ", action=" + profile.lastAction);
+            require(!profile.treeHarvestActive && NpcTreeHarvestSession.remaining(profile) == 0,
+                    "NPC removed every tree log but left the harvesting session active: "
+                            + profile.treeHarvestQueue);
+            npc.getNavigation().stop();
+            npc.discard();
+            data.profiles.remove(profile.uuid);
+            data.changed();
+            for (int cx = (800 >> 4) - 1; cx <= (800 >> 4) + 1; cx++) {
+                for (int cz = (800 >> 4) - 1; cz <= (800 >> 4) + 1; cz++) {
+                    level.setChunkForced(cx, cz, false);
+                }
+            }
+            helper.succeed();
+            return;
+        }
+
+        long elapsed = level.getGameTime() - startTick;
+        if (elapsed >= 3_600L) {
+            var path = npc.getNavigation().getPath();
+            var diagnosticStep = NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk);
+            var diagnosticVanillaPath = diagnosticStep == null ? null
+                    : npc.getNavigation().createPath(diagnosticStep.destination(), 0);
+            String vanillaPathSummary = diagnosticVanillaPath == null ? "null"
+                    : "nodes=" + diagnosticVanillaPath.getNodeCount()
+                            + ",reachable=" + diagnosticVanillaPath.canReach();
+            throw new IllegalStateException("NPC failed to walk to and harvest the nearby tree after "
+                    + elapsed + " ticks; startDistanceSquared="
+                    + npc.position().distanceToSqr(802.5D, 65.0D, 804.5D)
+                    + ", bestTreeDistanceSquared=" + closestDistance[0]
+                    + ", currentTreeDistanceSquared=" + distance
+                    + ", targetLog=" + npc.getTargetLog()
+                    + ", path=" + (path == null ? "null"
+                            : path.getTarget() + ",done=" + npc.getNavigation().isDone())
+                    + ", activeTask=" + profile.activeTask
+                    + ", strategicGoal=" + profile.strategicGoal
+                    + ", needsWoodForPickaxe=" + NpcStrategicPlanner.needsWoodForPickaxe(profile)
+                    + ", hasPickaxe=" + dev.shuterok.smartplayers.sim.NpcToolCrafting.hasPickaxeAtTier(profile, 1)
+                    + ", tool=" + profile.equippedTool
+                    + ", nextResourceSearch=" + npc.getNextResourceSearch()
+                    + ", rejectedTree=" + npc.isRejectedTargetLog(trunk, level.getGameTime())
+                    + ", lastNavigationFailure=" + npc.getLastNavigationFailure()
+                    + ", routePreview=" + NpcPathfindingEngine.previewNextStep(level, npc, profile, trunk)
+                    + ", vanillaPathPreview=" + vanillaPathSummary
+                    + ", profession=" + profile.profession
+                    + ", lastAction=" + profile.lastAction
+                    + ", oakLogs=" + profile.countItem("minecraft:oak_log")
+                    + ", trunk=" + level.getBlockState(trunk)
+                    + ", remainingTreeLogs=" + NpcTreeHarvestSession.remaining(profile)
+                    + ", treeQueue=" + profile.treeHarvestQueue
+                    + ", dimension=" + level.dimension().identifier());
+        }
+        helper.runAfterDelay(10, () -> pollLiveTreeRoute(
+                helper, level, data, npc, profile, trunk, treeLogs, startTick, closestDistance));
     }
 
     private static boolean isGameTestFixtureProfile(NpcProfile profile) {
