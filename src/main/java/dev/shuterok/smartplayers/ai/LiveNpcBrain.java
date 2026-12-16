@@ -718,6 +718,19 @@ public final class LiveNpcBrain {
         }
 
         if (target == null) {
+            if ("resource_gather".equals(selectedTask)
+                    || "strategic_progression".equals(selectedTask)) {
+                // A resource task with no reachable local target must not own the
+                // NPC for its full watchdog timeout while it wanders in place.
+                // Back off this specific objective so exploration or another useful
+                // task can take over and discover a different resource region.
+                NpcTaskPlanner.fail(profile, now);
+                profile.lastAction = "no reachable local resource; releasing the mining task to scout elsewhere";
+                npc.setTargetLog(null);
+                npc.getNavigation().stop();
+                data.changed();
+                return;
+            }
             wanderNearby(level, npc, profile);
             return;
         }
