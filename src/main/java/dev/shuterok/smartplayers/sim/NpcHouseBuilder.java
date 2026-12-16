@@ -401,23 +401,18 @@ public final class NpcHouseBuilder {
 
     private static void placeRoof(ServerLevel level, BlockPos base, int radius, int wallHeight,
                                   Block stairs, Block planks, int tier) {
-        // Close both triangular gable ends before placing the two full-width roof slopes.
-        for (int x : new int[]{-radius, radius}) {
-            for (int z = -radius; z <= radius; z++) {
-                int roofY = wallHeight + 1 + radius - Math.abs(z);
-                for (int y = wallHeight + 1; y < roofY; y++) {
-                    level.setBlock(base.offset(x, y, z), planks.defaultBlockState(), 3);
-                }
-            }
-        }
-        for (int z = -radius; z <= radius; z++) {
-            int y = wallHeight + 1 + radius - Math.abs(z);
-            BlockState roofState = z == 0 ? planks.defaultBlockState()
-                    : stairs.defaultBlockState().setValue(
-                            StairBlock.FACING, z > 0 ? Direction.SOUTH : Direction.NORTH);
-            for (int x = -radius; x <= radius; x++) {
-                level.setBlock(base.offset(x, y, z), roofState, 3);
-            }
+        BlockState gable = planks.defaultBlockState();
+        BlockState northSlope = stairs.defaultBlockState()
+                .setValue(StairBlock.FACING, Direction.NORTH);
+        BlockState southSlope = stairs.defaultBlockState()
+                .setValue(StairBlock.FACING, Direction.SOUTH);
+        for (NpcRoofGeometry.Cell cell : NpcRoofGeometry.gable(radius, wallHeight)) {
+            BlockState state = switch (cell.part()) {
+                case GABLE_WALL, RIDGE -> gable;
+                case NORTH_SLOPE -> northSlope;
+                case SOUTH_SLOPE -> southSlope;
+            };
+            level.setBlock(base.offset(cell.x(), cell.y(), cell.z()), state, 3);
         }
     }
 
