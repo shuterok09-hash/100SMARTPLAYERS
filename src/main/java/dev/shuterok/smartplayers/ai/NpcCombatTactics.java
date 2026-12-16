@@ -343,7 +343,7 @@ public final class NpcCombatTactics {
             if (speedSquared < 0.04D) continue;
             Vec3 toNpc = npc.getBoundingBox().getCenter().subtract(projectile.position());
             double impactTicks = toNpc.dot(velocity) / speedSquared;
-            if (!Double.isFinite(impactTicks) || impactTicks < 0.0D || impactTicks > 5.0D) continue;
+            if (!Double.isFinite(impactTicks) || impactTicks < 0.0D || impactTicks > 7.0D) continue;
             Vec3 closest = projectile.position().add(velocity.scale(impactTicks));
             double missDistance = closest.distanceTo(npc.getBoundingBox().getCenter());
             if (missDistance > 1.65D || impactTicks >= bestImpact) continue;
@@ -431,7 +431,7 @@ public final class NpcCombatTactics {
         String value = profile.structureSites.get(PROJECTILE_DODGE_TARGET);
         if (value == null || value.isBlank()) return null;
         try {
-            String[] parts = value.split("\\\\|", -1);
+            String[] parts = value.split("\\|", -1);
             if (parts.length != 3) return null;
             return new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
                     Integer.parseInt(parts[2]));
