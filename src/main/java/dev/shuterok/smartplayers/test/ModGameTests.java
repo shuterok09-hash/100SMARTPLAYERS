@@ -101,6 +101,10 @@ public final class ModGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_RETALIATION =
             TEST_FUNCTIONS.register("npc_combat_retaliation", () -> ModGameTests::verifyCombatRetaliation);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMBAT_TARGET_SELECTION =
+            TEST_FUNCTIONS.register("npc_combat_multi_threat_target_selection",
+                    () -> ModGameTests::verifyCombatMultiThreatTargetSelection);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RANGED_COMBAT =
             TEST_FUNCTIONS.register("npc_ranged_combat", () -> ModGameTests::verifyRangedCombat);
 
@@ -254,6 +258,7 @@ public final class ModGameTests {
         registerTest(event, "world_population", POPULATION, data);
         registerTest(event, "npc_entity_spawn", ENTITY, data);
         registerTest(event, "npc_combat_retaliation", COMBAT_RETALIATION, data);
+        registerTest(event, "npc_combat_multi_threat_target_selection", COMBAT_TARGET_SELECTION, data);
         registerTest(event, "npc_ranged_combat", RANGED_COMBAT, data);
         registerTest(event, "npc_ranged_combat_flanking", RANGED_TACTICS, data);
         registerTest(event, "npc_smartbrainlib_projectile_evasion", PROJECTILE_EVASION, data);
@@ -527,6 +532,95 @@ public final class ModGameTests {
                         "NPC clan member index is inconsistent");
             }
         }
+        helper.succeed();
+    }
+
+    private static void verifyCombatMultiThreatTargetSelection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 1, 2));
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "NPC could not be created for multi-threat target selection test");
+        String npcId = npc.getUUID().toString();
+        npc.initializeProfile("ThreatPickerTest", -1);
+        npc.setNoAi(true);
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected multi-threat target selection NPC");
+
+        net.minecraft.world.entity.monster.Monster nearbyIdle =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(nearbyIdle != null, "nearby idle hostile could not be created");
+        nearbyIdle.setNoAi(true);
+        nearbyIdle.setPersistenceRequired();
+        nearbyIdle.snapTo(origin.getX() + 3.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(nearbyIdle), "server rejected nearby idle hostile");
+
+        net.minecraft.world.entity.monster.Monster busyTarget =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft.zombie"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(busyTarget != null, "already-engaged hostile could not be created");
+        busyTarget.setNoAi(true);
+        busyTarget.setPersistenceRequired();
+        busyTarget.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 3.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(busyTarget), "server rejected already-engaged hostile");
+
+        net.minecraft.world.entity.monster.Monster victim =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft.skeleton"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(victim != null, "victim for busy hostile could not be created");
+        victim.setNoAi(true);
+        victim.setPersistenceRequired();
+        victim.snapTo(origin.getX() + 2.5D, origin.getY(), origin.getZ() + 5.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(victim), "server rejected busy hostile's victim");
+        busyTarget.setTarget(victim);
+
+        net.minecraft.world.entity.monster.Monster activeAttacker =
+                (net.minecraft.world.entity.monster.Monster) BuiltInRegistries.ENTITY_TYPE
+                        .getValue(Identifier.parse("minecraft:skeleton"))
+                        .create(level, EntitySpawnReason.EVENT);
+        require(activeAttacker != null, "active hostile attacker could not be created");
+        activeAttacker.setNoAi(true);
+        activeAttacker.setPersistenceRequired();
+        activeAttacker.snapTo(origin.getX() + 10.5D, origin.getY(), origin.getZ() + 0.5D, 180.0F, 0.0F);
+        require(level.addFreshEntity(activeAttacker), "server rejected active hostile attacker");
+        activeAttacker.setTarget(npc);
+
+        NpcProfile profile = new NpcProfile(npcId, "ThreatPickerTest", -1,
+                origin.getX(), origin.getY(), origin.getZ());
+        data.profiles.put(profile.uuid, profile);
+        data.changed();
+
+        require(activeAttacker.getTarget() == npc,
+                "test fixture did not establish the direct attacker relationship");
+        require(busyTarget.getTarget() == victim,
+                "test fixture did not establish the already-engaged hostile relationship");
+
+        LivingEntity selectedWithoutIncumbent = LiveNpcBrain.previewBestCombatTargetForTesting(
+                level, npc, profile, data, null);
+        require(selectedWithoutIncumbent == activeAttacker,
+                "NPC chose a nearby idle mob instead of the farther enemy already attacking it; selected="
+                        + (selectedWithoutIncumbent == null ? "none" : selectedWithoutIncumbent.getName().getString()));
+
+        npc.setTarget(nearbyIdle);
+        LivingEntity selectedWithIncumbent = LiveNpcBrain.previewBestCombatTargetForTesting(
+                level, npc, profile, data, nearbyIdle);
+        require(selectedWithIncumbent == activeAttacker,
+                "direct attacker did not override the NPC's low-urgency incumbent target");
+        require(selectedWithIncumbent != busyTarget,
+                "NPC stole a hostile mob already fighting another entity");
+
+        npc.discard();
+        nearbyIdle.discard();
+        busyTarget.discard();
+        victim.discard();
+        activeAttacker.discard();
+        data.profiles.remove(profile.uuid);
+        data.changed();
         helper.succeed();
     }
 
