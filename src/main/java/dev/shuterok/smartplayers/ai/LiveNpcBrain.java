@@ -305,7 +305,7 @@ public final class LiveNpcBrain {
                 new NpcTaskPlanner.Candidate("facility_build", needsFacility ? 44 : -1),
                 new NpcTaskPlanner.Candidate("stable", needsStable ? 38 : -1),
                 new NpcTaskPlanner.Candidate("settlement_storage", needsStorageWork
-                        ? (storedFoodAvailable ? 170 : 62) : -1),
+                        ? (storedFoodAvailable ? 170 : 86) : -1),
                 new NpcTaskPlanner.Candidate("resource_gather", inventoryHasRoom ? 34 : -1),
                 new NpcTaskPlanner.Candidate("explore", 1));
 

@@ -315,8 +315,11 @@ public final class NpcCombatEnvironmentTactics {
     }
 
     private static boolean isAtPosition(SmartPlayerEntity npc, BlockPos position) {
+        // A 0.9-block radius accepts the center of the destination block but not
+        // an adjacent peek tile. The wider navigation arrival radius is inappropriate
+        // here because the retreat target can be exactly one block away.
         return position != null && npc.distanceToSqr(position.getX() + 0.5D,
-                position.getY(), position.getZ() + 0.5D) <= 2.25D;
+                position.getY(), position.getZ() + 0.5D) <= 0.81D;
     }
 
     private static PeekPlan findPeekPlan(ServerLevel level, SmartPlayerEntity npc,

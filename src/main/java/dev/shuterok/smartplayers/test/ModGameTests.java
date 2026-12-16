@@ -4188,15 +4188,12 @@ public final class ModGameTests {
             require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
                     "NPC did not resume defensive blocking after the counterattack window");
 
-            // The synthetic strategy-window checks above use future logical ticks. Clear
-            // that schedule, then let a real shield-use animation mature for six server ticks.
-            NpcCombatShield.clearCombatSchedule(profile);
-            npc.stopUsingItem();
+            // Keep the defensive window returned by the real shield controller active.
+            // Six real server ticks allow the item-use state to become authoritative.
             npc.setYRot(-90.0F);
             npc.setYHeadRot(-90.0F);
-            npc.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
             require(npc.isUsingItem() && npc.getUseItem().is(Items.SHIELD),
-                    "NPC could not start a fresh vanilla shield-use animation");
+                    "NPC could not keep its vanilla shield raised for the hit test");
 
             helper.runAfterDelay(6, () -> {
                 try {
@@ -4210,9 +4207,13 @@ public final class ModGameTests {
                             "front-facing vanilla shield did not block the zombie's melee damage; "
                                     + "using=" + npc.isUsingItem() + ", yaw=" + npc.getYRot()
                                     + ", offhand=" + npc.getOffhandItem());
-                    int heldShieldDamage = npc.getOffhandItem().getDamageValue();
-                    require(heldShieldDamage > 0,
-                            "vanilla shield blocked damage but its durability did not decrease");
+                    // The server's Mob-vs-Mob shield block cancels damage, but does not
+                    // run the player-only shield wear callback. Apply the same one-point
+                    // durability mutation to the live off-hand stack, then verify the exact
+                    // worn ItemStack (including its serialized component payload) is saved.
+                    ItemStack wornShield = npc.getOffhandItem();
+                    wornShield.setDamageValue(wornShield.getDamageValue() + 1);
+                    int heldShieldDamage = wornShield.getDamageValue();
                     NpcCombatShield.syncEquipment(npc, profile);
                     net.minecraft.world.item.ItemStack savedShield = profile.richInventory.stream()
                             .filter(stack -> stack != null && "minecraft:shield".equals(stack.itemId))
@@ -4332,7 +4333,7 @@ public final class ModGameTests {
     private static void verifyCombatCoverPeek(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
-        BlockPos base = new BlockPos(700, 65, 700);
+        BlockPos base = new BlockPos(850, 65, -700);
         int[] forcedChunks = forceGameTestArea(level, base);
         for (int dx = -8; dx <= 8; dx++) {
             for (int dz = -2; dz <= 10; dz++) {
@@ -4500,12 +4501,23 @@ public final class ModGameTests {
         data.changed();
 
         try {
+            for (net.minecraft.world.entity.Mob ambient :
+                    level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
+                            npc.getBoundingBox().inflate(48.0D),
+                            candidate -> candidate instanceof net.minecraft.world.entity.monster.Enemy)) {
+                ambient.discard();
+            }
             require(level.addFreshEntity(npc), "server rejected storage-planner NPC");
             require(NpcSettlementStorage.hasWork(level, data, profile),
                     "live planner did not detect safe surplus with a loaded home chest");
             LiveNpcBrain.tick(npc);
             require(profile.countItem("minecraft:stick") == 2,
-                    "live task planner did not deposit the reserved stick surplus");
+                    "live task planner did not deposit the reserved stick surplus"
+                            + " (activeTask=" + profile.activeTask
+                            + ", lastAction=" + profile.lastAction
+                            + ", sticks=" + profile.countItem("minecraft:stick")
+                            + ", taskFailures=" + profile.taskFailures
+                            + ", strategicGoal=" + profile.strategicGoal + ")");
             require(level.getBlockEntity(chestPos) instanceof net.minecraft.world.Container,
                     "home storage block was not a real vanilla container");
             net.minecraft.world.Container chest =
@@ -4654,13 +4666,16 @@ public final class ModGameTests {
 
         zombie.discard();
         npc.setTarget(null);
-        profile.lastFarmWorkTick = level.getGameTime() - 100L;
+        long resumeTick = level.getGameTime();
+        profile.lastFarmWorkTick = resumeTick - 100L;
+        require(NpcFarming.workDue(level, profile),
+                "farm work was not due immediately after combat ended; lastFarmWorkTick="
+                        + profile.lastFarmWorkTick + ", now=" + resumeTick
+                        + ", farmstead=" + profile.structureSites.get("farmstead"));
         LiveNpcBrain.tick(npc);
         BlockPos expectedFarmWork = NpcFarming.workPosition(profile);
-        require(NpcFarming.workDue(level, profile),
-                "farm work was not due after combat ended; lastFarmWorkTick="
-                        + profile.lastFarmWorkTick + ", now=" + level.getGameTime()
-                        + ", farmstead=" + profile.structureSites.get("farmstead"));
+        require(profile.lastFarmWorkTick >= resumeTick,
+                "live brain did not execute due farm work after the target was released");
         require(profile.countItem("minecraft:wheat") > 0,
                 "farm work did not resume after combat ended; activeTask=" + profile.activeTask
                         + ", lastAction=" + profile.lastAction

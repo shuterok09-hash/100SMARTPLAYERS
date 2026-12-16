@@ -495,6 +495,7 @@ public final class NpcMarketplace {
                     && dev.shuterok.smartplayers.sim.NpcEnchantingProgression.hasEnchantableEquipment(profile)
                     ? Math.max(0, 3 - profile.countItem(itemId)) : 0;
         }
+        if ("farmer".equals(profile.profession) && itemId.endsWith("_seeds")) return 24;
         if (itemId.equals("minecraft:stick")) return 2;
         if (itemId.endsWith("_planks")) {
             return dev.shuterok.smartplayers.sim.NpcToolCrafting.tierOf(profile.equippedTool) == 0 ? 5 : 2;
