@@ -583,6 +583,7 @@ public final class LiveNpcBrain {
         NpcPathfindingEngine.NavigationResult route = NpcPathfindingEngine.navigateToBlock(
                 level, npc, profile, target, 1.0D);
         if (route == NpcPathfindingEngine.NavigationResult.BLOCKED) {
+            npc.setLastNavigationFailure(profile.lastAction);
             npc.rejectTargetLog(target, now + 200L);
             npc.getNavigation().stop();
             npc.resetNavigationProgress();
