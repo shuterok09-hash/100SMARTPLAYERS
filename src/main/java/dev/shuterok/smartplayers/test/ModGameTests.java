@@ -837,6 +837,12 @@ public final class ModGameTests {
         require(npc != null, "could not create navigation-progress NPC");
         npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
         BlockPos waypoint = origin.offset(10, 0, 0);
+        BlockPos finalGoal = origin.offset(80, 0, 0);
+        npc.setPathfindingGoal(finalGoal);
+        npc.setNavigationWatchTarget(waypoint);
+        require(finalGoal.equals(npc.getPathfindingGoal())
+                        && waypoint.equals(npc.getNavigationWatchTarget()),
+                "segment watchdog target overwrote the NPC's final objective");
 
         require(!npc.isNavigationStuck(waypoint, 0L),
                 "fresh navigation target was immediately considered stuck");
