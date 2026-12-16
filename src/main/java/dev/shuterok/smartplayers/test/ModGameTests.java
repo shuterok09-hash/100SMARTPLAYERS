@@ -3758,6 +3758,8 @@ public final class ModGameTests {
         }
 
         BlockPos trunk = new BlockPos(811, 65, 804);
+        // This is a natural tree fixture, not a log pillar planted on the stone path.
+        level.setBlock(trunk.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
         for (int y = 65; y <= 68; y++) {
             level.setBlock(new BlockPos(trunk.getX(), y, trunk.getZ()),
                     Blocks.OAK_LOG.defaultBlockState(), 3);
