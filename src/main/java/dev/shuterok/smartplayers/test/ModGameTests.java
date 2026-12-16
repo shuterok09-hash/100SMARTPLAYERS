@@ -142,6 +142,10 @@ public final class ModGameTests {
             TEST_FUNCTIONS.register("npc_navigation_places_real_scaffold",
                     () -> ModGameTests::verifyNavigationPlacesRealScaffold);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NAVIGATION_LONG_RANGE =
+            TEST_FUNCTIONS.register("npc_navigation_reachable_waypoint",
+                    () -> ModGameTests::verifyLongRangeWaypointSelection);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FULL_INVENTORY_LOOT_OVERFLOW =
             TEST_FUNCTIONS.register("npc_full_inventory_loot_overflow", () -> ModGameTests::verifyLootOverflow);
 
@@ -257,6 +261,7 @@ public final class ModGameTests {
         registerTest(event, "npc_navigation_requires_approach_progress", NAVIGATION_PROGRESS, data);
         registerTest(event, "npc_navigation_remembers_rejected_resources", NAVIGATION_REJECTION_MEMORY, data);
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
+        registerTest(event, "npc_navigation_reachable_waypoint", NAVIGATION_LONG_RANGE, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
         registerTest(event, "npc_enchanting_material_crafting", NPC_ENCHANTING_MATERIALS, equipmentData);
@@ -1014,6 +1019,45 @@ public final class ModGameTests {
         npc.discard();
         data.profiles.remove(profile.uuid);
         data.changed();
+        helper.succeed();
+    }
+
+    private static void verifyLongRangeWaypointSelection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+
+        // Keep the entire fixture and all candidate waypoints inside one already-loaded
+        // chunk. The final destination is deliberately far away and must remain unloaded.
+        BlockPos origin = new BlockPos(593, 65, 593);
+        level.getChunkAt(origin);
+        for (int x = 593; x <= 607; x++) {
+            for (int z = 593; z <= 597; z++) {
+                level.setBlock(new BlockPos(x, 64, z), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 65, z), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 66, z), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        SmartPlayerEntity npc = ModEntities.SMART_PLAYER.get().create(level, EntitySpawnReason.EVENT);
+        require(npc != null, "could not create long-range navigation NPC");
+        npc.snapTo(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D, 0.0F, 0.0F);
+        require(level.addFreshEntity(npc), "server rejected long-range navigation NPC");
+
+        BlockPos distantGoal = origin.offset(320, 0, 0);
+        require(!level.hasChunkAt(distantGoal),
+                "long-range test destination unexpectedly started in a loaded chunk");
+
+        BlockPos waypoint = NpcPathfindingEngine.previewForwardWaypointForTesting(
+                level, npc, distantGoal);
+        require(waypoint != null,
+                "planner did not find a reachable intermediate waypoint in loaded terrain");
+        require(level.hasChunkAt(waypoint),
+                "planner selected a waypoint in an unloaded chunk");
+        require(Math.sqrt(waypoint.distSqr(origin)) < Math.sqrt(distantGoal.distSqr(origin)),
+                "intermediate waypoint did not move toward the final destination");
+        require(!level.hasChunkAt(distantGoal),
+                "waypoint planning force-loaded the final destination chunk");
+
+        npc.discard();
         helper.succeed();
     }
 
