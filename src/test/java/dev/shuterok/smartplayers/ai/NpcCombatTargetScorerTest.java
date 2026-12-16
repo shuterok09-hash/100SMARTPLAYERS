@@ -93,4 +93,5 @@ class NpcCombatTargetScorerTest {
         assertTrue(NpcCombatTargetScorer.switchMargin(cautious)
                         > NpcCombatTargetScorer.switchMargin(bold),
                 "cautious NPCs should need a larger advantage before changing opponents");
-    }}
+    }
+}
