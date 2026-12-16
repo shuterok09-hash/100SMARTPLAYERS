@@ -55,6 +55,10 @@ import net.minecraft.world.level.pathfinder.Path;
 public final class LiveNpcBrain {
     private static final int SEARCH_RADIUS = 12;
     private static final int CHOP_TICKS = 6;
+    private static final int TREE_SEARCH_VERTICAL_RADIUS = 48;
+    private static final int TREE_MAX_TRUNK_HEIGHT = 32;
+    private static final int TREE_MAX_STUMP_GAP = 32;
+    private static final int ORE_SEARCH_VERTICAL_RADIUS = 64;
     private static final long HUNGER_INTERVAL = 1200L;
     private static final String NETHER_DEBRIS_TARGET_KEY = "nether_ancient_debris_target";
 
@@ -991,7 +995,8 @@ public final class LiveNpcBrain {
         if (isNetherDescentBlockTarget(level, npc, position, profile)) return true;
         if (NpcRecipeCrafting.needsSugarCane(profile) && state.is(Blocks.SUGAR_CANE)) return true;
         String resourcePath = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-        if (NpcStrategicPlanner.needsWoodForPickaxe(profile) && state.is(BlockTags.LOGS)) return true;
+        if (NpcStrategicPlanner.needsWoodForPickaxe(profile) && state.is(BlockTags.LOGS)
+                && isHarvestableTreeLog(level, npc, position)) return true;
         if (NpcStrategicPlanner.needsIronOre(level, profile)
                 && NpcToolCrafting.canMineIronOre(profile.equippedTool)
                 && resourcePath.contains("iron_ore")) return true;
@@ -1028,7 +1033,7 @@ public final class LiveNpcBrain {
             if (NpcNetherExpedition.needsFlint(profile) && state.is(Blocks.GRAVEL)) return true;
             return NpcSettlementBuilder.needsConstructionStone(profile) && state.is(Blocks.STONE);
         }
-        return state.is(BlockTags.LOGS)
+        return state.is(BlockTags.LOGS) && isHarvestableTreeLog(level, npc, position)
                 && (!NpcStrategicPlanner.hasIronArmorGoal(profile)
                     || NpcStrategicPlanner.needsWoodForPickaxe(profile));
     }
@@ -1048,14 +1053,19 @@ public final class LiveNpcBrain {
         boolean strategicIronSearch = NpcStrategicPlanner.needsIronOre(level, profile);
         boolean strategicCoalSearch = needsFuel && !strategicIronSearch;
         boolean enchantingDiamondSearch = NpcRecipeCrafting.needsDiamonds(profile);
-        boolean verticalResourceSearch = needsFuel || strategicIronSearch || enchantingDiamondSearch;
+        boolean professionMinerSearch = "miner".equals(profile.profession)
+                && NpcToolCrafting.isPickaxe(profile.equippedTool);
+        boolean verticalResourceSearch = needsFuel || strategicIronSearch
+                || enchantingDiamondSearch || professionMinerSearch;
         int searchRadius = verticalResourceSearch ? 8 : SEARCH_RADIUS;
         // Diamond/iron ore and furnace fuel may be far below a surface NPC. Scan only
         // already-loaded vertical columns, and require a horizontal mining face.
         int minY = verticalResourceSearch
-                ? Math.max(level.getMinY() + 1, origin.getY() - 128)
+                ? Math.max(level.getMinY() + 1, origin.getY() - ORE_SEARCH_VERTICAL_RADIUS)
                 : Math.max(level.getMinY() + 1, origin.getY() - 8);
-        int maxY = Math.min(level.getMaxY() - 1, origin.getY() + 3);
+        int maxY = verticalResourceSearch
+                ? Math.min(level.getMaxY() - 1, origin.getY() + ORE_SEARCH_VERTICAL_RADIUS)
+                : Math.min(level.getMaxY() - 1, origin.getY() + 3);
 
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -1086,7 +1096,11 @@ public final class LiveNpcBrain {
                             continue;
                         }
                     }
-                    if (verticalResourceSearch && !hasHorizontalMiningFace(level, candidate)) continue;
+                    SmartPlayersSavedData worldData = SmartPlayersSavedData.get(level.getServer());
+                    if (worldData.isPlayerPlacedBlock(level.dimension().identifier().toString(), candidate)
+                            || isNearKnownNpcStructure(worldData, level.dimension().identifier().toString(), candidate)
+                            || hasNearbyBuiltStructure(level, worldData, candidate, candidate)) continue;
+                    if (verticalResourceSearch && !hasMiningFace(level, candidate)) continue;
                     if ("ancient_debris".equals(path) && heldToolTier < 4) continue;
                     if (npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
@@ -1110,20 +1124,38 @@ public final class LiveNpcBrain {
         return false;
     }
 
+    /** Read-only GameTest hook for verifying vertical stone discovery. */
+    public static BlockPos previewNearestStoneForTesting(ServerLevel level, SmartPlayerEntity npc) {
+        return level == null || npc == null ? null
+                : findNearestStone(level, npc, npc.blockPosition());
+    }
+
+    /** Read-only GameTest hook for verifying vertical ore discovery for a miner. */
+    public static BlockPos previewNearestOreForTesting(ServerLevel level, SmartPlayerEntity npc,
+                                                        NpcProfile profile) {
+        return level == null || npc == null || profile == null ? null
+                : findNearestOre(level, npc, npc.blockPosition(), profile);
+    }
+
     private static BlockPos findNearestStone(ServerLevel level, SmartPlayerEntity npc, BlockPos origin) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        String dimension = level.dimension().identifier().toString();
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx;
                 int z = origin.getZ() + dz;
-                if (!NpcDimensionPolicy.withinTravelBounds(
-                        level.dimension().identifier().toString(), x, z)
+                if (!NpcDimensionPolicy.withinTravelBounds(dimension, x, z)
                         || !level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
-                for (int dy = -8; dy <= 0; dy++) {
+                for (int dy = -32; dy <= 32; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
                     if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(Blocks.STONE)
-                            || npc.isRejectedTargetLog(candidate, level.getGameTime())) continue;
+                            || npc.isRejectedTargetLog(candidate, level.getGameTime())
+                            || data.isPlayerPlacedBlock(dimension, candidate)
+                            || isNearKnownNpcStructure(data, dimension, candidate)
+                            || hasNearbyBuiltStructure(level, data, candidate, candidate)
+                            || !hasMiningFace(level, candidate)) continue;
                     double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
@@ -1520,21 +1552,20 @@ public final class LiveNpcBrain {
                         level.dimension().identifier().toString(), x, z)) continue;
                 if (!level.hasChunkAt(new BlockPos(x, origin.getY(), z))) continue;
 
-                for (int dy = -3; dy <= 8; dy++) {
+                // Search a real 3-D volume around the NPC. The old -3..+8 window
+                // silently ignored trees on hills, below caves and tall canopies.
+                for (int dy = -TREE_SEARCH_VERTICAL_RADIUS; dy <= TREE_SEARCH_VERTICAL_RADIUS; dy++) {
                     BlockPos candidate = new BlockPos(x, origin.getY() + dy, z);
-                    if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
-                    // Work from the lowest connected trunk block instead of chasing leaves or the crown.
-                    BlockPos trunk = candidate;
-                    for (int depth = 0; depth < 64; depth++) {
-                        BlockPos below = trunk.below();
-                        if (!level.hasChunkAt(below) || !level.getBlockState(below).is(BlockTags.LOGS)) break;
-                        trunk = below;
-                    }
-                    if (npc.isRejectedTargetLog(trunk, level.getGameTime())) continue;
-                    double distance = trunk.distToCenterSqr(origin.getX() + 0.5D,
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                    BlockPos below = candidate.below();
+                    if (level.hasChunkAt(below) && level.getBlockState(below).is(BlockTags.LOGS)) continue;
+                    if (npc.isRejectedTargetLog(candidate, level.getGameTime())
+                            || !isHarvestableTreeLog(level, npc, candidate)) continue;
+                    double distance = candidate.distToCenterSqr(origin.getX() + 0.5D,
                             origin.getY(), origin.getZ() + 0.5D);
                     if (distance < bestDistance) {
-                        best = trunk;
+                        best = candidate;
                         bestDistance = distance;
                     }
                 }
@@ -1543,6 +1574,173 @@ public final class LiveNpcBrain {
         return best;
     }
 
+    /**
+     * Accept a natural tree trunk, not every arbitrary log-shaped building block.
+     * The short air gap below the lowest remaining log is intentional: it lets an NPC
+     * keep harvesting a tree from the bottom upward after its first log was removed.
+     */
+    private static boolean isHarvestableTreeLog(ServerLevel level, SmartPlayerEntity npc,
+                                                BlockPos position) {
+        if (level == null || position == null || !level.hasChunkAt(position)
+                || !level.getBlockState(position).is(BlockTags.LOGS)) return false;
+
+        SmartPlayersSavedData data = SmartPlayersSavedData.get(level.getServer());
+        String dimension = level.dimension().identifier().toString();
+        if (data.isPlayerPlacedBlock(dimension, position)) return false;
+
+        BlockPos root = position;
+        for (int depth = 0; depth < TREE_MAX_TRUNK_HEIGHT; depth++) {
+            BlockPos below = root.below();
+            if (!level.hasChunkAt(below) || !level.getBlockState(below).is(BlockTags.LOGS)) break;
+            root = below;
+        }
+
+        BlockPos ground = root.below();
+        int stumpGap = 0;
+        while (stumpGap <= TREE_MAX_STUMP_GAP && level.hasChunkAt(ground)
+                && level.getBlockState(ground).isAir()) {
+            ground = ground.below();
+            stumpGap++;
+        }
+        if (stumpGap > TREE_MAX_STUMP_GAP || !level.hasChunkAt(ground)
+                || !isNaturalTreeSoil(level.getBlockState(ground))) return false;
+
+        BlockPos top = root;
+        for (int height = 0; height < TREE_MAX_TRUNK_HEIGHT; height++) {
+            BlockPos above = top.above();
+            if (!level.hasChunkAt(above) || !level.getBlockState(above).is(BlockTags.LOGS)) break;
+            top = above;
+        }
+        if (!hasNaturalTreeCanopy(level, data, top)) return false;
+        if (isNearKnownNpcStructure(data, dimension, root)
+                || hasNearbyBuiltStructure(level, data, root, top)) return false;
+        return true;
+    }
+
+    private static boolean isNaturalTreeSoil(BlockState state) {
+        return state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT)
+                || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
+                || state.is(Blocks.PODZOL) || state.is(Blocks.MYCELIUM)
+                || state.is(Blocks.MOSS_BLOCK) || state.is(Blocks.MUD)
+                || state.is(Blocks.CRIMSON_NYLIUM) || state.is(Blocks.WARPED_NYLIUM)
+                || state.is(Blocks.SOUL_SOIL);
+    }
+
+    private static boolean hasNaturalTreeCanopy(ServerLevel level, SmartPlayersSavedData data,
+                                                BlockPos top) {
+        String dimension = level.dimension().identifier().toString();
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                for (int dy = -2; dy <= 8; dy++) {
+                    BlockPos foliage = top.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(foliage)
+                            || data.isPlayerPlacedBlock(dimension, foliage)) continue;
+                    BlockState foliageState = level.getBlockState(foliage);
+                    if (foliageState.is(BlockTags.LEAVES)
+                            || foliageState.is(Blocks.NETHER_WART_BLOCK)
+                            || foliageState.is(Blocks.WARPED_WART_BLOCK)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isNearKnownNpcStructure(SmartPlayersSavedData data,
+                                                   String dimension, BlockPos position) {
+        for (NpcProfile owner : data.profiles.values()) {
+            if (owner == null) continue;
+            String ownerDimension = owner.homeDimensionId;
+            if (ownerDimension == null || ownerDimension.isBlank()) ownerDimension = owner.dimensionId;
+            if (ownerDimension != null && !ownerDimension.isBlank()
+                    && !ownerDimension.equals(dimension)) continue;
+
+            if (owner.homeBuilt && isInsideStructureArea(position,
+                    owner.homeX, owner.homeY, owner.homeZ, 8, 24)) return true;
+
+            if (NpcConstructionManager.active(owner)) {
+                BlockPos construction = NpcConstructionManager.site(owner);
+                if (construction != null && isInsideStructureArea(position,
+                        construction.getX(), construction.getY(), construction.getZ(), 8, 24)) return true;
+            }
+
+            if (owner.structureSites == null) continue;
+            for (String encoded : owner.structureSites.values()) {
+                if (encoded == null || !(encoded.startsWith("built|")
+                        || encoded.startsWith("pending|"))) continue;
+                String[] parts = encoded.split("\\|", -1);
+                if (parts.length != 4) continue;
+                try {
+                    int x = Integer.parseInt(parts[1]);
+                    int y = Integer.parseInt(parts[2]);
+                    int z = Integer.parseInt(parts[3]);
+                    if (isInsideStructureArea(position, x, y, z, 8, 20)) return true;
+                } catch (NumberFormatException ignored) {
+                    // Ignore legacy/corrupt markers; they are not safe structure coordinates.
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isInsideStructureArea(BlockPos position, int centerX, int centerY,
+                                                 int centerZ, int horizontalRadius, int verticalRadius) {
+        return Math.abs((long) position.getX() - centerX) <= horizontalRadius
+                && Math.abs((long) position.getZ() - centerZ) <= horizontalRadius
+                && Math.abs((long) position.getY() - centerY) <= verticalRadius;
+    }
+
+    /**
+     * Conservative local structure recognition protects untracked village houses too.
+     * Player-placed blocks, plank walls/floors, doors, beds and furniture all make a
+     * nearby log a building component rather than a tree resource.
+     */
+    private static boolean hasNearbyBuiltStructure(ServerLevel level, SmartPlayersSavedData data,
+                                                   BlockPos root, BlockPos top) {
+        String dimension = level.dimension().identifier().toString();
+        int minY = Math.max(level.getMinY() + 1, root.getY() - 1);
+        int maxY = Math.min(level.getMaxY() - 1, top.getY() + 3);
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dz = -6; dz <= 6; dz++) {
+                for (int y = minY; y <= maxY; y++) {
+                    BlockPos nearby = new BlockPos(root.getX() + dx, y, root.getZ() + dz);
+                    if (!level.hasChunkAt(nearby)) continue;
+                    if (data.isPlayerPlacedBlock(dimension, nearby)
+                            || isBuiltStructureMarker(level.getBlockState(nearby))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBuiltStructureMarker(BlockState state) {
+        if (state.is(BlockTags.PLANKS)) return true;
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return path.endsWith("_door") || path.endsWith("_trapdoor")
+                || path.endsWith("_stairs") || path.endsWith("_slab")
+                || path.endsWith("_fence") || path.endsWith("_wall")
+                || path.endsWith("_bed") || "glass".equals(path) || "glass_pane".equals(path)
+                || "crafting_table".equals(path) || "chest".equals(path) || "barrel".equals(path)
+                || "furnace".equals(path) || "smoker".equals(path)
+                || "blast_furnace".equals(path) || "lantern".equals(path);
+    }
+
+    private static boolean hasMiningFace(ServerLevel level, BlockPos target) {
+        if (hasHorizontalMiningFace(level, target)) return true;
+        BlockPos above = target.above();
+        if (level.hasChunkAt(above) && level.hasChunkAt(above.above())
+                && level.getBlockState(above).isAir()
+                && level.getBlockState(above.above()).isAir()) return true;
+
+        // A miner can also work an exposed block one step above or below a side approach.
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            for (int dy = -1; dy <= 1; dy++) {
+                BlockPos feet = target.relative(direction).offset(0, dy, 0);
+                if (!level.hasChunkAt(feet) || !level.hasChunkAt(feet.above())) continue;
+                if (level.getBlockState(feet).isAir() && level.getBlockState(feet.above()).isAir()) return true;
+            }
+        }
+        return false;
+    }
     private static boolean isAdjacentApproach(BlockPos approach, BlockPos target) {
         return approach != null && target != null && approach.getY() == target.getY()
                 && Math.abs(approach.getX() - target.getX())
