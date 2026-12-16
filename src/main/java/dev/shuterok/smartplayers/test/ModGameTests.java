@@ -3567,6 +3567,8 @@ public final class ModGameTests {
         profile.homeTier = 3;
         profile.homeStyle = "spruce";
         profile.homeStoneStyle = "stone_bricks";
+        profile.homeArchitecture = "taiga_chalet";
+        profile.constructionArchitecture = "taiga_chalet";
         profile.homeX = 120;
         profile.homeY = 64;
         profile.homeZ = -80;
@@ -3599,6 +3601,9 @@ public final class ModGameTests {
         require(restoredProfile.homeTier == 3 && restoredProfile.homeStyle.equals("spruce")
                         && restoredProfile.homeStoneStyle.equals("stone_bricks"),
                 "NPC house progression and material palettes were not persisted");
+        require("taiga_chalet".equals(restoredProfile.homeArchitecture)
+                        && "taiga_chalet".equals(restoredProfile.constructionArchitecture),
+                "saved home architecture or its in-progress construction snapshot was lost");
         require("built|130|64|-80".equals(restoredProfile.structureSites.get("smithy")),
                 "NPC settlement buildings were not preserved by JSON round-trip");
         require("resource_gather".equals(restoredProfile.activeTask)
