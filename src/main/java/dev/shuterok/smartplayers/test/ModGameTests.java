@@ -287,6 +287,7 @@ public final class ModGameTests {
         registerTest(event, "npc_navigation_places_real_scaffold", NAVIGATION_SCAFFOLD, data);
         registerTest(event, "npc_navigation_reachable_waypoint", NAVIGATION_LONG_RANGE, data);
         registerTest(event, "npc_live_tree_route_and_harvest", LIVE_TREE_ROUTE, liveTreeRouteData);
+        registerTest(event, "npc_vertical_resource_search_and_house_protection", VERTICAL_RESOURCE_PROTECTION, data);
         registerTest(event, "npc_full_inventory_loot_overflow", FULL_INVENTORY_LOOT_OVERFLOW, data);
         registerTest(event, "npc_enchanting_progression", NPC_ENCHANTING, data);
         registerTest(event, "npc_enchanting_material_crafting", NPC_ENCHANTING_MATERIALS, equipmentData);
